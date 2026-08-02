@@ -26,7 +26,28 @@ limitations — not from an abstract or a second-hand summary.
 
 No build step, no dependencies, no JavaScript framework. Each page is plain HTML
 against one stylesheet; the only script is the filter/search on the index, the
-language selector, and the sidebar scrollspy.
+language selector, the sidebar scrollspy, and the two collapse toggles below.
+
+## Narrow screens
+
+Both of the site's persistent chrome bars fold away on small screens, on the same
+mechanism the timeline uses — a grid whose single row animates between `0fr` and
+`1fr`, so the height transitions without a hard-coded `max-height`.
+
+- **Index, ≤980px.** The sticky filter bar would otherwise stack search, two
+  selects, a Reset button and the chips row into four full-width lines and eat
+  most of a phone screen. They collapse behind a `Filters` toggle, leaving the
+  sticky bar one line tall, and the language switch moves up beside the toggle so
+  it stays reachable while the filters are shut. Above 980px the toggle is hidden,
+  the rows are always open, and the switch moves back onto the chips row. A deep
+  link (`?q=…&era=…&cat=…`) opens the panel on load, so a filtered list never
+  looks unexplained.
+- **Paper pages, ≤1080px.** The sidebar is lifted above the prose with `order: -1`
+  — the TOC is what you want at the top of a long paper, and it trails the body in
+  source order only so the desktop grid can put it in the right-hand column. It
+  collapses behind an `On this page` / `本頁目錄` toggle, so eleven section links
+  don't sit between the hero and the first paragraph, and tapping a link closes
+  the panel as it jumps.
 
 ## Page anatomy
 

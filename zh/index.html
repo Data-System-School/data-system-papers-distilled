@@ -40,44 +40,59 @@
 
 <div class="controls-wrap">
     <div class="wrapper">
-        <div class="controls">
-            <input id="q" class="search" type="search" placeholder="搜尋論文、作者、概念⋯" aria-label="搜尋論文、作者、概念⋯" />
-            <select id="eraSel" class="select" aria-label="所有年代">
-                <option value="all">所有年代</option>
-                <option value="1960s–1970s">1960s–1970s · 奠基年代</option>
-                <option value="1980s–1990s">1980s–1990s · 打磨核心</option>
-                <option value="2000s">2000s · 網路規模的斷裂點</option>
-                <option value="2010s">2010s · 雲端、串流與共識</option>
-                <option value="2020–2026">2020–2026 · Lakehouse 與 AI 原生時代</option>
-            </select>
-            <select id="catSel" class="select" aria-label="所有分類">
-                <option value="all">所有分類</option>
-                <option value="Big data processing">Big data processing</option>
-                <option value="Cloud data systems">Cloud data systems</option>
-                <option value="Data model">Data model</option>
-                <option value="Data warehouse / OLAP">Data warehouse / OLAP</option>
-                <option value="Distributed SQL">Distributed SQL</option>
-                <option value="Distributed storage">Distributed storage</option>
-                <option value="Distributed systems">Distributed systems</option>
-                <option value="Extensible DBMS">Extensible DBMS</option>
-                <option value="Lakehouse">Lakehouse</option>
-                <option value="Parallel DBMS">Parallel DBMS</option>
-                <option value="Query processing">Query processing</option>
-                <option value="Storage engine">Storage engine</option>
-                <option value="Streaming">Streaming</option>
-                <option value="Transactions">Transactions</option>
-            </select>
-            <button id="reset" class="btn" type="button">重設</button>
+        <!-- Compact widths fold the filter rows behind this toggle so the sticky
+             bar stays one line tall; the language switch rides along beside it so
+             it is still reachable while the filters are closed. Above 980px the
+             toggle is hidden, the rows are always open, and JS moves the switch
+             back into .chips. -->
+        <div class="nav-bar">
+            <button class="filter-toggle" id="filterToggle" type="button" aria-expanded="false" aria-controls="filterBody">
+                <span>篩選</span>
+                <span class="toggle-icon" aria-hidden="true">▼</span>
+            </button>
         </div>
-        <div class="chips">
-            <a class="btn" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">時間軸</a>
-            <div class="lang-switch">
-                <span class="globe" aria-hidden="true">🌐</span>
-                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
-                        data-en="https://datasystem.school/data-system-papers-distilled/" data-zh="https://datasystem.school/data-system-papers-distilled/zh/index.html">
-                    <option value="en">English</option>
-                    <option value="zh" selected>繁體中文</option>
-                </select>
+        <div class="filter-body" id="filterBody">
+            <div>
+                <div class="controls">
+                    <input id="q" class="search" type="search" placeholder="搜尋論文、作者、概念⋯" aria-label="搜尋論文、作者、概念⋯" />
+                    <select id="eraSel" class="select" aria-label="所有年代">
+                        <option value="all">所有年代</option>
+                        <option value="1960s–1970s">1960s–1970s · 奠基年代</option>
+                        <option value="1980s–1990s">1980s–1990s · 打磨核心</option>
+                        <option value="2000s">2000s · 網路規模的斷裂點</option>
+                        <option value="2010s">2010s · 雲端、串流與共識</option>
+                        <option value="2020–2026">2020–2026 · Lakehouse 與 AI 原生時代</option>
+                    </select>
+                    <select id="catSel" class="select" aria-label="所有分類">
+                        <option value="all">所有分類</option>
+                        <option value="Big data processing">Big data processing</option>
+                        <option value="Cloud data systems">Cloud data systems</option>
+                        <option value="Data model">Data model</option>
+                        <option value="Data warehouse / OLAP">Data warehouse / OLAP</option>
+                        <option value="Distributed SQL">Distributed SQL</option>
+                        <option value="Distributed storage">Distributed storage</option>
+                        <option value="Distributed systems">Distributed systems</option>
+                        <option value="Extensible DBMS">Extensible DBMS</option>
+                        <option value="Lakehouse">Lakehouse</option>
+                        <option value="Parallel DBMS">Parallel DBMS</option>
+                        <option value="Query processing">Query processing</option>
+                        <option value="Storage engine">Storage engine</option>
+                        <option value="Streaming">Streaming</option>
+                        <option value="Transactions">Transactions</option>
+                    </select>
+                    <button id="reset" class="btn" type="button">重設</button>
+                </div>
+                <div class="chips">
+                    <a class="btn" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">時間軸</a>
+                    <div class="lang-switch">
+                        <span class="globe" aria-hidden="true">🌐</span>
+                        <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                                data-en="https://datasystem.school/data-system-papers-distilled/" data-zh="https://datasystem.school/data-system-papers-distilled/zh/index.html">
+                            <option value="en">English</option>
+                            <option value="zh" selected>繁體中文</option>
+                        </select>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -700,6 +715,41 @@
     </div>
 </footer>
 <script>
+// Compact widths (<=980px) fold the filter rows behind a toggle and park the
+// language switch next to it, so the sticky bar costs one line instead of four.
+// Above that the rows are always open and the switch belongs on the chips row.
+(function () {
+    var toggle = document.getElementById('filterToggle');
+    var body = document.getElementById('filterBody');
+    if (!toggle || !body) return;
+
+    toggle.addEventListener('click', function () {
+        var open = body.classList.toggle('open');
+        toggle.classList.toggle('open', open);
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+
+    // A deep link like ?q=aries lands with filters already applied. Leaving the
+    // panel shut would hide why the list looks short, so open it.
+    if (location.search && new URLSearchParams(location.search).toString()) {
+        body.classList.add('open');
+        toggle.classList.add('open');
+        toggle.setAttribute('aria-expanded', 'true');
+    }
+
+    var langSwitch = document.querySelector('.lang-switch');
+    var navBar = document.querySelector('.nav-bar');
+    var chips = document.querySelector('.chips');
+    if (!langSwitch || !navBar || !chips) return;
+    var compact = window.matchMedia('(max-width: 980px)');
+    function placeLangSwitch() {
+        var host = compact.matches ? navBar : chips;
+        if (langSwitch.parentNode !== host) host.appendChild(langSwitch);
+    }
+    placeLangSwitch();
+    compact.addEventListener('change', placeLangSwitch);
+})();
+
 // The URL decides the language — nothing redirects on load, so a shared link
 // always opens in the language it points at. Switching also records the choice
 // under 'dss_lang', the key the Data System School landing page reads.
