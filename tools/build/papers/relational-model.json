@@ -1,0 +1,291 @@
+{
+  "slug": "relational-model",
+  "en": {
+    "title": "A Relational Model of Data for Large Shared Data Banks",
+    "authors": "E. F. Codd, IBM Research Laboratory, San Jose, California",
+    "venue": "CACM 13(6), June 1970",
+    "oneLiner": "Data as time-varying n-ary relations queried by predicate calculus, so programs survive changes in storage, indexes, and access paths.",
+    "tldr": "Formatted data systems of the late 1960s exposed their users to tree and network structures, so application programs broke whenever the stored ordering, an index, or an access path changed. Codd proposes that the totality of data in a data bank be viewed as a collection of time-varying n-ary relations, presented to users as domain-unordered relationships whose columns are identified by domain and role names rather than by position. He gives a normalization procedure that removes nonsimple (repeating-group) domains by copying the parent primary key down into each subordinate relation, leaving a set of flat arrays that contain no pointers, no hash addressing, and no indices or ordering lists. On top of this he defines operations on relations — permutation, projection, join, composition, tie, restriction — that let relations be derived from other relations, and uses derivability to define strong and weak redundancy and the consistency constraints a system can actually check. Because the normalized model is flat, a first-order predicate calculus suffices as a universal data sublanguage, which Codd offers as a yardstick of linguistic power and as the basis for maximal independence between programs and machine representation.",
+    "context": "By 1970 the commercially available formatted data systems — IMS/360, IDS, TDMS, GIS — gave users either hierarchic files or slightly more general network models, and data description tables were regarded as the major recent advance toward data independence. In those systems the records of a parts file might be stored in ascending order by part serial number, and application programs were permitted to assume that the order of presentation was identical to the stored ordering. Indexing policy varied wildly: TDMS unconditionally indexed all attributes, the released IMS offered either no indexing or indexing on the primary key only, while IDS let file designers weave indices into the file as extra chains that programs had to refer to by name and that broke those programs when removed. Codd notes that several existing systems, IMS/360 among them, could not even represent a relation with two or more identical domains, such as a part/subpart bill of materials. The remedy on offer — never retiring a user access path until every program using it is obsolete — was impractical because the number of access paths in the total model for a community of users would eventually become excessively large.",
+    "problem": [
+      "Ordering dependence: systems store elements in at least one total ordering closely associated with the hardware-determined ordering of addresses, and programs that exploit it are likely to fail to operate correctly once that ordering has to be replaced.",
+      "Indexing dependence: an index is informationally redundant and purely performance-oriented, so it must be created and destroyed as activity patterns change, yet in IDS a program that names an indexing chain stops working when the chain is later removed.",
+      "Access path dependence: the same parts, projects, and commitment data admits at least five different tree structurings, and a program written for one of them fails on at least three of the other four, because it references a nonexistent file or fails to reference a file holding needed information.",
+      "Nonsimple domains — repeating groups such as an employee salary history — cannot be held in a two-dimensional column-homogeneous array and force a more complicated stored data structure.",
+      "Systems designers fall into the connection trap: they follow every pointer path from a supplier via the parts he supplies to the projects using those parts and wrongly conclude they have obtained the true supplier-to-project relation.",
+      "Redundancy among the named relations is nowhere characterized, so a system has no basis for saying whether an insertion, deletion, or key update has left the data bank in a consistent state, and path-based views additionally force users to coin far more names than necessary because names attach to paths rather than to relations."
+    ],
+    "ideas": [
+      {
+        "name": "Data as time-varying n-ary relations",
+        "body": "Codd takes relation in its accepted mathematical sense: given sets S1 through Sn, R is a set of n-tuples whose jth element comes from the jth domain, equivalently a subset of the Cartesian product, and n is its degree. The totality of data in a data bank is then a collection of such relations of assorted degrees, each subject over time to insertion, deletion, and alteration of tuples. This works because a relation carries the natural structure of the data and nothing else: no ordering, no pointers, no access paths are smuggled in as part of the description. Everything a stored representation needs is thereby pushed below the user model, where the system is free to change it."
+      },
+      {
+        "name": "Relationships: dropping column order",
+        "body": "A relation of degree 30 is said to be not at all uncommon, and no user should have to remember the domain ordering of such a thing. Codd therefore proposes that users deal not with relations but with relationships, their domain-unordered counterparts, formally equivalence classes of relations under permutation of domains. This requires only that domains be uniquely identifiable within a relation without using position, which is achieved by qualifying a repeated domain with a distinctive role name: the two part columns of the relation component become sub.part and super.part. A user then needs to know nothing about a relationship beyond its name and the names of its domains, and even that can be served up in menu style by the system."
+      },
+      {
+        "name": "Normal form by normalization",
+        "body": "Some domains may have relations as elements, and those relations may in turn be defined on nonsimple domains, giving a tree of nesting such as employee containing jobhistory containing salaryhistory. Codd gives a mechanical elimination procedure, normalization, that flattens this tree by copying each parent primary key down into its subordinate relations and then striking the nonsimple domains out of the parent. The payoff is that every relation becomes storable as a plain two-dimensional column-homogeneous array, which is why a first-order predicate calculus then suffices as the query language and why a compressed array becomes a viable interchange format between systems. The procedure is valid whenever the graph of interrelationships among nonsimple domains is a collection of trees and no primary key has a nonsimple component domain."
+      },
+      {
+        "name": "Primary and foreign keys instead of pointers",
+        "body": "A domain or combination of domains whose values uniquely identify each tuple is a primary key; it is nonredundant if none of its participating simple domains is superfluous, and when a relation has several nonredundant keys one is arbitrarily chosen as the primary key. A domain combination of R that is not R's primary key but whose elements are values of the primary key of some relation S is a foreign key, and S may be R itself. Cross-references between tuples are therefore expressed in values that the user can see and write, rather than in machine addresses the user must traverse. Codd draws the consequence that the traditional split between entity descriptions and relations between entities becomes untenable and, in the user model, pointless: everything is just a relation."
+      },
+      {
+        "name": "A universal data sublanguage on predicate calculus",
+        "body": "Because normalized relations are flat, an applied first-order predicate calculus suffices to describe any subset of the data bank, and Codd proposes such a sublanguage R embeddable in any host language H. R declares relations and their primary keys into a system catalog subject to authorization, and specifies retrievals, insertions, and deletions without regard to any ordering present in the machine representation; H supplies the storage-representation declarations and any arithmetic functions R needs to invoke. The universality claimed is descriptive, not computational: the class of qualification expressions must have the power of the well-formed formulas of the calculus, though a subset such as prenex normal form is enough to preserve it. Codd offers this language as a yardstick of linguistic power against which any other proposed data language can be measured."
+      },
+      {
+        "name": "Symmetric exploitation of relations",
+        "body": "Once a user knows a relation is stored, he will expect to exploit it — query, update, delete — using any combination of its arguments as knowns and the rest as unknowns, because the information is there. Codd names this logically symmetric exploitation and points out that path-based systems cannot deliver it at reasonable cost: a single binary relation already needs two directed paths, and a relation of degree n needs n factorial paths to be named and controlled. He is careful to concede that symmetry in performance is not to be expected, which quietly hands the whole problem of access-path selection to the system. Nesting binary relations instead of using direct n-ary notation makes it worse, costing 2n-1 names instead of n+1 and making some bases of interrogation very awkward to express."
+      },
+      {
+        "name": "Derivability, redundancy, and consistency",
+        "body": "Codd defines a relation R to be O-derivable from a set S if some sequence of operations from a collection O yields R from members of S for all time, admitting only operations that produce a unique result — natural join qualifies, join does not. A set of relations is strongly redundant when a projection of one of them is derivable from projections of the others, which can be written as an equation, and weakly redundant when such a projection is not derivable but is at all times a projection of some join of other projections. Strong redundancy is useful and removable — it buys user convenience and lets semi-obsolete relationships stay in the named set so old programs keep running — whereas weak redundancy is inherent in the logical needs of the user community and cannot be removed. Since the system lacks the semantics to deduce these facts, the redundancies must be declared as constraint statements, and consistency is then defined as the instantaneous value satisfying that constraint set."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "The array representation and its five rules",
+        "body": "A relation is exhibited as a two-dimensional array in which each row is an n-tuple, the ordering of rows is immaterial, all rows are distinct, the ordering of columns is significant because it corresponds to the ordering of the domains, and each column is labeled with the name of its domain. Codd is explicit that the array is expository only and not an essential part of the relational view, which is exactly the line separating the logical model from any stored representation. Column order matters at this level because two columns may carry identical headings and still have distinct meanings: in the ternary relation component(part, part, quantity), the meaning of component(x, y, z) is that part x is an immediate component of part y and z units of x are needed per unit of y. Role names sub and super qualify the repeated domain so that users can address the columns by name and forget position entirely."
+      },
+      {
+        "h": "The normalization procedure",
+        "body": "Start at the top of the tree of nonsimple-domain interrelationships. Take the parent relation's primary key and expand each immediately subordinate relation by inserting that primary key domain or combination; the expanded relation's primary key is its old key augmented by the key copied down from the parent. Then strike all nonsimple domains out of the parent, remove the top node of the tree, and repeat the same sequence on each remaining subtree. Applied to employee(man#, name, birthdate, jobhistory, children) with jobhistory(jobdate, title, salaryhistory), the result is employee'(man#, name, birthdate), jobhistory'(man#, jobdate, title), salaryhistory'(man#, jobdate, salarydate, salary), and children'(man#, childname, birthyear) — every relation flat, and every descendant now carrying explicitly the ancestor keys that physical containment used to imply."
+      },
+      {
+        "h": "The selection operator: permutation and projection",
+        "body": "For an index list L = i1 through ik and an n-ary relation R with n at least k, πL(R) is the k-ary relation whose jth column is column ij of R, with duplicate rows removed. Pure permutation is the case where L reorders all n indices; the degree-4 relation supply has 4 factorial, that is 24, permutations counting the identity. Pure projection strikes columns out, and because duplicates are then removed a projection may have strictly fewer tuples than the relation it came from, as the permuted projection π31(supply) does. Permutation is irrelevant to the user model of relationships considered in isolation, but it matters for stored representations, since in a system with symmetric exploitation the set of queries answerable by a stored relation is identical to the set answerable by any permutation of it — storing both is logically unnecessary but may be advisable for performance."
+      },
+      {
+        "h": "Join, natural join, and points of ambiguity",
+        "body": "Binary R is joinable with binary S if there exists a ternary U with π12(U) = R and π23(U) = S, and any such U is called a join of R with S. A sufficient condition is π2(R) = π1(S), and in that case the natural join R*S = {(a,b,c) : R(a,b) and S(b,c)} always exists and satisfies π12(R*S) = R and π23(R*S) = S. Joins are not unique in general: an element of the joining domain that has more than one relative under R and also more than one under S is a point of ambiguity, and it is precisely such an element that gives rise to a plurality of joins. If π1(R) or S is a function — one-one or many-one but not one-many — no point of ambiguity can occur and the natural join is the only join of R with S; note that S being joinable with R is an entirely separate question."
+      },
+      {
+        "h": "Cyclic joins and the tie operator",
+        "body": "Three binary relations R on supplier and part, S on part and project, T on project and supplier can be joined into a cyclic 3-join, a ternary U with π12(U) = R, π23(U) = S, π31(U) = T, provided five projection and implication conditions hold among them; a linear 3-join instead yields a quaternary V with π12(V) = R, π23(V) = S, π34(V) = T. To derive cyclic joins from linear ones Codd introduces the tie operator γ, which takes an n-ary relation to a degree n-1 relation by keeping only the tuples whose first and last components are equal, so the natural cyclic 3-join is γ(R*S*T); parentheses are unnecessary in R*S*T because natural join is associative. A plurality of cyclic 3-joins requires far more severe conditions than a plurality of 2-joins: each of the three pairings must have a point of ambiguity, and those three points must chain around the cycle. Relations of arbitrary degree are handled by taking Cartesian products of their domains into groups A, B, C so that each can be treated as if it were binary."
+      },
+      {
+        "h": "Composition, restriction, and the derivation set",
+        "body": "T is a composition of R with S if there is a join U of R with S such that T = π13(U), so two relations are composable exactly when they are joinable; the natural composition is R·S = π13(R*S). Several distinct joins can collapse to a single composition when unambiguous associations through other points pin the answer down, so the number of distinct compositions ranges from one up to the number of distinct joins. The restriction of R by S, written with equal-length index lists L and M, is the maximal subset R' of R such that πL(R') = πM(S), a generalization of restricting a function to a subset of its domain, defined only where the compared elements admit equality. For the named set in noninferential systems Codd claims an adequate derivation collection is projection, natural join, tie, and restriction; permutation is irrelevant there and natural composition is omitted because it is just a natural join followed by a projection."
+      },
+      {
+        "h": "Declaring redundancy and checking consistency",
+        "body": "Strong redundancy is exhibited by an equation: in employee(serial#, name, manager#, managername), with the active domain of manager# contained in that of serial# and of managername in that of name for all time, the projection π14(employee) is written as a composition of the projections π12(employee) and π13(employee), so the managername domain is unnecessary. Weak redundancy has no such equation, only a statement such as: for all time, π12(P) is some composition of π12(Q) with π21(R), where the composition in question might be the natural one at one instant and a nonnatural one at another. Since the system lacks detailed semantic information it cannot deduce these constraints and may only fallibly induce them, so a set Z of constraint statements is declared alongside the collection C of relations, and the state (C, Z, V) is consistent exactly when the instantaneous value V satisfies Z. Checking a composition constraint on R, S, T reduces to three tests: π1(T) = π1(R), π2(T) = π2(S), and for every pair (a,c) in π12(T) there is a b with (a,b) in π12(R) and (b,c) in π12(S). Checking on every insertion, deletion, or key update slows those operations; the alternative is a daily batch check, with offending inputs tracked down through a journal of all state-changing transactions."
+      }
+    ],
+    "evidence": [
+      "With five plausible tree structurings of the same parts, projects, and commitment data, a program P that assumes one structure and makes no test fails on at least three of the remaining four: if P succeeds with structure 5 it fails with all the others, if with structure 3 or 4 it fails with at least 1, 2, and 5, and if with 1 or 2 it fails with at least 3, 4, and 5.",
+      "Symmetric exploitation is combinatorially hopeless under path-based models: a single binary relation needs two directed paths, a relation of degree n needs n factorial paths to be named and controlled, and relations of degree 30 are stated to be not at all uncommon in commercial, governmental, and scientific data banks.",
+      "Expressing an n-ary relation as nested binary relations costs 2n-1 coined names instead of n+1; the 4-ary relation supply, which entails 5 names in n-ary notation, needs 7 in the nested form P(supplier, Q(part, R(project, quantity))).",
+      "Normalization is stated to be applicable whenever the graph of interrelationships of the nonsimple domains is a collection of trees and no primary key has a nonsimple component domain, and Codd reports knowing of no application that would require relaxing these two conditions.",
+      "The natural join always exists when π2(R) = π1(S) and provably satisfies π12(R*S) = R and π23(R*S) = S; moreover, if π1(R) or S is a function, no point of ambiguity can occur and the natural join is the unique join of R with S.",
+      "A normalized set of relations admits a compressed array communication form that is devoid of pointers, address-valued or displacement-valued, avoids all dependence on hash addressing schemes, and contains no indices or ordering lists — making it usable for bulk data exchange between systems with widely different internal representations."
+    ],
+    "limits": [
+      "The paper concedes that implementations of systems to support the relational model are not discussed at all, and that translating requests in a high level data language into corresponding and efficient actions on the current stored representation is a challenging and unsolved design problem. (conceded by the paper; closed only later by System R and INGRES)",
+      "Only projection, natural join, tie, and restriction are offered as an adequate derivation collection, and Codd writes that further operations of a normalizing kind are possible but are not discussed in this paper — the gap his own later normal forms and Boyce-Codd normal form filled. (conceded, then addressed by later work)",
+      "Symmetric exploitation is promised only logically, with the explicit caveat that symmetry in performance is not to be expected; choosing an efficient plan for an arbitrary declarative request became the cost-based query optimization problem, which this paper does not attempt. (conceded; exposed by later work)",
+      "Consistency is defined purely as a property of the instantaneous state, independent of how that state came about, so the system cannot distinguish a user error from a half-finished multi-relation update and normally has no way to resolve the question without interrogating its environment; the paper also admits practical problems in taking an instantaneous snapshot of relations that may be very large and highly variable, and says nothing about concurrency control or recovery. (conceded)",
+      "Weak redundancies are declared inherent in the logical needs of the community of users and not removable by the system or data base administrator, so some cross-relation constraints must be carried and checked indefinitely rather than designed away. (conceded)"
+    ],
+    "legacy": "IBM's System R turned this paper into a running system: SEQUEL, later SQL, is a concrete syntax for Codd's universal data sublanguage, and System R's cost-based optimizer is the answer to the efficiency question Codd deliberately left open. Berkeley's INGRES built a second, independent implementation with QUEL, and that lineage runs through Postgres to PostgreSQL, while Oracle, DB2, Informix, and Sybase commercialized the same model; Codd received the 1981 Turing Award for it. The operations defined in Section 2 — projection, restriction, natural join, composition — became the physical operator vocabulary of essentially every query engine since, from System R's nested-loop and sort-merge joins to modern vectorized and distributed engines such as Spark SQL, Presto, and BigQuery. What this paper calls normal form is what later became first normal form; the copy-the-parent-key procedure of Figure 3 is the direct ancestor of Codd's second and third normal forms, of Boyce-Codd normal form, and of the fourth and fifth normal forms, while the primary and foreign key pair became SQL's referential integrity constraints. The connection trap has aged remarkably well: it is precisely the argument against assuming that pointer traversal in hierarchical, object, document, or graph stores computes a correct join, replayed in every subsequent navigational-versus-relational debate. Even systems that abandoned SQL syntax largely came back to relational semantics — Google's Spanner and F1, Cassandra's CQL, and the SQL layers over Hadoop all reintroduced tables, declared keys, and declarative queries over the navigational alternatives.",
+    "terms": [
+      {
+        "t": "relation (of degree n)",
+        "d": "A set of n-tuples drawn from n named domains S1 through Sn, equivalently a subset of their Cartesian product. Degree 1, 2, and 3 relations are called unary, binary, and ternary."
+      },
+      {
+        "t": "relationship",
+        "d": "The domain-unordered counterpart of a relation, formally an equivalence class of relations that are equivalent under permutation of domains. This is what users are meant to interact with, so column position never appears in their model."
+      },
+      {
+        "t": "primary key",
+        "d": "A domain or combination of domains whose values uniquely identify each n-tuple of a relation. It is nonredundant if no participating simple domain is superfluous, and one nonredundant key is chosen arbitrarily when a relation has several."
+      },
+      {
+        "t": "foreign key",
+        "d": "A domain or domain combination of relation R that is not the primary key of R but whose elements are values of the primary key of some relation S, where S may be R itself. In the relation supply, supplier, part, and project are each foreign keys."
+      },
+      {
+        "t": "nonsimple domain",
+        "d": "A domain whose elements are themselves relations rather than atomic values, roughly what existing terminology called a repeating group. Codd's example is salary history as a domain of the employee relation."
+      },
+      {
+        "t": "normal form",
+        "d": "The state in which every relation is defined only on simple domains, so that each is representable as a two-dimensional column-homogeneous array. It is reached by the normalization procedure that copies parent primary keys into subordinate relations."
+      },
+      {
+        "t": "natural join",
+        "d": "For binary R and S with π2(R) = π1(S), the ternary relation consisting of all (a,b,c) with R(a,b) and S(b,c). It is the join that always exists in that case, it is associative, and its projections recover R and S exactly."
+      },
+      {
+        "t": "point of ambiguity",
+        "d": "An element of the joining domain that has more than one relative under R and also more than one under S. Its presence is what allows several distinct joins of R with S to exist."
+      },
+      {
+        "t": "connection trap",
+        "d": "The erroneous conclusion that following all pointer paths from a supplier through parts to projects yields the valid set of projects supplied by that supplier. It is correct only when the target relation is, for all time, the natural composition of the other two."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "Future users of large data banks must be protected from having to know how the data is organized in the machine (the internal representation).",
+        "cite": "Abstract"
+      },
+      {
+        "q": "It provides a means of describing data with its natural structure only — that is, without superimposing any additional structure for machine representation purposes.",
+        "cite": "§1.1"
+      },
+      {
+        "q": "A lack of understanding of relational composition has led several systems designers into what may be called the connection trap.",
+        "cite": "§2.1.4"
+      }
+    ]
+  },
+  "zh": {
+    "title": "A Relational Model of Data for Large Shared Data Banks（大型共享資料庫的關聯式資料模型）",
+    "authors": "E. F. Codd，IBM Research Laboratory，San Jose, California",
+    "venue": "CACM 13(6)，1970 年 6 月",
+    "oneLiner": "把資料視為隨時間變動的 n 元關聯，並以述詞演算查詢，讓程式不再因儲存方式、索引或存取路徑改變而失效。",
+    "tldr": "1960 年代末的格式化資料系統把樹狀與網狀結構直接暴露給使用者，只要儲存順序、索引或存取路徑一改，應用程式就跟著壞掉。Codd 主張把資料庫裡的全部資料看成一組隨時間變動的 n 元關聯（relation），並以「定義域無序」的 relationship 形式呈現給使用者：欄位靠定義域名稱與角色名稱辨識，而不是靠位置。他提出一套正規化（normalization）程序，把父關聯的主鍵往下複製到每個從屬關聯，藉此消去非簡單（重複群組）定義域，最後得到一組扁平陣列，裡面沒有指標、不依賴雜湊定址、也沒有索引或排序串列。在這之上他定義了關聯上的運算：排列、投影、join、合成、tie、限制，用來從既有關聯推導出新關聯，並以「可推導性」定義強冗餘與弱冗餘，進而寫出系統真正能檢查的一致性約束。因為正規化後的模型是扁平的，一階述詞演算就足以充當通用資料子語言（universal data sublanguage），Codd 把它當作衡量各種資料語言表達力的標尺，也是程式與機器表示之間達到最大獨立性的基礎。",
+    "context": "到 1970 年為止，市面上的格式化資料系統 — IMS/360、IDS、TDMS、GIS — 提供給使用者的不是階層式檔案，就是稍微一般化的網狀模型；當時被視為資料獨立性最大進展的，是「資料描述表」這種機制。在那些系統裡，零件檔的記錄可能依零件序號遞增排列，而應用程式被允許假設「呈現順序」就等於「儲存順序」。索引政策更是各行其是：TDMS 無條件替所有屬性建索引，當時釋出的 IMS 只讓你選「完全不建索引」或「只對主鍵建索引」，而 IDS 讓檔案設計者把索引以額外的 chain 織進檔案結構，程式必須指名這些 chain，一旦 chain 被移除程式就不能正確運作。Codd 還指出，包括 IMS/360 在內的多個既有系統，甚至無法表示「有兩個相同定義域」的關聯，例如零件與子零件的組成表。當時提出的補救辦法 — 在所有使用某條存取路徑的程式都作廢之前，絕不淘汰該路徑 — 根本不可行，因為整個使用者社群模型中的存取路徑數量終究會膨脹到無法收拾。",
+    "problem": [
+      "順序相依：系統把資料元素存成至少一種與硬體位址順序緊密相關的全序，程式一旦利用了這個順序，當該順序必須被換掉時就很可能無法正確運作。",
+      "索引相依：索引在資訊上是冗餘的、純粹為效能而存在，因此必須隨著存取樣態改變而動態建立與刪除；但在 IDS 裡，指名了索引 chain 的程式在 chain 被移除後就失效了。",
+      "存取路徑相依：同一份零件、專案與投入量資料至少可以組成五種不同的樹狀結構，針對其中一種寫成的程式，在其餘四種裡至少有三種會失敗 — 原因不是引用了不存在的檔案，就是漏掉了含有必要資訊的檔案。",
+      "非簡單定義域 — 例如員工的薪資歷程這種重複群組 — 無法放進二維、欄位同質的陣列，只能逼出更複雜的儲存資料結構。",
+      "系統設計者會掉進 connection trap：沿著指標從供應商走到他供應的零件、再走到使用這些零件的專案，然後誤以為得到了真正的「供應商對專案」關聯。",
+      "具名關聯集合裡的冗餘從來沒有被刻畫過，系統因此沒有任何依據判斷一次插入、刪除或鍵值更新之後資料庫是否仍處於一致狀態；而以路徑為中心的觀點還逼使用者硬造出遠多於必要的名稱，因為名稱是掛在路徑（或路徑型別）上，而不是掛在關聯上。"
+    ],
+    "ideas": [
+      {
+        "name": "資料即隨時間變動的 n 元關聯",
+        "body": "Codd 直接採用數學上 relation 的定義：給定集合 S1 到 Sn，R 是一組 n 元組（n-tuple），第 j 個元素取自第 j 個定義域，等價於 Cartesian product 的子集，n 稱為它的 degree。資料庫的全部資料因此就是一堆不同 degree 的關聯，隨時間接受元組的插入、刪除與修改。這之所以成立，是因為關聯只承載資料本身的自然結構：沒有順序、沒有指標、沒有存取路徑被夾帶進描述裡。所有儲存表示需要的東西都被推到使用者模型之下，系統於是有了自由更動它的空間。"
+      },
+      {
+        "name": "relationship：拿掉欄位順序",
+        "body": "論文指出 degree 高達 30 的關聯一點也不罕見，沒有使用者應該被迫記住這種關聯的定義域排列順序。因此 Codd 主張使用者面對的不該是 relation，而是它的定義域無序版本 relationship — 形式上是「在定義域排列下等價」的關聯所構成的等價類。要做到這點，只需要讓定義域在同一關聯內不靠位置就能唯一識別：重複出現的定義域用一個具區別性的角色名稱來限定，於是關聯 component 的兩個 part 欄位變成 sub.part 與 super.part。使用者對一個 relationship 只需知道它的名稱與各定義域名稱，甚至這些資訊都可以由系統以選單方式提供。"
+      },
+      {
+        "name": "以正規化取得正規形式",
+        "body": "有些定義域的元素本身就是關聯，而這些關聯又可能定義在非簡單定義域上，形成 employee 內含 jobhistory、jobhistory 內含 salaryhistory 這樣的巢狀樹。Codd 給出一套機械化的消去程序 — 正規化 — 把父關聯的主鍵往下複製到從屬關聯，再從父關聯中刪掉所有非簡單定義域，藉此把樹壓平。好處是每個關聯都能存成單純的二維、欄位同質陣列；正因如此，一階述詞演算才足以當查詢語言，壓縮後的陣列也才能成為跨系統的資料交換格式。這套程序成立的條件是：非簡單定義域的相互關係圖是一組樹，且沒有任何主鍵包含非簡單的成分定義域。"
+      },
+      {
+        "name": "用主鍵與外鍵取代指標",
+        "body": "能唯一識別關聯中每個元組的定義域（或定義域組合）稱為主鍵；若其中沒有任何簡單定義域是多餘的，就稱為非冗餘主鍵，而當一個關聯有多個非冗餘主鍵時，任意挑一個作為它的主鍵。若 R 的某個定義域組合不是 R 的主鍵，但其元素是某關聯 S 主鍵的值，就稱為外鍵，而 S 也可以就是 R 自己。元組之間的交互參照因此以使用者看得見、寫得出的「值」來表達，而不是以使用者必須走訪的機器位址表達。Codd 順勢推論：傳統上把資料切成「實體描述」與「實體間關係」兩部分的做法已難以維持，在使用者模型中也沒有意義 — 全部都只是關聯。"
+      },
+      {
+        "name": "建立在述詞演算上的通用資料子語言",
+        "body": "由於正規化後的關聯是扁平的，一個應用型一階述詞演算就足以描述資料庫的任意子集；Codd 因此提出資料子語言 R，可嵌入任何宿主語言 H。R 負責宣告關聯與其主鍵並登錄到系統 catalog（受權限控管），也負責指定擷取、插入與刪除，且完全不理會機器表示中可能存在的任何順序；H 則提供儲存表示的宣告，以及 R 需要呼叫的算術函式。這裡主張的「通用」是描述能力上的通用，而不是計算能力：限定條件式必須具備該演算之合式公式（well-formed formula）的表達力，不過只實作 prenex normal form 這類子集就足以保留這份表達力。Codd 把這個語言當成一把標尺，用來衡量其他任何被提出的資料語言。"
+      },
+      {
+        "name": "關聯的對稱式利用",
+        "body": "一旦使用者知道某個關聯被儲存了，他就會期待能以任意的引數組合當作已知、其餘當作未知來利用它（查詢、更新、刪除），因為資訊就擺在那裡。Codd 把這稱為（邏輯上的）對稱式利用，並指出以路徑為基礎的系統付不起這個代價：單一個二元關聯就需要兩條有向路徑，而 degree 為 n 的關聯需要 n! 條路徑要命名與管理。他也很誠實地承認：效能上的對稱性是不能期待的 — 這等於把整個存取路徑選擇問題悄悄交給了系統。若改成用巢狀二元關聯取代直接的 n 元記法，情況更糟：名稱數從 n+1 變成 2n-1，而且某些查詢基礎會變得極難表達。"
+      },
+      {
+        "name": "可推導性、冗餘與一致性",
+        "body": "Codd 定義：若存在一串取自運算集合 O 的運算，能「在所有時刻」都從集合 S 的成員產生出 R，則 R 是從 S 可 O-推導的；其中只允許結果唯一的運算 — natural join 合格，join 不合格。若某關聯的某個投影可從其他關聯的投影推導出來，該關聯集合就是強冗餘的，而且能寫成一條等式；若該投影無法被推導，但在所有時刻都是其他投影之某個 join 的投影，則是弱冗餘。強冗餘是有用且可移除的 — 它換來使用者方便，也讓半退役的 relationship 能留在具名集合裡，好讓舊程式繼續正確執行；弱冗餘則內生於使用者社群的邏輯需求，無法移除。由於系統缺乏語意知識、無法推導出這些事實，冗餘必須以約束敘述的方式宣告出來，而一致性就定義為「瞬時值滿足該約束集合」。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "陣列表示法與它的五條規則",
+        "body": "關聯以二維陣列呈現：每一列是一個 n 元組，列的順序無關緊要，所有列彼此相異，欄的順序有意義（因為它對應定義域的排列順序），而每一欄以其定義域名稱標示。Codd 明講這個陣列只是說明用，並非關聯式觀點的必要成分 — 這正是把邏輯模型與任何儲存表示切開的那條線。欄序在這一層仍然重要，因為兩欄可能標頭相同卻意義不同：在三元關聯 component(part, part, quantity) 中，component(x, y, z) 表示零件 x 是零件 y 的直接組件，且組裝一單位 y 需要 z 單位的 x。角色名稱 sub 與 super 用來限定重複的定義域，使用者於是能以名稱定址欄位，徹底忘掉位置。"
+      },
+      {
+        "h": "正規化程序",
+        "body": "從非簡單定義域相互關係樹的頂端開始。取父關聯的主鍵，把該主鍵（或主鍵組合）插入每一個直接從屬的關聯；展開後關聯的主鍵，就是它原本的主鍵再加上從父關聯複製下來的主鍵。接著把父關聯裡所有非簡單定義域刪掉、移除樹的頂點，然後對剩下的每棵子樹重複同樣的步驟。套用到 employee(man#, name, birthdate, jobhistory, children) 與 jobhistory(jobdate, title, salaryhistory)，結果是 employee'(man#, name, birthdate)、jobhistory'(man#, jobdate, title)、salaryhistory'(man#, jobdate, salarydate, salary) 與 children'(man#, childname, birthyear) — 每個關聯都變扁平，而每個後代關聯都明確帶著原本靠實體巢狀關係才隱含的祖先鍵。"
+      },
+      {
+        "h": "選取運算子：排列與投影",
+        "body": "給定索引串列 L = i1 到 ik 與 degree 至少為 k 的 n 元關聯 R，πL(R) 是一個 k 元關聯，其第 j 欄取自 R 的第 ij 欄，並把結果中重複的列移除。純排列是 L 為全部 n 個索引之重排的情形；degree 4 的 supply 共有 4! = 24 種排列（含恆等排列）。純投影則是刪去部分欄位；因為之後要去除重複列，投影可能比來源關聯的元組更少，例如排列後的投影 π31(supply) 就是如此。單就使用者的 relationship 模型而言排列無關緊要，但對儲存表示很重要：在支援對稱式利用的系統中，一個被儲存的關聯所能回答的查詢集合，與它任一排列所能回答的完全相同 — 兩者都存在邏輯上沒必要，但基於效能考量可能是划算的。"
+      },
+      {
+        "h": "join、natural join 與模糊點",
+        "body": "若存在三元關聯 U 使得 π12(U) = R 且 π23(U) = S，則二元關聯 R 可與二元關聯 S 進行 join，任何這樣的 U 都稱為 R 與 S 的一個 join。充分條件是 π2(R) = π1(S)；此時 natural join R*S = {(a,b,c)：R(a,b) 且 S(b,c)} 必定存在，且滿足 π12(R*S) = R 與 π23(R*S) = S。join 一般並不唯一：若 join 所依據之定義域中的某個元素，在 R 之下有一個以上的關聯對象、在 S 之下也有一個以上，這個元素就稱為模糊點（point of ambiguity），正是它造成多個 join 並存。若 π1(R) 或 S 是函數（一對一或多對一，但不是一對多），就不會出現模糊點，natural join 就是 R 與 S 的唯一 join；要注意「S 與 R 的 join」是完全另一回事。"
+      },
+      {
+        "h": "環狀 join 與 tie 運算子",
+        "body": "三個二元關聯 R（supplier、part）、S（part、project）、T（project、supplier），在彼此滿足五項投影與蘊涵條件時，可以合成一個 cyclic 3-join，也就是滿足 π12(U) = R、π23(U) = S、π31(U) = T 的三元關聯 U；相對地，linear 3-join 得到的是四元關聯 V，滿足 π12(V) = R、π23(V) = S、π34(V) = T。為了從線性 join 導出環狀 join，Codd 引入 tie 運算子 γ：它把 n 元關聯降為 n-1 元，只保留首尾兩個成分相等的元組，因此自然環狀 3-join 就是 γ(R*S*T)；R*S*T 不需要括號，因為 natural join 具結合律。環狀 3-join 出現多解的條件遠比 2-join 嚴苛：三組配對都必須有模糊點，而且這三個點要沿著環互為對象、串成一圈。至於任意 degree 的關聯，只要把定義域取 Cartesian product 分組成 A、B、C，就能當成二元關聯處理。"
+      },
+      {
+        "h": "合成、限制與推導運算集合",
+        "body": "若存在 R 與 S 的某個 join U 使得 T = π13(U)，則 T 是 R 與 S 的一個合成（composition），因此「可合成」與「可 join」完全等價；自然合成定義為 R·S = π13(R*S)。多個不同的 join 有可能塌縮成同一個合成，因為經由其他點的明確對應把答案釘住了，所以相異合成的數量介於 1 到相異 join 的數量之間。R 被 S 限制（restriction）的結果，是以等長索引串列 L 與 M 定義的 R 的最大子集 R'，滿足 πL(R') = πM(S)；這是「把函數限制到其定義域子集」的推廣，只有在被比較的元素之間可以談相等時才有定義。對於非推論式系統的具名集合，Codd 主張足夠的推導運算集合是投影、natural join、tie 與限制：排列在此無關緊要，自然合成則因為等於「先 natural join 再投影」而不必納入。"
+      },
+      {
+        "h": "宣告冗餘與檢查一致性",
+        "body": "強冗餘可以用等式表示：在 employee(serial#, name, manager#, managername) 中，若 manager# 的作用定義域恆包含於 serial# 的、managername 的恆包含於 name 的，則投影 π14(employee) 可寫成投影 π12(employee) 與 π13(employee) 的合成，於是 managername 這個定義域是多餘的。弱冗餘沒有這樣的等式，只有像這樣的敘述：在所有時刻，π12(P) 是 π12(Q) 與 π21(R) 的某個合成 — 而那個合成在某一瞬間可能是自然合成、在另一瞬間卻是非自然的。由於系統缺乏各具名關聯的細部語意，它無法推導出這些約束，就算試圖歸納也可能出錯，所以必須在關聯集合 C 之外另外宣告約束敘述集合 Z；狀態 (C, Z, V) 為一致，當且僅當瞬時值 V 滿足 Z。檢查 R、S、T 上的合成約束可化約成三個測試：π1(T) = π1(R)、π2(T) = π2(S)，以及對 π12(T) 中每一組 (a,c) 都存在 b 使 (a,b) 屬於 π12(R) 且 (b,c) 屬於 π12(S)。在每次插入、刪除或鍵值更新時檢查會拖慢這些操作；另一種做法是每日批次檢查，再透過所有狀態變更交易的日誌回溯出造成不一致的輸入。"
+      }
+    ],
+    "evidence": [
+      "同一份零件、專案與投入量資料可組成五種合理的樹狀結構；一個假設了其中一種、且不做任何結構判斷的程式 P，在其餘四種裡至少有三種會失敗：若 P 在結構 5 成功，則在其他四種全部失敗；若在結構 3 或 4 成功，則至少在 1、2、5 失敗；若在 1 或 2 成功，則至少在 3、4、5 失敗。",
+      "在以路徑為基礎的模型下，對稱式利用在組合數上是不可行的：單一個二元關聯就需要兩條有向路徑，degree 為 n 的關聯需要 n! 條路徑要命名與管理，而論文指出在商業、政府與科學資料庫中，degree 30 的關聯一點也不罕見。",
+      "把 n 元關聯改用巢狀二元關聯表達，需要造 2n-1 個名稱而非 n+1 個：4 元關聯 supply 在 n 元記法下只需 5 個名稱，寫成 P(supplier, Q(part, R(project, quantity))) 則需要 7 個。",
+      "論文指出，只要非簡單定義域的相互關係圖是一組樹、且沒有任何主鍵含有非簡單的成分定義域，正規化就適用；Codd 並表示他不知道有哪個應用需要放寬這兩項條件。",
+      "當 π2(R) = π1(S) 時 natural join 必定存在，並可證明滿足 π12(R*S) = R 與 π23(R*S) = S；進一步地，若 π1(R) 或 S 是函數，就不會出現模糊點，natural join 即為 R 與 S 的唯一 join。",
+      "正規化後的關聯集合可壓縮成一種交換格式：其中沒有任何指標（無論是位址值或位移值）、完全不依賴雜湊定址機制、也不含索引或排序串列 — 因此能在內部表示差異極大的系統之間用來搬運大量資料。"
+    ],
+    "limits": [
+      "論文自承完全不討論支援關聯式模型的系統要如何實作，並指出「把高階資料語言的請求翻譯成對當前儲存表示既正確又高效的動作」是一個充滿挑戰、尚未解決的設計問題。（論文自承；要到 System R 與 INGRES 才補上）",
+      "作為推導集合，論文只給了投影、natural join、tie 與限制，並寫明「其他正規化性質的運算是可能的，但本文不討論」— 這個缺口後來由 Codd 自己的第二、第三正規化形式以及 Boyce-Codd normal form 填補。（論文自承，後續工作補齊）",
+      "對稱式利用只在邏輯層面被承諾，論文明白但書：效能上的對稱性是不能期待的；如何為任意宣告式請求選出高效執行計畫，後來成為成本式查詢最佳化問題，本文並未嘗試處理。（論文自承；由後續工作揭露其難度）",
+      "一致性被定義成純粹的瞬時狀態性質，與該狀態如何形成無關，因此系統無法分辨那是使用者輸入錯誤還是一筆尚未做完的跨關聯更新，通常也只能去詢問環境（例如造成不一致的使用者）才能釐清；論文同時承認，要對可能非常龐大且變動頻繁的關聯取得瞬時快照有實務困難，並且完全沒有談併行控制與復原機制。（論文自承）",
+      "弱冗餘被明確指為內生於使用者社群的邏輯需求，系統或資料庫管理者都無法移除，因此某些跨關聯的約束只能長期背著並持續檢查，無法靠設計消除。（論文自承）"
+    ],
+    "legacy": "IBM 的 System R 把這篇論文變成了可運行的系統：SEQUEL（後來的 SQL）就是 Codd 通用資料子語言的一種具體語法，而 System R 的成本式查詢最佳化器，正是對 Codd 刻意留白的效能問題所給的答案。柏克萊的 INGRES 以 QUEL 做出第二個獨立實作，這條血脈經 Postgres 延伸到 PostgreSQL；Oracle、DB2、Informix 與 Sybase 則把同一個模型商業化，Codd 也因此獲得 1981 年的 Turing Award。第 2 節定義的那些運算 — 投影、限制、natural join、合成 — 成了此後幾乎每一個查詢引擎的實體運算子詞彙，從 System R 的 nested-loop 與 sort-merge join，一路延伸到今日向量化與分散式引擎如 Spark SQL、Presto 與 BigQuery。本文所稱的 normal form 就是後來的第一正規化形式；圖 3 那套「把父鍵複製下來」的程序，是第二、第三正規化形式、Boyce-Codd normal form 以及第四、第五正規化形式的直系祖先，而主鍵與外鍵這對概念則成了 SQL 的參照完整性約束。connection trap 的警告老得非常漂亮：它正是「不能假設在階層式、物件式、文件式或圖式儲存中沿指標走訪就等於算出正確的 join」這個論證，在往後每一輪導覽式對關聯式的辯論中不斷重演。即便是放棄 SQL 語法的系統，最後也大多回到關聯式語意 — Google 的 Spanner 與 F1、Cassandra 的 CQL，以及 Hadoop 之上的各種 SQL 層，都重新引入了表格、宣告式鍵與宣告式查詢，取代導覽式的替代方案。",
+    "terms": [
+      {
+        "t": "relation（degree 為 n 的關聯）",
+        "d": "取自 n 個具名定義域 S1 到 Sn 的 n 元組所成的集合，等價於這些定義域之 Cartesian product 的子集。degree 為 1、2、3 者分別稱為 unary、binary、ternary。"
+      },
+      {
+        "t": "relationship",
+        "d": "關聯的「定義域無序」版本，形式上是「在定義域排列下彼此等價」的關聯所構成的等價類。這才是使用者應該面對的東西，欄位位置因此從使用者模型中完全消失。"
+      },
+      {
+        "t": "primary key（主鍵）",
+        "d": "其值能唯一識別關聯中每個 n 元組的定義域或定義域組合。若其中沒有任何簡單定義域是多餘的，就稱為非冗餘主鍵；當一個關聯有多個非冗餘主鍵時，任意挑一個作為主鍵。"
+      },
+      {
+        "t": "foreign key（外鍵）",
+        "d": "關聯 R 中不是 R 主鍵、但其元素為某關聯 S 之主鍵值的定義域或定義域組合，而 S 也可以就是 R 自己。在關聯 supply 中，supplier、part、project 分開來看各自都是外鍵。"
+      },
+      {
+        "t": "nonsimple domain（非簡單定義域）",
+        "d": "元素本身就是關聯、而非不可分解原子值的定義域，大致對應當時術語中的 repeating group。Codd 的例子是 employee 關聯中的 salary history 這個定義域。"
+      },
+      {
+        "t": "normal form（正規形式）",
+        "d": "每個關聯都只定義在簡單定義域上的狀態，因此每個關聯都能表示成二維、欄位同質的陣列。它由「把父關聯主鍵複製到從屬關聯」的正規化程序達成。"
+      },
+      {
+        "t": "natural join",
+        "d": "對滿足 π2(R) = π1(S) 的二元關聯 R 與 S，由所有滿足 R(a,b) 且 S(b,c) 的 (a,b,c) 組成的三元關聯。它是此情形下必定存在的那個 join，具結合律，且其投影能原封不動還原 R 與 S。"
+      },
+      {
+        "t": "point of ambiguity（模糊點）",
+        "d": "join 所依據之定義域中的某個元素，它在 R 之下有一個以上的關聯對象，在 S 之下也有一個以上。正是這種元素讓 R 與 S 之間存在多個相異的 join。"
+      },
+      {
+        "t": "connection trap",
+        "d": "誤以為「沿著所有指標路徑從供應商經零件走到專案」就能得到該供應商所供應專案的正確集合。只有當目標關聯在所有時刻都恰好是另外兩個關聯的自然合成時，這個結論才成立。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "未來大型資料庫的使用者，必須被保護到不需要知道資料在機器裡是怎麼組織的（也就是內部表示）。",
+        "cite": "Abstract"
+      },
+      {
+        "q": "它提供了一種只描述資料自然結構的方式 — 也就是說，不為了機器表示的目的而額外疊加任何結構。",
+        "cite": "§1.1"
+      },
+      {
+        "q": "由於不了解關聯的合成，若干系統設計者掉進了可稱為 connection trap 的陷阱。",
+        "cite": "§2.1.4"
+      }
+    ]
+  }
+}

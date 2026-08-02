@@ -1,0 +1,283 @@
+{
+  "slug": "mapreduce",
+  "en": {
+    "title": "MapReduce: Simplified Data Processing on Large Clusters",
+    "authors": "Jeffrey Dean and Sanjay Ghemawat, Google, Inc.",
+    "venue": "OSDI 2004",
+    "oneLiner": "A programming model that hides parallelization, fault tolerance, locality and load balancing behind two user-written functions: map and reduce.",
+    "tldr": "Google engineers had written hundreds of one-off distributed programs over crawled documents and request logs, and every one of them re-implemented partitioning, scheduling and failure handling. MapReduce reduces that to two user functions: a map that turns each input record into intermediate key/value pairs, and a reduce that merges all values sharing a key. A master process splits the input into M pieces, assigns map and reduce tasks to idle workers, tracks where each map task left its intermediate files on local disk, and re-executes any task whose worker stops answering pings. Because the model is restricted and the operators are usually deterministic, re-execution alone is a sufficient recovery mechanism, and the same restriction lets the master place tasks next to their data and launch redundant backup copies of stragglers. On roughly 1800 machines the system grepped about a terabyte in some 150 seconds and sorted a terabyte in 891 seconds, beating the best then-reported TeraSort time of 1057 seconds.",
+    "context": "By 2003 Google was running hundreds of special-purpose computations over crawled documents, web request logs and web-graph data to produce inverted indices, per-host page counts and summaries of the day's most frequent queries. Each computation was conceptually straightforward, but the input was large enough that it had to be spread over hundreds or thousands of machines, so each program was hand-written with its own partitioning, work distribution and failure-recovery code that buried the simple computation underneath. The hardware made this harder rather than easier: dual-processor commodity x86 Linux machines with 2-4 GB of memory and cheap IDE disks, wired at 100 Mb/s to 1 Gb/s per machine but with far lower aggregate bisection bandwidth, in clusters big enough that machine failure was a routine event rather than an exception. The parallel abstractions available at the time, such as MPI, Bulk Synchronous Programming and parallel prefix models, raised the level of expression but had mostly been implemented at much smaller scale and left machine failures to the programmer. GFS, published one year earlier, had just made it reasonable to assume a replicated file system spread across those same local disks, and that is the substrate MapReduce is built on.",
+    "problem": [
+      "The raw input for these computations is large enough that the work has to be distributed across hundreds or thousands of machines simply to finish in a reasonable amount of time.",
+      "The code needed to parallelize the computation, distribute the data and handle failures conspires to obscure the original simple computation with large amounts of complex code.",
+      "A cluster of hundreds or thousands of commodity machines makes machine failure common, so a library that runs for hours must tolerate losing workers gracefully rather than aborting the job.",
+      "Network bandwidth is a relatively scarce resource in this environment: per-machine links are 100 Mb/s to 1 Gb/s, but overall bisection bandwidth averages considerably less, so naively shipping intermediate data around does not scale.",
+      "A single straggler machine can dominate total job time, whether from a bad disk that drops read performance from 30 MB/s to 1 MB/s, competition from other tasks on the machine, or a machine-initialization bug that disabled processor caches and slowed affected machines by over a factor of one hundred.",
+      "Programmers with no parallel or distributed systems experience could not exploit the cluster at all, and deterministic crashes in user code on a few bad records could prevent an entire operation from ever completing."
+    ],
+    "ideas": [
+      {
+        "name": "A deliberately restricted model",
+        "body": "The user supplies only two functions, typed map (k1,v1) to list(k2,v2) and reduce (k2,list(v2)) to list(v2), and the library owns everything else. The restriction is the whole point: because every record is processed independently and every key's values are combined independently, the runtime is free to choose how many machines to use, where to run each piece, and when to run a piece twice. The values for a key reach the reduce function through an iterator rather than a list, so a single key may have more values than fit in memory. This is a simplification and distillation of earlier restricted parallel models, but with a fault-tolerant implementation that scales to thousands of processors."
+      },
+      {
+        "name": "Re-execution as the primary fault tolerance",
+        "body": "There is no checkpointing of user state and no message logging; recovery is simply running a task again. The master pings every worker, marks a silent worker failed, and returns its tasks to the idle state for rescheduling. Completed map tasks must be re-run because their output sits on the local disk of the dead machine, while completed reduce tasks need no re-run because their output already lives in the global file system. This works only because the model makes tasks side-effect-free and re-runnable, which is precisely what the restricted interface guarantees."
+      },
+      {
+        "name": "Move the computation to the data",
+        "body": "Input files live in GFS as 64 MB blocks with typically three replicas on different machines, and the master reads that location information when assigning map tasks. It tries to run a map task on a machine that already holds a replica of its input split, and failing that on a machine on the same network switch as a replica. When a large MapReduce runs on a significant fraction of a cluster, most input is therefore read from local disk and consumes no network bandwidth at all. The idea is borrowed from active disks work, but applied to commodity machines with a few directly attached disks rather than to disk controller processors."
+      },
+      {
+        "name": "Backup tasks against stragglers",
+        "body": "When an operation is close to completion, the master schedules backup executions of every task still in progress, and the task counts as done as soon as either copy finishes. This converts the tail of the job from a wait on the slowest machine into a race, without needing to diagnose why a machine is slow. The mechanism is tuned so it typically costs no more than a few percent extra computational resources. The measured payoff is large: the terabyte sort takes 44 percent longer when backup tasks are disabled."
+      },
+      {
+        "name": "Fine-grained tasks for dynamic balancing",
+        "body": "M and R are chosen to be much larger than the number of worker machines, so each worker runs many tasks over the life of a job. Faster machines simply pull more tasks, which gives dynamic load balancing for free, and when a machine dies the many map tasks it had completed can be spread across all the remaining workers instead of being redone in one place. A typical production configuration is M = 200,000 and R = 5,000 on 2,000 worker machines. M is usually picked so each map task covers 16 MB to 64 MB, which is also what makes the locality optimization effective."
+      },
+      {
+        "name": "Combiners to shrink the shuffle",
+        "body": "When the reduce function is commutative and associative, the user can register a combiner that runs on the map machine and partially merges intermediate records before they cross the network. Word counting is the canonical case: because word frequencies follow a Zipf distribution, a single map task emits thousands of identical records of the form the,1 that would otherwise all be shipped to one reduce task. Typically the same code implements both the combiner and the reducer, the only difference being that combiner output goes to an intermediate file destined for a reduce task rather than to the final output file. Partial combining significantly speeds up certain classes of MapReduce operations."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "Splitting and task assignment",
+        "body": "The library in the user program first splits the input files into M pieces, typically 16 MB to 64 MB each and controllable by an optional parameter, then starts many copies of the same program across the cluster. One copy is special, the master; the rest are workers. There are M map tasks and R reduce tasks to hand out, and the master repeatedly picks an idle worker and assigns it one of them. R and the partitioning function over the intermediate key space, by default hash(key) mod R, are specified by the user."
+      },
+      {
+        "h": "Map phase and the local spill",
+        "body": "A worker assigned a map task reads its input split, parses key/value pairs out of it and passes each pair to the user Map function, buffering the emitted intermediate pairs in memory. Periodically the buffer is written to local disk, partitioned into R regions by the partitioning function, so each map task leaves behind R file regions, one per reduce task. The worker reports the on-disk locations of those regions back to the master. Intermediate data never goes to the replicated file system, which is exactly what saves network bandwidth."
+      },
+      {
+        "h": "Shuffle, sort and the reduce phase",
+        "body": "The master forwards intermediate file locations to reduce workers, which use remote procedure calls to pull the relevant regions from the local disks of the map workers. Once a reduce worker has read all of its intermediate data it sorts it by intermediate key so that identical keys are adjacent, falling back to an external sort when the data does not fit in memory; the sort is needed because many distinct keys land in the same reduce task. The worker then walks the sorted run and, for each unique key, calls the user Reduce function with that key and an iterator over its values, appending the result to the final output file for that partition. Because a partition is processed in increasing key order, each output file is sorted, which is what makes distributed sort expressible and makes output usable for random-access lookup by key."
+      },
+      {
+        "h": "Master data structures and bookkeeping",
+        "body": "For every map and reduce task the master stores its state (idle, in-progress or completed) and, for non-idle tasks, the identity of the worker executing it. For every completed map task it stores the locations and sizes of that task's R intermediate file regions, and pushes updates incrementally to workers with in-progress reduce tasks; the master is the conduit through which locations flow from map side to reduce side. This costs O(M + R) scheduling decisions and O(M * R) memory, though the constant is small at roughly one byte per map-task/reduce-task pair. When all tasks complete the master wakes the user program and the MapReduce call returns."
+      },
+      {
+        "h": "Failure detection and recovery",
+        "body": "The master pings every worker periodically and marks it failed if no response arrives within a certain time; both completed map tasks and any in-progress map or reduce task on that worker are reset to idle and become eligible for rescheduling. When a map task first run on worker A is later re-run on worker B, every reduce worker is notified, and any reduce task that has not yet read A's data reads it from B instead. The scheme survives correlated loss: during one production run, network maintenance made groups of 80 machines unreachable for several minutes at a time and the master just re-executed their work and kept making forward progress. Master failure is the exception: checkpointing the master state would be easy, but since there is only one master and its failure is unlikely, the implementation simply aborts the computation and lets the client retry."
+      },
+      {
+        "h": "Atomic commit and failure semantics",
+        "body": "Each in-progress task writes to private temporary files: a map task produces R of them, a reduce task produces one. On completing a map task the worker sends the names of its R temporary files to the master, which ignores the message if that map task is already recorded complete, so duplicate executions cannot corrupt the location table. A completing reduce worker atomically renames its temporary file to the final output file, relying on the file system's atomic rename so that if the same reduce task ran on several machines the final state contains exactly one execution's data. With deterministic operators the distributed run produces the same output as a non-faulting sequential execution; with non-deterministic operators the guarantee weakens to per-reduce-task equivalence, because the committed execution of R1 and of R2 may have read output from different executions of the same map task M."
+      },
+      {
+        "h": "Operational refinements",
+        "body": "An optional mode skips records that crash user code deterministically: each worker installs a handler for segmentation violations and bus errors, records the sequence number of the current argument in a global variable, and on a signal sends a last-gasp UDP packet with that sequence number to the master, which tells the next re-execution to skip any record that has already failed more than once. For debugging there is an alternative library implementation that runs the whole job sequentially on one machine so gdb and profilers can be used. The master runs an internal HTTP server exporting status pages with task progress, byte counts, processing rates, links to per-task stderr and stdout, and which workers failed on which tasks. A counter facility lets user code count arbitrary events; values ride back on ping responses and the master de-duplicates counts from backup and re-executed tasks so nothing is double-counted."
+      }
+    ],
+    "evidence": [
+      "The benchmarks ran on roughly 1800 machines, each with two 2 GHz Intel Xeons with HyperThreading enabled, 4 GB of memory of which 1-1.5 GB was reserved by other tasks, two 160 GB IDE disks and a gigabit Ethernet link, arranged in a two-level tree-shaped switched network with about 100-200 Gbps of aggregate bandwidth at the root and sub-millisecond round-trip times.",
+      "Distributed grep over 10^10 100-byte records, searching for a three-character pattern that occurs in 92,337 records, with M = 15000 and R = 1, peaked at over 30 GB/s of input scanned once 1764 workers were assigned and finished in about 150 seconds, of which roughly a minute was startup overhead from propagating the binary and opening the 1000 input files in GFS.",
+      "Sorting 10^10 100-byte records (about 1 TB) took 891 seconds including startup, against the best then-reported TeraSort result of 1057 seconds, using fewer than 50 lines of user code with M = 15000 and R = 4000; input peaked near 13 GB/s, shuffling completed around 600 seconds and writes around 850 seconds, with 2 TB written because the output is 2-way replicated in GFS.",
+      "Disabling backup tasks on that same sort left all but 5 reduce tasks done at 960 seconds while the remaining stragglers took another 300 seconds, stretching the job to 1283 seconds, a 44 percent increase in elapsed time.",
+      "Intentionally killing 200 of 1746 worker processes several minutes into the sort caused a visibly negative input rate as completed map work was redone, yet the job still finished in 933 seconds, only 5 percent above the normal run.",
+      "In August 2004 Google ran 29,423 MapReduce jobs with an average completion time of 634 seconds, consuming 79,186 machine-days, reading 3,288 TB of input, producing 758 TB of intermediate data and writing 193 TB of output, averaging 157 worker machines and 1.2 worker deaths per job; rewriting the production indexing system on MapReduce cut one phase from about 3800 lines of C++ to about 700."
+    ],
+    "limits": [
+      "Conceded by the paper: there is a single master and no failover. Checkpointing its data structures would be easy, but because failure of one machine is unlikely the implementation simply aborts the whole computation if the master dies and asks clients to retry.",
+      "Conceded by the paper: M and R cannot grow without bound, since the master makes O(M + R) scheduling decisions and holds O(M * R) state in memory, and R is further constrained by users because every reduce task produces its own output file.",
+      "Conceded by the paper: the strong semantics hold only for deterministic operators. Non-deterministic map or reduce functions get the weaker guarantee that each reduce task individually matches some sequential execution, and there is no atomic two-phase commit across the multiple output files of one task, so tasks with cross-file consistency requirements must be deterministic.",
+      "Conceded by the paper: materializing intermediate data costs real I/O and bandwidth. Sort map tasks spend roughly half their time and I/O bandwidth writing intermediate output to local disk, and the output phase writes two replicas, which the paper notes erasure coding could reduce.",
+      "Exposed by later work: the rigid map-then-shuffle-then-reduce shape with disk materialization at every boundary is slow for iterative and interactive workloads, and the two-function interface is too low-level for multi-stage pipelines. Dryad generalized the shape to arbitrary dataflow graphs, Spark replaced the disk chain with lineage-tracked in-memory RDDs, and Pig, Hive, FlumeJava and DryadLINQ layered higher-level languages on top."
+    ],
+    "legacy": "MapReduce became the template for a decade of batch processing. Hadoop MapReduce reimplemented it almost feature for feature on HDFS, a GFS clone, including speculative execution for stragglers and locality-aware task placement, and turned the model into the default open-source big-data platform. On top of it, Hive and Pig compiled SQL-like and dataflow languages down to chains of MapReduce jobs, while FlumeJava, Cascading and DryadLINQ hid the job chaining behind pipeline APIs, tacitly conceding that raw map and reduce are too low-level for multi-stage work. Dryad generalized the fixed two-stage shape into arbitrary dataflow DAGs, and Spark kept the deterministic re-execution recovery model but tracked lineage over in-memory RDDs instead of materializing every stage to disk, which is what finally made iterative machine learning and interactive queries practical on the same clusters. Google itself moved past MapReduce for its original use case, replacing batch index rebuilds with incremental Percolator updates and later folding batch and streaming together in FlumeJava, Dataflow and Apache Beam. The durable inheritance is not the two-function API but the operational doctrine: locality-aware scheduling, fine-grained tasks for dynamic load balancing, speculative backup execution for the tail, and deterministic re-execution as the universal recovery mechanism, all still visible in YARN, Tez, Spark and Flink.",
+    "terms": [
+      {
+        "t": "Map",
+        "d": "The user-written function that takes one input key/value pair and produces a set of intermediate key/value pairs, typed map (k1,v1) to list(k2,v2). Its output is buffered in memory and spilled to the worker's local disk."
+      },
+      {
+        "t": "Reduce",
+        "d": "The user-written function that accepts an intermediate key and an iterator over all values for that key, merging them into a possibly smaller set of values. Typically just zero or one output value is produced per invocation."
+      },
+      {
+        "t": "Master",
+        "d": "The one copy of the program that is not a worker: it assigns map and reduce tasks to idle workers, tracks task state, and forwards the locations of intermediate file regions from map side to reduce side. It is also the failure detector and the single point of failure."
+      },
+      {
+        "t": "Worker",
+        "d": "An ordinary copy of the user program that executes whichever map or reduce task the master assigns it. Workers are pinged periodically and their tasks are reassigned if they stop responding."
+      },
+      {
+        "t": "M and R",
+        "d": "The number of input splits, hence map tasks, and the number of output partitions, hence reduce tasks. Both are chosen much larger than the machine count, with M sized so each map task covers 16-64 MB and R a small multiple of the expected worker count."
+      },
+      {
+        "t": "Partitioning function",
+        "d": "The function on the intermediate key that decides which of the R reduce tasks a record belongs to, hash(key) mod R by default. Users can supply their own, for example hashing only the hostname of a URL key so all entries for a host land in one output file."
+      },
+      {
+        "t": "Combiner",
+        "d": "An optional function run on the map machine that partially merges intermediate records with the same key before they are sent over the network. It is applicable when the reduce function is commutative and associative, and is usually implemented by the same code as the reducer."
+      },
+      {
+        "t": "Straggler",
+        "d": "A machine that takes an unusually long time to complete one of the last few map or reduce tasks, whether from a failing disk, contention with other tasks scheduled on it, or a hardware or configuration fault. Stragglers are a leading cause of long job completion times."
+      },
+      {
+        "t": "Backup task",
+        "d": "A redundant execution of a still in-progress task, scheduled by the master when the operation is close to completion. Whichever of the primary or the backup finishes first marks the task complete, at a cost tuned to a few percent of extra resources."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "Users specify a map function that processes a key/value pair to generate a set of intermediate key/value pairs, and a reduce function that merges all intermediate values associated with the same intermediate key.",
+        "cite": "Abstract"
+      },
+      {
+        "q": "Our use of a functional model with user-specified map and reduce operations allows us to parallelize large computations easily and to use re-execution as the primary mechanism for fault tolerance.",
+        "cite": "§1"
+      },
+      {
+        "q": "When a MapReduce operation is close to completion, the master schedules backup executions of the remaining in-progress tasks. The task is marked as completed whenever either the primary or the backup execution completes.",
+        "cite": "§3.6"
+      }
+    ]
+  },
+  "zh": {
+    "title": "MapReduce: Simplified Data Processing on Large Clusters",
+    "authors": "Jeffrey Dean、Sanjay Ghemawat，Google, Inc.",
+    "venue": "OSDI 2004",
+    "oneLiner": "一個把平行化、容錯、資料局部性與負載平衡全部藏進函式庫的模型，使用者只需寫 map 與 reduce 兩個函式。",
+    "tldr": "Google 的工程師寫過上百個一次性的分散式程式來處理爬取的網頁與請求日誌，而每一個程式都得重寫一遍資料切分、排程與故障處理。MapReduce 把這一切收斂成兩個使用者函式：map 把每筆輸入記錄轉成中間鍵值對，reduce 則把同一個鍵底下的所有值合併起來。一個 master 行程把輸入切成 M 份，把 map 與 reduce 任務指派給閒置的 worker，記錄每個 map 任務把中間檔案留在哪台機器的本機磁碟上，並在某個 worker 不再回應 ping 時重新執行它的任務。正因為模型受到限制、運算子通常具決定性，光靠重新執行就足以當作復原機制；同樣的限制也讓 master 能把任務排到資料所在的機器上，並對落後的任務額外啟動備份執行。在約 1800 台機器上，這套系統用約 150 秒 grep 完約一 TB 的資料，用 891 秒排序完一 TB，勝過當時公布最佳的 TeraSort 成績 1057 秒。",
+    "context": "到了 2003 年，Google 內部已有上百個特製運算，處理爬取的網頁、網站請求日誌與網頁連結圖，產出反向索引、各主機的頁面數統計，以及當日最熱門查詢的摘要。這些運算在概念上都很單純，但輸入資料大到必須分散到數百甚至數千台機器上才能在合理時間內跑完，於是每支程式都自己手寫一套切分、工作分配與故障復原的程式碼，把原本簡單的邏輯整個淹沒掉。硬體條件只讓事情更難：雙處理器的商用 x86 Linux 機器，2 至 4 GB 記憶體，掛的是便宜的 IDE 磁碟，單機網路是 100 Mb/s 到 1 Gb/s，但整體對分頻寬（bisection bandwidth）遠低於此，而叢集規模大到機器故障是家常便飯而非例外。當時可用的平行抽象，如 MPI、Bulk Synchronous Programming 與 parallel prefix 類模型，確實提高了表達層次，但多半只在小得多的規模上實作過，而且把機器故障丟回給程式設計師處理。前一年發表的 GFS 剛好讓人可以放心假設有一套複本化的檔案系統鋪在同一批本機磁碟上，這正是 MapReduce 賴以站立的底層。",
+    "problem": [
+      "這些運算的原始輸入大到必須把工作分散到數百甚至數千台機器上，才可能在合理時間內完成。",
+      "為了平行化運算、分配資料與處理故障所寫的程式碼，會用大量複雜邏輯把原本簡單的運算徹底掩蓋掉。",
+      "數百到數千台商用平價機器組成的叢集讓機器故障變成常態，因此一個要跑上好幾小時的函式庫必須能優雅地承受 worker 消失，而不是直接讓工作失敗。",
+      "在這個環境裡網路頻寬是相對稀缺的資源：單機連線是 100 Mb/s 到 1 Gb/s，但整體對分頻寬平均低得多，天真地把中間資料搬來搬去根本擴展不了。",
+      "單一台 straggler 機器就足以主宰整個工作的完成時間，原因可能是磁碟壞掉讓讀取效能從 30 MB/s 掉到 1 MB/s、機器上還跑著其他任務造成資源競爭，或是像作者遇過的機器初始化程式錯誤關掉了處理器快取，讓受影響機器慢上一百倍以上。",
+      "完全沒有平行或分散式系統經驗的程式設計師根本無從利用叢集資源；而使用者程式在某些特定記錄上必然崩潰的臭蟲，也會讓整個運算永遠跑不完。"
+    ],
+    "ideas": [
+      {
+        "name": "刻意受限的程式模型",
+        "body": "使用者只提供兩個函式，型別分別是 map (k1,v1) 到 list(k2,v2) 與 reduce (k2,list(v2)) 到 list(v2)，其餘一切由函式庫掌管。這個限制本身就是重點：既然每筆記錄都獨立處理、每個鍵的值也獨立合併，執行環境就能自由決定要用幾台機器、每一塊在哪裡跑，以及什麼時候把同一塊跑兩次。同一個鍵的值是透過 iterator 而非串列交給 reduce 函式，因此單一鍵的值可以多到放不進記憶體。這可以看成是對既有受限平行模型的簡化與提煉，差別在於它附帶一個能擴展到數千個處理器的容錯實作。"
+      },
+      {
+        "name": "以重新執行作為主要容錯手段",
+        "body": "系統不對使用者狀態做檢查點，也不做訊息日誌，復原方式就是把任務再跑一次。master 週期性 ping 每個 worker，把沒有回應的標記為失效，並把它的任務全部退回 idle 狀態等待重新排程。已完成的 map 任務必須重跑，因為輸出留在死掉那台機器的本機磁碟上；已完成的 reduce 任務則不必重跑，因為輸出早已寫進全域檔案系統。這一切之所以成立，是因為模型讓任務不帶副作用且可重複執行，而這正是受限介面所保證的性質。"
+      },
+      {
+        "name": "把運算搬到資料旁邊",
+        "body": "輸入檔案以 64 MB 區塊存放在 GFS 中，通常有三份複本分佈在不同機器上，master 在指派 map 任務時會把這些位置資訊納入考量。它會盡量把 map 任務排到已經持有該輸入分片複本的機器上，若做不到，則退而求其次排到與複本同一台網路交換器下的機器。當一個大型 MapReduce 佔用叢集中相當大比例的 worker 時，多數輸入資料因此都是從本機磁碟讀取，完全不消耗網路頻寬。這個想法借鏡自 active disks 的研究，只是套用在直接掛了幾顆磁碟的商用機器上，而不是磁碟控制器上的處理器。"
+      },
+      {
+        "name": "用備份任務對付 straggler",
+        "body": "當運算接近尾聲時，master 會為所有仍在進行中的任務另外排一份備份執行，只要主要執行或備份執行任一完成，該任務就算完成。這等於把工作的尾巴從等待最慢那台機器，改成一場賽跑，而且完全不需要診斷機器為什麼變慢。這個機制經過調校，通常只多耗用幾個百分點的運算資源。效果非常明顯：關掉備份任務後，一 TB 的排序工作要多花 44% 的時間。"
+      },
+      {
+        "name": "細粒度任務帶來動態負載平衡",
+        "body": "M 與 R 都刻意取得遠大於 worker 機器數，因此每個 worker 在一個工作的生命週期裡會跑很多個任務。跑得快的機器自然會領走更多任務，動態負載平衡就此免費取得；而當某台機器掛掉時，它先前完成的大量 map 任務可以攤到所有其他 worker 上重跑，而不是集中在一處。正式環境常見的設定是在 2,000 台 worker 上使用 M = 200,000 與 R = 5,000。M 通常挑到讓每個 map 任務約涵蓋 16 MB 到 64 MB 的輸入，這同時也讓前述的局部性最佳化最有效。"
+      },
+      {
+        "name": "用 combiner 縮小 shuffle 量",
+        "body": "當 reduce 函式滿足交換律與結合律時，使用者可以註冊一個 combiner，在 map 所在的機器上先把中間記錄做部分合併，再送上網路。字數統計是最典型的例子：由於詞頻服從 Zipf 分佈，單一 map 任務會吐出成千上萬筆形如 the,1 的記錄，若不合併就得整批送往同一個 reduce 任務。通常 combiner 與 reducer 用的是同一份程式碼，唯一差別在於 combiner 的輸出寫進要送給 reduce 任務的中間檔案，而 reduce 的輸出寫進最終輸出檔。部分合併能明顯加速某幾類 MapReduce 運算。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "切分輸入與指派任務",
+        "body": "使用者程式裡的函式庫先把輸入檔案切成 M 份，每份通常 16 MB 到 64 MB，可透過選用參數調整，接著在叢集上啟動許多份相同程式的副本。其中一份副本是特殊的 master，其餘都是 worker。總共有 M 個 map 任務與 R 個 reduce 任務待指派，master 會不斷挑一個閒置的 worker 指派其中一個任務。R 以及作用在中間鍵空間上的分割函式（預設為 hash(key) mod R）都由使用者指定。"
+      },
+      {
+        "h": "Map 階段與本機落盤",
+        "body": "被指派 map 任務的 worker 讀取對應的輸入分片，從中解析出鍵值對，逐一交給使用者的 Map 函式，並把產生的中間鍵值對先緩衝在記憶體中。系統會週期性地把緩衝內容寫到本機磁碟，並依分割函式切成 R 個區段，因此每個 map 任務最後會留下 R 塊檔案區段，一塊對應一個 reduce 任務。worker 再把這些區段在磁碟上的位置回報給 master。中間資料完全不寫進複本化的檔案系統，這正是省下網路頻寬的關鍵。"
+      },
+      {
+        "h": "Shuffle、排序與 Reduce 階段",
+        "body": "master 把中間檔案位置轉發給 reduce worker，後者以遠端程序呼叫（RPC）從各個 map worker 的本機磁碟把屬於自己的區段拉回來。當某個 reduce worker 讀完全部中間資料後，會依中間鍵排序，讓相同鍵相鄰；資料放不進記憶體時改用外部排序。之所以需要排序，是因為通常有很多不同的鍵會落到同一個 reduce 任務。接著 worker 掃過排好序的資料，對每個唯一鍵呼叫一次使用者的 Reduce 函式，傳入該鍵與其值的 iterator，並把結果附加到這個分割的最終輸出檔。由於每個分割是依鍵遞增順序處理，輸出檔天生有序，這也正是分散式排序得以成立、輸出可支援依鍵隨機查找的原因。"
+      },
+      {
+        "h": "Master 的資料結構與記帳",
+        "body": "master 為每個 map 與 reduce 任務保存狀態（idle、in-progress 或 completed），並為非 idle 的任務記下執行它的 worker 身分。對每個已完成的 map 任務，master 還保存該任務產生的 R 塊中間檔案區段的位置與大小，並在 reduce 任務進行中時把更新增量推送給對應的 worker；master 就是中間檔案位置從 map 端流向 reduce 端的唯一通道。這需要 O(M + R) 次排程決策與 O(M * R) 的記憶體狀態，不過常數很小，大約每一組 map 任務／reduce 任務對只佔一個位元組。所有任務完成後，master 喚醒使用者程式，MapReduce 呼叫就返回。"
+      },
+      {
+        "h": "故障偵測與復原",
+        "body": "master 週期性 ping 每個 worker，若一段時間內沒有回應就標記為失效；該 worker 上已完成的 map 任務，以及進行中的 map 或 reduce 任務，都會被重設為 idle 並重新排程。當某個 map 任務先由 worker A 執行、後來又由 worker B 重跑時，所有執行 reduce 任務的 worker 都會收到通知，尚未從 A 讀取資料的 reduce 任務就改向 B 讀。這套機制連相關性故障都撐得住：曾有一次正式運行中，網路維護讓每次約 80 台機器連續數分鐘無法連上，master 只是把這些機器的工作重新執行，運算持續向前推進並最終完成。master 本身則是例外：為它的資料結構做檢查點並不難，但既然只有一個 master、故障機率不高，目前的實作乾脆在 master 掛掉時中止整個運算，讓客戶端自行重試。"
+      },
+      {
+        "h": "原子性提交與故障語意",
+        "body": "每個進行中的任務都寫到自己的暫存檔：map 任務產生 R 個，reduce 任務產生一個。map 任務完成時，worker 把這 R 個暫存檔的名稱送給 master；若該 map 任務已被記錄為完成，master 直接忽略這則訊息，因此重複執行不會弄壞位置表。reduce worker 完成時，會把暫存輸出檔原子性地 rename 成最終輸出檔，倚賴檔案系統提供的原子 rename，保證即使同一個 reduce 任務在多台機器上跑過，最終檔案系統狀態也只含其中一次執行的資料。當運算子具決定性時，分散式執行的輸出與一次無故障的循序執行完全相同；當運算子不具決定性時，保證弱化為單一 reduce 任務層級的等價性，因為 R1 與 R2 各自提交的那次執行，可能讀到同一個 map 任務 M 的不同次執行結果。"
+      },
+      {
+        "h": "運維層面的精修",
+        "body": "系統提供一個選用模式，用來跳過會讓使用者程式必然崩潰的記錄：每個 worker 安裝 segmentation violation 與 bus error 的訊號處理器，在呼叫使用者函式前把目前引數的序號寫進全域變數，一旦收到訊號就送出一個帶著該序號的 last gasp UDP 封包給 master；當 master 看到同一筆記錄失敗超過一次，就在下次重新執行時指示跳過它。為了除錯，另有一份把整個工作在單機上循序跑完的函式庫實作，可以直接搭配 gdb 與剖析工具使用。master 內建一個 HTTP 伺服器，輸出狀態頁，顯示任務進度、輸入／中間／輸出的位元組數、處理速率、各任務標準錯誤與標準輸出的連結，以及哪些 worker 在跑哪些任務時失效。計數器機制讓使用者程式統計任意事件，數值搭著 ping 回應捎回 master，而 master 會扣除備份執行與重新執行造成的重複計數。"
+      }
+    ],
+    "evidence": [
+      "所有測試跑在約 1800 台機器上，每台配備兩顆 2 GHz Intel Xeon（開啟 HyperThreading）、4 GB 記憶體（其中 1 至 1.5 GB 被叢集上其他任務佔用）、兩顆 160 GB IDE 磁碟與一條 gigabit Ethernet；機器接在兩層樹狀交換網路下，根部可用的匯總頻寬約 100 至 200 Gbps，任兩台機器間的來回時間小於一毫秒。",
+      "分散式 grep 掃過 10^10 筆 100 位元組的記錄，尋找一個只出現在 92,337 筆記錄中的三字元樣式，設定 M = 15000、R = 1；當 1764 個 worker 都投入後，輸入掃描速率尖峰超過 30 GB/s，整個運算約 150 秒完成，其中約有一分鐘是啟動開銷，來自把程式傳送到所有機器，以及與 GFS 互動開啟 1000 個輸入檔並取得局部性最佳化所需資訊。",
+      "排序 10^10 筆 100 位元組記錄（約 1 TB）連同啟動開銷共花 891 秒，優於當時公布的 TeraSort 最佳成績 1057 秒；使用者程式不到 50 行，設定 M = 15000、R = 4000；輸入速率尖峰約 13 GB/s，shuffle 在約 600 秒完成，寫出在約 850 秒完成，由於輸出在 GFS 上做兩份複本，實際寫出 2 TB。",
+      "在同一支排序程式上關掉備份任務後，960 秒時除了 5 個 reduce 任務外全部完成，但這幾個 straggler 又拖了 300 秒，整個工作拉長到 1283 秒，經過時間增加 44%。",
+      "在排序開始數分鐘後，刻意殺掉 1746 個 worker 行程中的 200 個，圖上可見輸入速率轉為負值（已完成的 map 工作必須重做），但整個工作仍在 933 秒內完成，只比正常執行多 5%。",
+      "2004 年 8 月，Google 共跑了 29,423 個 MapReduce 工作，平均完成時間 634 秒，耗用 79,186 機器日，讀入 3,288 TB 輸入、產生 758 TB 中間資料、寫出 193 TB 輸出，平均每個工作用 157 台 worker 機器並遇到 1.2 次 worker 死亡；用 MapReduce 重寫正式索引系統後，其中一個階段的程式碼從約 3800 行 C++ 縮到約 700 行。"
+    ],
+    "limits": [
+      "論文自承：整個系統只有一個 master，且沒有接手機制。為 master 的資料結構做檢查點並不困難，但既然單機故障機率不高，實作乾脆在 master 掛掉時中止整個運算，要求客戶端自行重試。",
+      "論文自承：M 與 R 不能無限制放大，因為 master 必須做 O(M + R) 次排程決策，並在記憶體中保存 O(M * R) 的狀態；R 還會被使用者進一步壓低，因為每個 reduce 任務都會產生一個獨立的輸出檔。",
+      "論文自承：強語意只在運算子具決定性時成立。不具決定性的 map 或 reduce 函式只能得到較弱的保證，即每個 reduce 任務各自對應某一次循序執行；而且系統不支援單一任務多個輸出檔的原子兩階段提交，因此有跨檔一致性需求的任務必須是決定性的。",
+      "論文自承：把中間資料落盤要付出實際的 I/O 與頻寬代價。排序工作的 map 任務約有一半的時間與 I/O 頻寬花在把中間輸出寫到本機磁碟，而輸出階段還要寫兩份複本；論文也指出若底層檔案系統改用 erasure coding 而非複本，寫入所需的網路頻寬可以降低。",
+      "後續研究揭露：map 接 shuffle 再接 reduce 的僵硬結構、加上每個階段邊界都落盤，對於疊代式與互動式工作負載太慢，而兩個函式的介面對多階段流水線來說又太底層。Dryad 把結構推廣成任意的資料流 DAG，Spark 以帶血統（lineage）追蹤的記憶體內 RDD 取代逐段落盤，Pig、Hive、FlumeJava 與 DryadLINQ 則在其上疊出更高階的語言。"
+    ],
+    "legacy": "MapReduce 成為之後十年批次處理的範本。Hadoop MapReduce 幾乎是逐項照抄地在 HDFS（GFS 的複製品）上重做了一遍，連對付 straggler 的推測執行與考量資料局部性的任務放置都一併繼承，並把這個模型變成開源大數據的預設平台。在它之上，Hive 與 Pig 把類 SQL 與資料流語言編譯成一連串 MapReduce 工作，而 FlumeJava、Cascading 與 DryadLINQ 則用流水線 API 把串接工作藏起來，等於承認原始的 map 與 reduce 對多階段任務而言太過底層。Dryad 把固定的兩階段結構推廣為任意資料流 DAG；Spark 保留了以決定性重新執行為核心的復原模型，但改成在記憶體內的 RDD 上追蹤血統，而不是每個階段都落盤，這才讓疊代式機器學習與互動式查詢在同一批叢集上變得實用。Google 自己也早已超越 MapReduce 的原始用途，先用 Percolator 的增量更新取代批次重建索引，之後再以 FlumeJava、Dataflow 與 Apache Beam 把批次與串流收攏在一起。真正被繼承下來的並不是那兩個函式的 API，而是一整套運維準則：考量局部性的排程、以細粒度任務達成動態負載平衡、用推測性備份執行處理尾端延遲，以及把決定性重新執行當成通用的復原機制，這些至今仍清楚地留在 YARN、Tez、Spark 與 Flink 之中。",
+    "terms": [
+      {
+        "t": "Map",
+        "d": "使用者撰寫的函式，接受一組輸入鍵值對，產生一批中間鍵值對，型別為 map (k1,v1) 到 list(k2,v2)。其輸出先緩衝在記憶體中，再落到該 worker 的本機磁碟。"
+      },
+      {
+        "t": "Reduce",
+        "d": "使用者撰寫的函式，接受一個中間鍵與該鍵所有值的 iterator，把它們合併成一組可能更小的值。通常每次呼叫只產生零個或一個輸出值。"
+      },
+      {
+        "t": "Master",
+        "d": "唯一一份不是 worker 的程式副本：負責把 map 與 reduce 任務指派給閒置的 worker、追蹤任務狀態，並把中間檔案區段的位置從 map 端轉送到 reduce 端。它同時也是故障偵測者與整個系統的單點故障。"
+      },
+      {
+        "t": "Worker",
+        "d": "使用者程式的一般副本，執行 master 指派給它的 map 或 reduce 任務。master 會週期性地 ping 它們，一旦停止回應就把其任務重新指派出去。"
+      },
+      {
+        "t": "M 與 R",
+        "d": "輸入分片數（即 map 任務數）與輸出分割數（即 reduce 任務數）。兩者都取得遠大於機器數，M 通常讓每個 map 任務涵蓋 16 至 64 MB，R 則取預期 worker 數的一個小倍數。"
+      },
+      {
+        "t": "分割函式（partitioning function）",
+        "d": "作用在中間鍵上、決定一筆記錄屬於 R 個 reduce 任務中哪一個的函式，預設為 hash(key) mod R。使用者可以自訂，例如只對 URL 鍵中的主機名稱做雜湊，讓同一主機的所有項目落在同一個輸出檔。"
+      },
+      {
+        "t": "Combiner",
+        "d": "選用的函式，在 map 所在機器上先把相同鍵的中間記錄做部分合併，再送上網路。適用於 reduce 函式滿足交換律與結合律的情況，通常與 reducer 共用同一份程式碼。"
+      },
+      {
+        "t": "Straggler",
+        "d": "在最後幾個 map 或 reduce 任務上花費異常久的機器，原因可能是磁碟即將損壞、機器上被排了其他任務造成資源競爭，或硬體與設定的錯誤。straggler 是拉長工作完成時間的主要元凶之一。"
+      },
+      {
+        "t": "備份任務（backup task）",
+        "d": "當運算接近完成時，master 為仍在進行中的任務額外排一份的重複執行。主要執行與備份執行誰先完成，該任務就算完成，代價經調校後只佔幾個百分點的額外資源。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "使用者指定一個 map 函式，處理一組鍵值對並產生一批中間鍵值對；以及一個 reduce 函式，把所有與同一個中間鍵相關聯的中間值合併起來。",
+        "cite": "Abstract"
+      },
+      {
+        "q": "我們採用具有使用者自訂 map 與 reduce 運算的函數式模型，使我們能輕易地平行化大型運算，並以重新執行作為容錯的主要機制。",
+        "cite": "§1"
+      },
+      {
+        "q": "當一個 MapReduce 運算接近完成時，master 會為剩下仍在進行中的任務排定備份執行。只要主要執行或備份執行其中之一完成，該任務即標記為完成。",
+        "cite": "§3.6"
+      }
+    ]
+  }
+}

@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="A leader-based consensus algorithm designed for understandability, equivalent to multi-Paxos in safety and efficiency but teachable and implementable." />
+<meta property="og:title" content="In Search of an Understandable Consensus Algorithm (Extended Version) — Papers Distilled" />
+<meta property="og:description" content="A leader-based consensus algorithm designed for understandability, equivalent to multi-Paxos in safety and efficiency but teachable and implementable." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/raft.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="In Search of an Understandable Consensus Algorithm (Extended Version) — Papers Distilled" />
+<meta name="twitter:description" content="A leader-based consensus algorithm designed for understandability, equivalent to multi-Paxos in safety and efficiency but teachable and implementable." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>In Search of an Understandable Consensus Algorithm (Extended Version) — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/raft.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/raft.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/raft.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/raft.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-3">2010s</a>
+        <span class="sep">/</span>
+        <span>Raft consensus algorithm</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Distributed systems</span>
+        <h1>In Search of an Understandable Consensus Algorithm (Extended Version)</h1>
+        <p class="one-liner">A leader-based consensus algorithm designed for understandability, equivalent to multi-Paxos in safety and efficiency but teachable and implementable.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>Diego Ongaro and John Ousterhout (Stanford University)</span></span>
+            <span class="fact"><b>Venue</b><span>Stanford tech report, published May 20, 2014; extended version of the paper in USENIX ATC 2014</span></span>
+            <span class="fact"><b>Year</b><span>2014</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://raft.github.io/raft.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/raft.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/raft.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Raft manages a replicated log with the same guarantees as multi-Paxos, but it is designed so that people can actually understand and implement it. It elects a single strong leader whose log is authoritative: clients talk only to the leader, entries flow one way from leader to followers, and an AppendEntries consistency check together with the Log Matching Property forces divergent follower logs back into agreement. Time is divided into terms that act as a logical clock, elections use randomized timeouts so split votes are rare, and an election restriction - a candidate&#x27;s log must be at least as up-to-date as that of the majority which votes for it - guarantees every new leader already holds all committed entries, so log entries never need to flow backwards. The paper also specifies joint consensus for online membership changes, snapshot-based log compaction, and linearizable client semantics. A user study of 43 students found 33 scored higher on Raft than on Paxos, with mean quiz scores of 25.7 versus 20.8 out of 60.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>For the decade before this paper, consensus was effectively synonymous with Paxos: it was the protocol taught in courses and the starting point for nearly every implementation. But Lamport&#x27;s presentation centred on single-decree Paxos, a two-stage protocol whose stages have no simple intuitive explanation and cannot be understood independently, and the composition rules for multi-Paxos were only sketched, so no widely agreed-upon multi-Paxos algorithm existed. Practical systems - Chubby, ZooKeeper, and the coordination layers under GFS, HDFS and RAMCloud - each began with Paxos, hit the missing details, and ended up with a significantly different architecture whose details usually went unpublished; the Chubby implementers wrote that their final system would be based on an unproven protocol. Ongaro and Ousterhout report an informal survey of NSDI 2012 attendees in which few people, even seasoned researchers, were comfortable with Paxos, and say it took them almost a year, several simplified explanations, and designing their own alternative before they understood the complete protocol. Their conclusion was that Paxos was a poor foundation for both system building and education, and that the problem of agreeing on a log deserved a different decomposition entirely.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>Paxos is exceptionally difficult to understand: the full explanation is notoriously opaque, and the authors themselves could not understand the complete protocol until they had read several simplified explanations and designed their own alternative, a process that took almost a year.</span></li>
+            <li><span>The paper argues that Paxos&#x27; opaqueness derives from building on the single-decree subset, which is dense and subtle, divided into two stages that have no simple intuitive explanations and cannot be understood independently.</span></li>
+            <li><span>There is no widely agreed-upon algorithm for multi-Paxos: Lamport&#x27;s descriptions are mostly about single-decree Paxos and only sketch possible compositions, and the published elaborations differ from each other and from those sketches.</span></li>
+            <li><span>The Paxos architecture is a poor foundation for real systems, because choosing a collection of log entries independently and then melding them into a sequential log just adds complexity, and its symmetric peer-to-peer core does not match how systems that must make a series of decisions actually operate.</span></li>
+            <li><span>Because each implementation discovers the difficulties and then develops a significantly different architecture, the existing correctness proofs have little value for the code that actually runs, which is both time-consuming and error-prone.</span></li>
+            <li><span>A practical consensus algorithm must stay safe under all non-Byzantine conditions including network delays, partitions, packet loss, duplication and reordering, remain available with any majority of servers, never depend on timing for log consistency, and in the common case commit after a single round of RPCs.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Understandability as the design goal</h3><p>The authors&#x27; primary goal was not novelty or minimal message count but that a large audience could comfortably understand the algorithm and develop intuitions about it. At every design fork they asked how hard an alternative would be to explain and how complex its state space was, and they leaned on two repeatable techniques: problem decomposition, splitting consensus into leader election, log replication, safety and membership changes, and state space reduction, eliminating nondeterminism and forbidding holes in logs. This matters because the published form of an algorithm is never what ships; developers inevitably deviate from and extend it, and only a deep intuition lets them preserve its properties while doing so. Randomization was kept in exactly one place precisely because it reduces the state space rather than growing it - every possible choice is handled the same way, so the reader can think choose any, it doesn&#x27;t matter.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Strong leadership, one-way log flow</h3><p>Raft uses a stronger form of leadership than Paxos or Viewstamped Replication: log entries flow only outward from the leader, and a leader never overwrites or deletes entries in its own log. The leader alone decides where a new entry goes, so no agreement is needed about placement, and the whole problem of reconciling divergent replicas collapses into one direction - followers are forced to duplicate the leader&#x27;s log - instead of a symmetric merge. In Viewstamped Replication log entries flow both ways because a leader can receive entries during the election process, which costs extra mechanism. This is also why Raft needs only four message types, two RPC requests plus their responses, for basic consensus and membership changes, where VR and ZooKeeper each define ten.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Terms as a logical clock</h3><p>Raft divides time into terms of arbitrary length numbered with consecutive integers; each term begins with an election and has at most one leader, and a term can end with no leader at all if the vote splits. Every server stores a monotonically increasing currentTerm, and current terms are exchanged on every RPC: a server that sees a larger term adopts it, and a candidate or leader that discovers its own term is stale immediately reverts to follower state. Requests carrying a stale term are simply rejected. This single mechanism detects stale leaders, obsolete messages and healed partitions without any physical clocks, turning the question of whether information is current into an integer comparison.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Randomized election timeouts</h3><p>Rather than ranking candidates or bolting on a separate election protocol, Raft has each follower wait a timeout drawn randomly from a fixed interval, for example 150-300ms, before becoming a candidate, and re-draws that timeout at the start of every election. Spreading the servers out in time means usually only one times out first, wins, and sends heartbeats before anyone else wakes up; when a split vote does occur, the fresh random wait makes a repeat unlikely. The authors first tried a deterministic ranking scheme in which a lower-ranked candidate deferred to a higher-ranked one, but every fix for its availability corner cases produced new corner cases. Randomization won on understandability grounds: it handles all choices identically, so there is nothing to reason about case by case.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Log Matching from one consistency check</h3><p>Raft maintains the Log Matching Property: if two logs hold an entry with the same index and term, they store the same command there and are identical in every preceding entry. The first half follows because a leader creates at most one entry per index per term and entries never change position. The second half is enforced by a single check - every AppendEntries carries the index and term of the entry immediately preceding the new ones, and the follower refuses the append if it has no matching entry. That check is an induction step: empty logs satisfy the property and the check preserves it on every extension, so a successful AppendEntries tells the leader that the follower&#x27;s log is identical to its own up through the new entries.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>The election restriction</h3><p>Instead of electing any server and then shipping it the entries it lacks, Raft guarantees that a new leader already holds every committed entry at the moment of its election. RequestVote carries the candidate&#x27;s lastLogIndex and lastLogTerm, and a voter refuses if its own log is more up-to-date: the log with the later last term wins, and if the last terms tie, the longer log wins. Since a candidate needs a majority and every committed entry sits on a majority, the two sets intersect, so at least one voter holds the committed entry and would have denied its vote to a candidate lacking it. This is what makes one-directional log flow possible and removes the entry-transfer machinery that Viewstamped Replication needs during or just after an election.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Joint consensus for membership change</h3><p>Switching servers directly from an old configuration to a new one is unsafe because servers switch at different moments, so the cluster can briefly split into a majority of Cold and a majority of Cnew that each elect a leader for the same term. Raft instead commits a transitional configuration Cold,new in which entries replicate to all servers of both configurations, any server of either configuration may lead, and every agreement - elections and commitment alike - requires separate majorities from both. Overlapping majorities mean neither configuration can ever decide alone, so no window of divergence exists and the cluster keeps serving clients throughout the change. Configurations travel as ordinary log entries and take effect the moment a server appends them, committed or not, which is exactly what lets servers cross over at different times without compromising safety.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Server states, terms and the two RPCs</h3><p>Each server is a leader, a follower or a candidate; followers are passive and only respond to RPCs, and a client that reaches a follower is redirected to the leader. Persistent state on every server, written to stable storage before responding to any RPC, is currentTerm, votedFor and log[], where each entry holds a state machine command plus the term in which the leader received it; volatile state is commitIndex and lastApplied, and a leader additionally keeps nextIndex[] and matchIndex[] per follower. Basic consensus needs only two RPCs: RequestVote, issued by candidates, and AppendEntries, issued by leaders both to replicate entries and to serve as heartbeats; Section 7 adds InstallSnapshot. RPCs are issued in parallel and retried until answered, and any server that sees a term larger than its own sets currentTerm to it and converts to follower.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Leader election and the timing requirement</h3><p>A follower that receives no valid RPC for its election timeout increments currentTerm, becomes a candidate, votes for itself and sends RequestVote to every other server in parallel. Three outcomes are possible: a majority of the full cluster votes for it in that term and it becomes leader and immediately heartbeats to suppress rivals; it receives an AppendEntries from a server whose term is at least its own and reverts to follower; or the timeout elapses with no winner and it starts a new election at a higher term. Each server votes at most once per term on a first-come-first-served basis, which by itself gives the Election Safety Property of at most one leader per term. Safety never depends on timing but availability does: Raft holds a steady leader only when broadcastTime is much less than electionTimeout, which is much less than MTBF, and the paper estimates broadcastTime at 0.5-20ms because RPCs typically persist to stable storage, electionTimeout at 10-500ms, and typical server MTBFs at several months or more.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Log replication and repairing divergent logs</h3><p>The leader appends a client command to its own log, sends AppendEntries in parallel, and applies the entry and answers the client once it is committed, meaning the leader that created it has replicated it on a majority; that also commits all preceding entries, including entries created by previous leaders. The leader piggybacks commitIndex on subsequent AppendEntries and heartbeats so followers learn what to apply, and every server applies entries strictly in log index order. Leader crashes leave followers missing entries, holding extra uncommitted entries, or both, spanning multiple terms as catalogued in Figure 7; the leader repairs this using nextIndex, initialized to its own last index plus one, decremented after each consistency-check rejection and retried until the logs match, at which point AppendEntries deletes the follower&#x27;s conflicting suffix and appends the leader&#x27;s entries. An optional optimization has the rejecting follower report the conflicting term and the first index it stores for that term, so the leader skips a whole term per RPC instead of one entry per RPC. Follower and candidate crashes need no special handling at all: the leader retries indefinitely and Raft&#x27;s RPCs are idempotent, so a redelivered AppendEntries whose entries are already present is simply ignored.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Commitment rules and the safety argument</h3><p>A leader may not conclude that an entry from an earlier term is committed merely because it now sits on a majority: Figure 8 shows S1 replicating a term-2 entry to a majority, then S5 winning a later term and overwriting it. Raft therefore never commits entries from previous terms by counting replicas - the commit rule requires log[N].term to equal currentTerm - and once any current-term entry commits, all prior entries commit indirectly through Log Matching. Entries keep their original term numbers when a new leader re-replicates them, which makes reasoning easier and sends fewer redundant entries than algorithms that must renumber before committing. The Leader Completeness proof sketch is a contradiction argument: if the leader of the smallest term U greater than T lacks an entry committed by the leader of term T, some voter both accepted that entry and voted for leader U, and the up-to-date check then forces either that leader U&#x27;s log contains everything the voter had, or that leader U&#x27;s last log term came from an earlier leader that itself held the entry - a contradiction either way. State Machine Safety follows, since servers apply entries in index order and every later leader stores the same entry at that index.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Cluster membership changes</h3><p>A reconfiguration request makes the leader append a Cold,new entry and replicate it; a server adopts a configuration as soon as it appears in its log, whether or not it is committed, so the leader judges Cold,new committed under Cold,new&#x27;s own rules, meaning separate majorities of both configurations. If the leader crashes mid-change, a new leader may be chosen under Cold or under Cold,new, but Cnew can never make unilateral decisions during this period. Once Cold,new commits, Leader Completeness ensures only servers holding that entry can be elected, so the leader safely appends Cnew; when Cnew commits under its own rules, servers outside it can be shut down. Three practical wrinkles are handled explicitly: new servers first join as non-voting members that receive entries but are not counted in majorities, so a slow catch-up cannot stall commits; a leader not in Cnew keeps replicating without counting itself and steps down once Cnew commits; and removed servers, which stop receiving heartbeats, would otherwise time out and depose the leader with ever-higher terms, so servers disregard RequestVote RPCs received within the minimum election timeout of hearing from a current leader.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Log compaction with snapshots</h3><p>Each server independently snapshots the committed prefix of its log: the state machine writes its current state, plus metadata giving the last included index, the last included term, and the latest configuration in the log as of that index, and then discards all log entries up through that index along with any prior snapshot. The last included index and term exist so the AppendEntries consistency check still has a predecessor to match against for the first entry after the snapshot. When the leader has already discarded an entry that a lagging follower needs - an exceptionally slow server or one newly added to the cluster - it sends InstallSnapshot, chunked and in order so each chunk also gives the follower a sign of life to reset its election timer; the follower discards its entire log unless the snapshot describes a strict prefix of it, in which case only the covered entries are deleted. Independent snapshotting deliberately departs from strong leadership, justified because consensus has already been reached on those entries so no decisions can conflict, and because leader-only snapshotting would waste bandwidth and complicate the leader. Snapshotting when the log passes a fixed size in bytes keeps disk overhead small, and copy-on-write - the authors&#x27; implementation uses fork on Linux - keeps writing a snapshot from delaying normal operations.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Client interaction and linearizable reads</h3><p>A client starts by contacting a randomly chosen server; if that server is not the leader it rejects the request and supplies the most recent leader it has heard from, since AppendEntries requests carry the leader&#x27;s network address. A retry after a leader crash can execute a command twice, because the old leader may have committed the entry and died before replying, so each command carries a unique client serial number and the state machine remembers the latest serial and its response per client, answering a duplicate immediately instead of re-executing. Read-only operations bypass the log but need two extra precautions to avoid stale data: the leader commits a blank no-op entry at the start of its term so it learns which entries are actually committed, and it exchanges heartbeat messages with a majority before answering a read to confirm it has not been deposed. A lease derived from the heartbeat interval would save that round trip but would make safety depend on bounded clock skew, which Raft otherwise never does.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>In the user study, 43 upper-level undergraduates and graduate students at Stanford and U.C. Berkeley each watched a Raft lecture and a Paxos lecture in counterbalanced order and took a quiz on each; 33 scored higher on Raft, mean scores were 25.7 for Raft against 20.8 for Paxos out of 60, and a paired t-test gives 95% confidence that the true Raft mean is at least 2.5 points higher.</span></li>
+            <li><span>A linear regression controlling for which quiz, prior Paxos experience and learning order predicts a 12.5-point advantage for Raft, much larger than the observed 4.9 points because 15 of the 43 participants already had some Paxos experience, and it also predicts a statistically significant 6.3-point drop on Raft for people who took the Paxos quiz first, which the authors say they cannot explain.</span></li>
+            <li><span>In a post-quiz survey, 33 of 41 participants said Raft would be easier to implement in a correct and efficient system and 33 of 41 said it would be easier to explain to a CS graduate student, though the authors caution these self-reports may be biased by knowledge of their hypothesis.</span></li>
+            <li><span>Correctness rests on a roughly 400-line TLA+ specification that makes Figure 2 completely precise; Log Completeness was mechanically proven with the TLA proof system, and a complete informal proof of State Machine Safety that relies on the specification alone runs about 3500 words.</span></li>
+            <li><span>Leader-election measurements on five servers with a broadcast time of roughly 15ms show that with no randomization elections consistently took longer than 10 seconds because of repeated split votes, that just 5ms of randomization gave a 287ms median downtime, and that 50ms of randomization held the worst case over 1000 trials to 513ms.</span></li>
+            <li><span>Shrinking the election timeout to 12-24ms cut the mean time to elect a leader to 35ms with a longest trial of 152ms, but the authors still recommend a conservative 150-300ms because tighter timeouts violate the broadcastTime margin and cause unnecessary leader changes; their own implementation is about 2000 lines of C++ inside RAMCloud&#x27;s coordinator, and roughly 25 independent third-party implementations already existed.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>Conceded by the paper: strong leadership simplifies the algorithm but precludes some performance optimizations. The authors point to Egalitarian Paxos, where any server can commit a command in one round as long as concurrently proposed commands commute, giving better load balance and lower latency than Raft in WAN settings, at the cost of significant added complexity. Later practice confirmed the single leader as a throughput ceiling, which is why production systems shard into many Raft groups.</span></li>
+            <li><span>Conceded: the commitment rule is deliberately conservative. There are situations where a leader could safely conclude an older entry is committed, for example when it is stored on every server, but Raft refuses to commit any previous-term entry by counting replicas, accepting extra rules in exchange for simpler reasoning.</span></li>
+            <li><span>Conceded: safety never depends on timing but availability entirely does. A leader crash leaves the system unavailable for roughly one election timeout, timeouts pushed below the broadcastTime margin cause unnecessary leader changes and lower availability, and the cheaper lease-based read-only path is explicitly rejected because it would assume bounded clock skew.</span></li>
+            <li><span>Conceded: the formal guarantee is partial. Only the Log Completeness Property was mechanically proven, and that proof relies on invariants that were not mechanically checked - the authors note they did not prove the type safety of the specification - while State Machine Safety has only an informal proof. Snapshotting also knowingly breaks the strong-leader principle, since followers snapshot without the leader&#x27;s knowledge.</span></li>
+            <li><span>Exposed by later work: the membership-change story proved harder than the paper suggests. Ongaro&#x27;s 2014 dissertation replaced joint consensus with single-server-at-a-time changes, which were themselves later found to need the leader to commit an entry from its current term before starting a change, and added an explicit Pre-Vote phase, since the paper&#x27;s disruption defence is stated only inside the membership-change section and was widely omitted by implementers.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Raft became the default consensus algorithm of the 2010s infrastructure stack, largely because Figure 2 is a specification that developers can implement almost line for line. etcd, written at CoreOS from drafts of this paper, is the store Kubernetes keeps all its cluster state in, and its Go raft library was reused wholesale by CockroachDB and TiKV, both of which run one Raft group per key range or region - multi-Raft - to get around the single-leader throughput ceiling. HashiCorp&#x27;s Consul, Nomad and Vault, MongoDB&#x27;s replication protocol version 1, Apache Kafka&#x27;s KRaft mode replacing ZooKeeper, Neo4j causal clustering, RethinkDB, Hazelcast and Apache Ratis all adopted the same leader-plus-terms-plus-log skeleton. Joint consensus was the least-copied part: most systems took the single-server-at-a-time changes from Ongaro&#x27;s 2014 dissertation instead, and nearly all added Pre-Vote and explicit leadership transfer. The 400-line TLA+ specification gave the community a machine-checkable reference that later model-checking and verification work built on, and courses such as MIT 6.824 now teach consensus by having students build Raft rather than read Paxos. Perhaps its broadest effect was legitimizing understandability as a stated, measurable design goal in a systems paper, backed by a controlled user study rather than assertion.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“In order to enhance understandability, Raft separates the key elements of consensus, such as leader election, log replication, and safety, and it enforces a stronger degree of coherency to reduce the number of states that must be considered.”</p>
+        <footer>Abstract</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“It was important not just for the algorithm to work, but for it to be obvious why it works.”</p>
+        <footer>§1</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“To eliminate problems like the one in Figure 8, Raft never commits log entries from previous terms by counting replicas.”</p>
+        <footer>§5.4.2</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Replicated state machine</dt><dd>A collection of servers computing identical copies of the same state by executing the same deterministic command sequence from a replicated log, so the group survives the failure of some members. Raft&#x27;s entire job is keeping those logs identical.</dd></div>
+        <div class="term"><dt>Term</dt><dd>An arbitrary-length period numbered with consecutive integers, beginning with an election and containing at most one leader; some terms end with no leader because the vote split. Terms act as Raft&#x27;s logical clock, letting servers detect stale leaders and obsolete information.</dd></div>
+        <div class="term"><dt>Committed entry</dt><dd>A log entry that the leader which created it has replicated on a majority of servers, making it durable and guaranteed to be executed eventually by every available state machine. Committing an entry also commits all preceding entries in the leader&#x27;s log.</dd></div>
+        <div class="term"><dt>Log Matching Property</dt><dd>If two logs contain an entry with the same index and term, they store the same command there and are identical in every preceding entry. It is maintained by the AppendEntries consistency check, which carries the index and term of the entry immediately preceding the new ones.</dd></div>
+        <div class="term"><dt>Leader Completeness Property</dt><dd>If a log entry is committed in a given term, it is present in the logs of the leaders of all higher-numbered terms. It is what allows entries to flow only from leader to follower, and it is enforced by the election restriction rather than by any recovery protocol.</dd></div>
+        <div class="term"><dt>State Machine Safety Property</dt><dd>If a server has applied a log entry at a given index to its state machine, no other server will ever apply a different entry at that same index. This is Raft&#x27;s top-level correctness goal, derived from Leader Completeness plus the rule that entries are applied in index order.</dd></div>
+        <div class="term"><dt>Up-to-date</dt><dd>The comparison a voter applies in RequestVote: of two logs, the one whose last entry has the later term is more up-to-date, and if the last terms are equal the longer log is more up-to-date. A voter denies its vote to any candidate whose log is less up-to-date than its own.</dd></div>
+        <div class="term"><dt>Joint consensus (Cold,new)</dt><dd>The transitional configuration in which entries replicate to servers of both the old and the new configuration, servers from either may serve as leader, and every election and every commitment requires separate majorities from both. It is written into the log as an ordinary entry and takes effect the moment a server appends it.</dd></div>
+        <div class="term"><dt>Last included index and term</dt><dd>The snapshot metadata naming the final log entry the snapshot replaces and that entry&#x27;s term. They position the snapshot in the log so the AppendEntries consistency check still has a predecessor to match for the first entry following the snapshot.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>2014</span></div>
+            <div class="tl-row"><b>Milestone</b><span>Raft consensus algorithm</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>Paxos-style consensus was powerful but difficult for engineers to understand and implement correctly.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>Raft decomposed consensus into leader election, log replication, and safety properties with an understandability-first design.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Became widely adopted in practical distributed databases and coordination systems.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 10: Consistency &amp; Consensus</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="rocksdb.html"><b>← Previous paper</b><span>Evolution of Development Priorities in Key-value Stores Serving Large-scale Applications: The RocksDB Experience</span></a>
+    <a class="next" href="snowflake.html"><b>Next paper →</b><span>The Snowflake Elastic Data Warehouse</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://raft.github.io/raft.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

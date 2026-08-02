@@ -1,0 +1,291 @@
+{
+  "slug": "transaction-concept",
+  "en": {
+    "title": "The Transaction Concept: Virtues and Limitations",
+    "authors": "Jim Gray (Tandem Computers Incorporated, Cupertino, California)",
+    "venue": "Proceedings of the Seventh International Conference on Very Large Databases, Sept. 1981; also Tandem Technical Report TR 81.3, June 1981",
+    "oneLiner": "Names atomicity, consistency and durability as the transaction's defining properties, then shows exactly where nested and long-lived transactions break them.",
+    "tldr": "Gray takes the transaction, an idea he traces to contract law, and states it as three properties: consistency (the transformation obeys the system's constraints), atomicity (it either happens or it does not), and durability (once committed it cannot be abrogated). He argues the transaction is the right abstraction for fault-tolerant programming, because a NonStop-style system built from fail-fast modules and process pairs is still far too subtle to program directly, whereas BEGIN, COMMIT and ABORT hide all of that from the application. The paper then sets the two known implementations side by side: time-domain addressing, in which an object is addressed by name plus time and is evolved rather than updated, and logging plus locking, in which a DO-UNDO-REDO log records old and new values while locks hide uncommitted output. Gray concludes the two are more similar than different internally, since a timestamped log is already a version history and version systems garbage-collect old versions into something that looks like a log. The last third of the paper is the honest part: the model cannot nest transactions, assumes transactions last minutes rather than weeks, and does not fit conventional programming languages, and Gray's proposed escapes deliberately trade atomicity away.",
+    "context": "By 1981 the accounting discipline that computing inherited had been quietly abandoned. Tape-era batch runs read an old master plus the day's cards and wrote a new master, so the old state was never destroyed; direct access discs made it cheap to rewrite only the changed part, and Gray says most disc-based systems were seduced into updating in place. Concurrency control was still folklore in production: IMS/360 tried to predeclare each transaction's read and write sets and intersect them at scheduling time, and abandoned that intent scheduling in 1973. Fault tolerance was a separate craft again, done with duplexed discs since the late sixties and, at Tandem, with process pairs in which a primary checkpoints its state to a backup, a handoff Gray calls delicate and very subtle to resynchronize. Meanwhile application programmers were hand-rolling multi-step recovery in IMS scratchpads and CICS transaction work areas, keeping their own log as a record in the database, because the system gave them nothing for work that spanned more than one interaction.",
+    "problem": [
+      "Even a hypothetically perfect system still fails, because the people who adapt it make application programming errors and the people who operate it make data-entry and procedural errors, so at least one transaction in 100 aborts for reasons the hardware and software cannot prevent.",
+      "Given a highly available system, writing fault-tolerant applications on top of it is still non-trivial: takeover by the backup process must continue the computation where the primary left off without propagating the failure to other processes, and resynchronizing requestor and server is very subtle.",
+      "Update in place destroys the old value, which violates the accounting rule that the books are never altered, so nothing in the system remembers how to get back to the previous consistent state unless some mechanism is added on purpose.",
+      "If transactions run concurrently, one may read the updates or messages of another that later aborts; undoing the first then requires undoing the second, which may already have committed and therefore cannot be undone.",
+      "Transactions cannot be nested inside transactions, so a travel agent booking flights, cars and hotels has no way to express a scenario that the customer regards as one transaction but that the airlines and hotels see as separate committed transactions.",
+      "Transactions are assumed to last minutes rather than weeks, so applications in travel, insurance, government and electronic mail would produce thousands of concurrent long-lived transactions, and deadlock frequency rises with the square of the multiprogramming level and the fourth power of transaction size."
+    ],
+    "ideas": [
+      {
+        "name": "Transactions come from contract law",
+        "body": "Gray grounds the concept not in computing but in contracts: parties negotiate, then a joint signature or a handshake makes the deal binding, and suspicious parties appoint an escrow officer to coordinate commitment. From this he reads off three properties: consistency, meaning the transaction obeys legal protocols; atomicity, meaning either all parties are bound or none are; and durability, meaning a committed transaction cannot be abrogated. The framing matters because it also supplies the repair mechanism: a contract cannot simply be annulled, so a bad transaction is adjusted by further compensating transactions. This is the same move that later rescues nested and long-lived transactions, and it is why compensation appears in the paper as a first-class concept rather than an afterthought."
+      },
+      {
+        "name": "You do not need a perfect system",
+        "body": "One way to get atomicity and durability is to build hardware and software that never fail, but Gray argues that path is both impossible and unnecessary. Von Neumann showed a reliable system can be built from unreliable components, but his flat nerve-net model needed 20,000 wires for one wire because any failure in a chain broke the chain. Computer systems are hierarchically composed of fewer than about 100 modules, and each module can be made fail-fast, meaning it either works correctly or detects its own failure and does nothing. Fail-fast plus spares plus duplexing turns modules with mean times to failure measured in months into systems with mean times to failure measured in centuries, so a system that fails once every thousand years is good enough."
+      },
+      {
+        "name": "The transaction as the fault-tolerance interface",
+        "body": "Gray's central argument for the transaction is not correctness in the abstract but programmability. The alternative technique, checkpointing state from a primary process to a backup before each operation, forces every application author to reason about failover and resynchronization. Instead, collect all the processes of a computation into a transaction and reset them all to the initial transaction state on failure, letting a new process continue from a save point or from the beginning. The implementers of the transaction concept must still wrestle with process pairs and NonStop subtleties, but thereafter every programmer writes ordinary code plus three verbs: BEGIN-TRANSACTION, COMMIT-TRANSACTION and ABORT-TRANSACTION."
+      },
+      {
+        "name": "Time-domain addressing as a unified answer",
+        "body": "In Reed's proposal an object is never altered; it is evolved, so an entity E carries a sequence of values each valid over a time interval, and an address becomes a name together with a time rather than just a name. Every transaction is assigned a unique time of execution and all of its reads and writes are interpreted with respect to that time, so reading E at time T3 returns whatever value was current then. Reed observes that this is a unified solution to both the concurrency control problem and the reliability problem, since the same version history that gives you recovery also gives you a consistent read. It also gives the application the full power of time travel, so one can simply ask what the books looked like at year-end."
+      },
+      {
+        "name": "Logging and versioning are the same thing inside",
+        "body": "This is the paper's sharpest structural observation. Logging systems must make undo and redo restartable, which they do by tagging objects or object fragments with version numbers, so most logging schemes already contain a form of time-domain addressing. Conversely, if each log record carries a timestamp then the log implements time-domain addressing, and time-domain schemes garbage-collect old versions into something that looks very much like a log while using locks to serialize updates of object headers. Gray concludes that despite the external differences the two are more similar than different in their internal structure, and reports Reed's claim that every locking and logging trick has an analogous trick for time-domain addressing."
+      },
+      {
+        "name": "Compensation for what cannot be undone",
+        "body": "When a step has already committed at another organization, no recovery manager can roll it back; only a compensating transaction can reverse it. Gray therefore adds a fourth class of component to the transaction model: nested transactions, which may be undone by invoking a compensating transaction, alongside unprotected, protected and real actions. A nested transaction returns as a side effect the name and parameters of its compensating transaction, which the parent stores in its log and invokes if the parent is undone. He is candid that nested transactions differ from protected actions precisely because their effects are visible outside before the parent commits, so they keep consistency and the commit or compensate discipline but give up atomicity."
+      },
+      {
+        "name": "Transactions belong in the language",
+        "body": "Gray proposes the verbs BEGIN, SAVE, COMMIT and ABORT as language constructs, and works out what a new abstract data type must supply to participate. Whenever a new object type and its operations are defined, protected operations on that type must generate undo and redo log records and acquire locks if the object is shared, and the type manager must provide UNDO and REDO procedures that accept those log records and reconstruct the old and new versions. Real operations must be deferred so the log manager can invoke the type manager at commit time, and nested operations must place the compensating transaction's name and inputs in the undo log. The type manager must also participate in system checkpoint and restart, and Gray admits he is not sure this generalizes beyond data processing, or that logging's performance will be tolerable."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "System state, constraints, and three classes of action",
+        "body": "A system state consists of records and devices with changeable values, plus assertions about those values and about the allowed transformations, which Gray calls the system consistency constraints. A transaction is a group of actions that together form a consistent transformation, carrying the state from one consistent state to another. Actions are classified by their reversibility: unprotected actions need not be undone or redone, such as operations on temporary files and transmission of intermediate messages; protected actions can and must be undone or redone, such as conventional database and message operations; and real actions cannot be undone once done, such as commitment itself and operations on cash dispensers and airplane wings. Each transaction has exactly one of two outcomes, committed or aborted: all protected and real actions of committed transactions persist even across failures, and none of the effects of an aborted transaction are ever visible to other transactions."
+      },
+      {
+        "h": "Time-domain addressing: versions, intervals and commit records",
+        "body": "An entity E holds a set of values Vi, each valid for a half-open time period, so E might read as V0 valid over T0 to T1, V1 over T1 to T2, and V2 from T2 to the present. A transaction with execution time T3 that reads E gets the value current at T3 and, in doing so, extends that version's validity interval up to T3, which is why reads behave like writes. A transaction at T3 that writes V3 starts a new interval beginning at T3, but if the object's current interval already starts at or after T3 the transaction is aborted for attempting to rewrite history. All writes of a transaction depend on a commit record; at commit the system validates every update by setting the commit record's state and broadcasting the outcome, and at abort it invalidates them the same way. Reed uses pseudo-time rather than real time to avoid needing a global clock, and the full proposal includes its own nested transaction mechanism."
+      },
+      {
+        "h": "The log record and the DO-UNDO-REDO protocol",
+        "body": "Every undoable action must both do the action and leave behind an undo log record that allows it to be undone; every redoable action must leave a redo log record. A database log record carries the transaction name, pointers to the previous and next log records of that same transaction, a time, the operation type, the object of the operation, and the old and new values. Old and new values can be complete copies but typically encode only the changed parts, so a field update logs the file, record and field names with the old and new field values rather than the whole record. The log records of a transaction are threaded together, so undo walks the thread backwards, and this same machinery serves both a program-issued abort and cleanup of incomplete transactions after deadlock or hardware failure. The records must live in stable storage, usually several non-volatile devices with independent failure modes, and a stable copy of each object should be taken occasionally so the current state can be rebuilt from an old state plus the redo log."
+      },
+      {
+        "h": "Deferred real actions and restartable undo/redo",
+        "body": "Because a real action cannot be undone, it must not happen before the outcome is known, so it is deferred: the action initially generates only a redo log record, and at successful commit the recovery system uses that deferred log to perform the action for the first time. These deferred actions are named, for example by sequence number, so duplicates are discarded. Separately, undo and redo themselves must be restartable, meaning that applying them to an object that is already undone or redone must not damage or change it, because failures can occur during undo and redo processing. Restartability is achieved with version numbers for disc pages and sequence numbers for virtual circuits or sessions: the operation reads the number, does nothing if it is already the desired number, and otherwise transforms both the object and the number."
+      },
+      {
+        "h": "Two-phase commit across multiple logs",
+        "body": "Commit is signaled by writing the commit record to the log, but a transaction that has contributed to several logs, as in a distributed system with one or more logs per node, must have the commit appear in all logs or none. The simplest scheme lets only the active node decide, with all other participants as slaves that look to it for the outcome. It is generally desirable, though, to let each participant unilaterally abort before commit, and two-phase commit exists to minimize the window in which that right is suspended: the coordinator asks each participant to prepare, and a participant abdicates its right to unilaterally abort once it answers yes. If all agree, the coordinator broadcasts commit; without unanimous consent the transaction aborts. Gray's analogy is the wedding ceremony, where the minister asks Do you, the participants say I do or refuse, and only then does he pronounce them married or call the deal off."
+      },
+      {
+        "h": "Locking: computing the input and output sets",
+        "body": "The requirement is stated abstractly first: a transaction has an input set I and an output set O, other transactions may read I but must not read or write O, and inputs must additionally be held stable so that rereading a record does not give two different answers. Schemes that guess I and O in advance and intersect them at scheduling time were tried by IMS/360 and widely rediscovered, but have not been very successful, and IMS abandoned this intent scheduling in 1973. The simpler and more efficient scheme locks each object when it is accessed, computing I and O dynamically, with two modes so that read locks are compatible with each other while update locks are not. Granularity is handled by picking a fixed set of predicates, organizing them into a directed acyclic graph and locking from root to leaf, a compromise between the generality of arbitrary predicate locks and their expense. Deadlock must then be detected by timeout or by finding cycles in the who-waits-for-whom graph, after which victims are chosen, aborted using the log, and their locks released."
+      },
+      {
+        "h": "Nested transactions, save points and sleeping transactions",
+        "body": "A nested transaction runs and returns, as a side effect, the name and parameters of its compensating transaction; the parent keeps this in its log and invokes it if the parent is undone. Gray insists this log be user-visible, that is, part of the database, so the user and application can see what has been done and what still needs to be done or undone, and notes that if all else fails the compensating transaction can simply send a human the message that it cannot handle this. For long-lived transactions he proposes accepting a lower degree of consistency so that only actively updating transactions hold locks while sleeping ones hold none, which exposes uncommitted updates and therefore requires that one transaction's UNDO and REDO commute with another's DO. Logging the delta rather than the old and new value makes this work for additions and subtractions, the trick IMS Fast Path already uses to reduce lock contention. Finally, save points let active transactions survive system restart: a transaction declares a save point and, at restart, program and data are reset to the most recent one rather than the transaction being discarded."
+      }
+    ],
+    "evidence": [
+      "Duplexing arithmetic for discs: a typical disc fails about once a year and takes about an hour to fix or replace, so a mirrored pair failing independently is down about once every three thousand years, with more realistic analysis giving a mean time to failure of 800 years; a system with eight disc pairs then has an unavailable pair about once a century, versus an unavailable disc about eight times a year without mirroring.",
+      "The fail-fast argument against brute-force redundancy: Von Neumann's flat majority-logic scheme needed 20,000 wires for one wire because any failure in a chain broke the chain, whereas a hierarchically composed computer system has typically fewer than 100 self-checked modules with mean times to failure measured in months, so very limited redundancy plus spares that give mean time to repair in seconds or minutes yields mean times to failure measured in centuries.",
+      "Field data from commercial systems: Tandem NonStop systems typically have mean times to failure between one and ten years, and the residual failures are operator error at about one per year and application program errors at several per year, so the vendor's hardware and software are no longer the limiting factor.",
+      "Failures the transaction system cannot design away: even in an otherwise perfect system at least one transaction in 100 fails due to data-entry or authorization error, citing the Japanese reliable-business-systems tutorial, which is why abort must be a normal, cheap operation rather than an exceptional one.",
+      "Concurrency control statistics: waits are rare at about one transaction in 1000 and deadlocks are rarer still, but deadlocks per second rise as the square of the degree of multiprogramming and as the fourth power of transaction size, which is the quantitative basis for the paper's warning about long-lived transactions.",
+      "The scale being extrapolated from: the largest airlines and banks then had about 10,000 terminals with about 100 active transactions at any instant, each living a second or two, whereas travel, insurance, government and electronic mail applications would produce thousands of concurrent transactions lasting days or weeks."
+    ],
+    "limits": [
+      "The paper's own critique of time-domain addressing lists four problems: reads are writes because they advance an object's clock and update its header, increasing I/O; waits become aborts because conflicts abort the writer instead of making it wait, which may preclude long-running batch transactions; timestamps force a single granularity, so reading a million records updates a million timestamps where a lock hierarchy would allow whole-file and single-record locking at once; and it is unclear how real operations on real devices, read or written at some real time, correlate with pseudo-time. Gray concedes all but the last are performance issues that implementers may well solve.",
+      "The paper concedes that its nested transactions are not really transactions: others can see their uncommitted updates, which may later be undone by compensation, so they retain consistent transformation and the commit-or-compensate discipline and the BEGIN, COMMIT and ABORT verbs, but give up atomicity outright.",
+      "The paper concedes that its answer for long-lived transactions rests on an unproven generalization. Accepting a lower degree of consistency requires UNDO and REDO to commute with other transactions' DO, which works when the log records deltas over operations like plus and minus, as IMS Fast Path exploits, and Gray writes plainly that no one knows how far this trick can be generalized.",
+      "The paper concedes deep uncertainty about the programming-language proposal: Gray is not sure the idea works in the general case, doubts whether the transaction concept generalizes to non-data-processing areas of programming, and warns that the performance of logging may be prohibitive. He closes by invoking the Peter Principle against his own subject.",
+      "Later work exposed what the paper leaves out. Isolation is never named as a separate property here, even though the mechanisms enforce it; Haerder and Reuter added the I and coined ACID in 1983. Two-phase commit is presented as the answer for multiple logs without confronting its blocking behavior when the coordinator fails after the prepare phase, a gap addressed later by three-phase commit and by consensus-based commit built on Paxos. And compensation-based nesting cannot restore serializability, which Garcia-Molina and Salem made explicit when they formalized sagas in 1987."
+    ],
+    "legacy": "This paper is where the transaction stopped being folklore and became a named abstraction with an agreed property list; Haerder and Reuter added isolation and turned Gray's three properties into ACID two years later, and Gray and Reuter's 1993 book Transaction Processing: Concepts and Techniques is essentially this paper's program carried out in full. The DO-UNDO-REDO protocol with threaded per-transaction log records, restartability via page version numbers, and deferred real actions is the direct ancestor of ARIES, whose log sequence numbers are exactly the version-number trick generalized, and through ARIES it reaches DB2, SQL Server, PostgreSQL, MySQL InnoDB and effectively every write-ahead-logging engine shipping today. The two-phase commit description became the reference presentation for distributed commit, standardized as X/Open XA and still the model for cross-shard commit in systems like Spanner, which layers Paxos underneath precisely to fix the coordinator-blocking problem Gray does not address. Time-domain addressing, which Gray reports from Reed's MIT work, is the lineage of multiversion concurrency control and snapshot isolation in PostgreSQL, Oracle and InnoDB, and of time-travel queries in Spanner, Datomic, Delta Lake and Apache Iceberg, vindicating Gray's claim that logging and versioning are the same structure viewed from different sides. His nested-transaction sketch was formalized by Moss and built into Argus by Liskov's group, the very work he cites as in progress. Most durably, the long-lived-transaction section, with its compensating transactions, save points and deliberately lowered consistency, is the origin of sagas and of the compensation-based workflow patterns that microservice architectures, Temporal-style orchestrators and business process engines rediscovered decades later.",
+    "terms": [
+      {
+        "t": "Transaction",
+        "d": "A collection of actions that forms a consistent transformation of the system state, and that is atomic and durable: either all its actions are done and it commits, or none of its effects survive and it aborts. Gray defines it by three properties, consistency, atomicity and durability, and never uses the word isolation."
+      },
+      {
+        "t": "Real action",
+        "d": "An action which, once done, cannot be undone, such as commitment itself, dispensing cash, or moving an airplane wing. Real actions must be deferred until commit, so they generate only a redo log record which the recovery system applies for the first time after the commit decision."
+      },
+      {
+        "t": "Compensating transaction",
+        "d": "A further transaction run after the fact to reverse or adjust the effects of one that has already committed, since a committed transaction cannot be abrogated. Gray takes the idea from contract law and from double-entry bookkeeping, where an error is annotated and a new offsetting entry is made rather than the books being altered."
+      },
+      {
+        "t": "Fail-fast module",
+        "d": "A self-checked component that either operates correctly or detects its own failure and does nothing, never doing the wrong thing silently. Because a system is built hierarchically from fewer than about 100 such modules with mean times to failure measured in months, duplexing them plus quick spares yields system mean times to failure measured in centuries."
+      },
+      {
+        "t": "Time-domain addressing",
+        "d": "An implementation style in which objects are never updated but evolved, so an address is a name together with a time and each entity holds a sequence of values with validity intervals. Also called version-oriented systems; Gray rejects the label immutable object systems as a misnomer, since objects do change values with time."
+      },
+      {
+        "t": "DO-UNDO-REDO protocol",
+        "d": "The rule that executing a protected action must both perform it and emit log records sufficient to undo it and to redo it, while unprotected actions and pure reads need emit nothing. Undo walks the transaction's threaded log records backwards; redo replays committed actions forward onto an old stable copy to reconstruct lost state."
+      },
+      {
+        "t": "Restartability",
+        "d": "The property that applying UNDO or REDO to an object which has already been undone or redone leaves it unchanged, needed because failures can occur during recovery processing itself. It is implemented by tagging objects with version numbers for disc pages or sequence numbers for sessions, and skipping the operation when the number already matches."
+      },
+      {
+        "t": "Two-phase commit",
+        "d": "A commit protocol in which the coordinator first asks every participant to prepare, and a participant that answers yes abdicates its right to unilaterally abort; if consent is unanimous the coordinator broadcasts commit, otherwise the transaction aborts. Its purpose is to minimize the time during which a node is not allowed to unilaterally abort."
+      },
+      {
+        "t": "Save point",
+        "d": "A declared intermediate state to which a transaction's program and data can be reset instead of being aborted entirely. Gray proposes save points so that active long-lived transactions survive system restart, since discarding 10,000 in-flight transactions at restart is inconceivable even though discarding 100 is merely unpleasant."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "A transaction is a transformation of state which has the properties of atomicity (all or nothing), durability (effects survive failures) and consistency (a correct transformation).",
+        "cite": "Abstract"
+      },
+      {
+        "q": "To give a preview of the two techniques, logging clusters the current state of all objects together and relegates old versions to a history file called a log. Time-domain addressing clusters the complete history (all versions) of each object with the object.",
+        "cite": "NonStop: Making failures rare"
+      },
+      {
+        "q": "This example makes it clear that actions may be transactions at the next lower level of abstraction.",
+        "cite": "Nested Transactions"
+      }
+    ]
+  },
+  "zh": {
+    "title": "The Transaction Concept: Virtues and Limitations",
+    "authors": "Jim Gray（Tandem Computers Incorporated，加州 Cupertino）",
+    "venue": "第七屆 International Conference on Very Large Databases，1981 年 9 月；另發表為 Tandem 技術報告 TR 81.3，1981 年 6 月",
+    "oneLiner": "把 atomicity、consistency、durability 立為交易的三大性質，再誠實指出巢狀與長時間交易會在哪裡撐不住。",
+    "tldr": "Gray 把交易這個他上溯到契約法的概念，收斂成三個性質：consistency（轉換必須遵守系統的約束）、atomicity（要嘛全發生、要嘛完全不發生）、durability（一旦提交就不可撤銷）。他主張交易是撰寫容錯程式最合適的抽象，因為由 fail-fast 模組與 process pair 堆出來的 NonStop 系統雖然很可靠，卻細節繁瑣到難以直接寫應用程式，而 BEGIN、COMMIT、ABORT 三個動詞可以把這些全部藏起來。接著他把當時僅有的兩條實作路線並排比較：time-domain addressing 讓物件永不覆寫，位址是名稱加上時間，更新變成「演進」；logging 加上鎖定則用 DO-UNDO-REDO 日誌記下新舊值，再靠鎖把未提交的輸出遮住。Gray 的結論是兩者在內部結構上其實比表面看起來相似得多：帶時戳的日誌本身就是一份版本歷史，而版本系統把舊版本做垃圾回收之後，長得也很像一份日誌。全文最後三分之一是最誠實的部分：這套模型無法讓交易巢狀、假設交易只活幾分鐘而非幾週、也塞不進一般程式語言，而他提出的解法是刻意用 atomicity 去換的。",
+    "context": "到了 1981 年，計算機界從會計實務繼承來的紀律其實已經被悄悄丟掉了。磁帶時代的批次作業讀入舊主檔加上當天的卡片、產出新主檔，舊狀態從不被破壞；直接存取的磁碟出現後，只改寫變動的那一小塊變得太划算，Gray 說大多數磁碟系統就這樣被就地更新（update in place）誘惑了。並行控制在生產環境裡仍屬經驗法則：IMS/360 曾試圖事先宣告每個交易的讀寫集合、在排程時做交集判斷，這套 intent scheduling 在 1973 年就被放棄。容錯又是另一門獨立手藝，1960 年代末起用鏡像磁碟，在 Tandem 則靠 process pair，由主行程在每次操作前把狀態 checkpoint 給備援行程，而 Gray 直言這種接手非常微妙，重新同步請求端與伺服端極其棘手。同時，應用程式設計師只能自己土法煉鋼地處理跨多步驟的復原：在 IMS 用 scratchpad、在 CICS 用 transaction work area，把自己的日誌當成一筆記錄寫進資料庫，因為系統對跨越多次互動的工作根本什麼都沒提供。",
+    "problem": [
+      "就算真的做出一台完美的系統，它仍然會失敗，因為把系統導入環境的人會犯應用程式錯誤、操作系統的人會犯資料輸入與流程錯誤，因此至少每 100 筆交易就有 1 筆會因為輸入錯誤或授權錯誤而中止，這是硬體與軟體再完美都擋不住的。",
+      "即使拿到一台高可用系統，在上面寫容錯應用仍然不容易：備援行程接手時必須從主行程斷掉的地方繼續運算，又不能把這次失敗擴散給其他行程，而請求端與伺服端的重新同步極其微妙。",
+      "就地更新會直接毀掉舊值，違反了「帳簿永不塗改」這條會計鐵律，於是除非刻意加上某種機制，系統裡沒有任何東西記得該怎麼回到上一個一致狀態。",
+      "交易若並行執行，某個交易可能讀到另一個交易的更新或訊息，而後者稍後卻中止；要撤銷前者就得撤銷後者，但後者可能早已提交，因此根本無法撤銷。",
+      "交易不能巢狀包在交易裡，所以一位替客戶訂機票、租車與旅館的旅行社業務，完全無法表達這個「客戶眼中的單一交易」，因為航空公司與旅館看到的是各自獨立且已經提交的交易。",
+      "現有模型假設交易只活幾分鐘而不是幾週，可是旅遊、保險、政府與電子郵件類應用會產生數以千計、動輒數日數週的並行交易，而死結頻率隨多工程度的平方、以及交易大小的四次方成長。"
+    ],
+    "ideas": [
+      {
+        "name": "交易概念源自契約法",
+        "body": "Gray 不從計算機出發，而是從契約談起：雙方先協商，再以共同簽署、握手或點頭讓約定生效；若彼此不夠信任，就找一位中介（escrow officer）來協調提交。他從這裡直接讀出三個性質：consistency 是交易必須遵守合法的協定，atomicity 是要嘛所有人都受契約約束、要嘛都不受，durability 是一旦提交就不可撤銷。這個類比之所以重要，是因為它同時提供了修補機制：契約不能說廢就廢，錯誤的交易只能靠後續的補償交易（compensating transaction）來調整。這正是後面用來搶救巢狀交易與長時間交易的同一招，也說明了補償在本文裡是頭等概念，而不是事後補丁。"
+      },
+      {
+        "name": "你不需要一台完美的系統",
+        "body": "要拿到 atomicity 與 durability，一條路是打造永不故障的硬體與軟體，但 Gray 認為這條路既做不到也沒必要。Von Neumann 證明了可以用不可靠的元件組出可靠系統，但他那套扁平的神經網模型必須用 20,000 條線換 1 條線，因為鏈上任一環節故障就會斷掉整條鏈。電腦系統則是階層式地由不到約 100 個模組組成，而且每個模組都可以做成 fail-fast：要嘛正確運作，要嘛偵測到自己故障然後什麼都不做。fail-fast 加上備品、再加上雙工，就能把平均故障間隔以月計的模組，變成平均故障間隔以世紀計的系統，所以一台每一千年才壞一次的系統就已經夠好了。"
+      },
+      {
+        "name": "把交易當成容錯的介面",
+        "body": "Gray 力挺交易的主要理由不是抽象的正確性，而是可程式性。另一條路是讓主行程在每次操作前把狀態 checkpoint 給備援行程，但那等於逼每一位應用作者都去處理接手與重新同步。相對地，把一次運算所涉及的所有行程收攏成一個交易，出錯時把它們一起重設回交易的初始狀態，再由新的行程從 save point 或從頭繼續。實作交易機制的人仍然得直面 process pair 與 NonStop 的種種細節，但在那之後，所有程式設計師寫的就只是普通程式碼再加三個動詞：BEGIN-TRANSACTION、COMMIT-TRANSACTION、ABORT-TRANSACTION。"
+      },
+      {
+        "name": "time-domain addressing 的統一解",
+        "body": "在 Reed 的提案裡，物件從不被修改，而是被「演進」：實體 E 帶著一串值，每個值在一段時間區間內有效，而位址從單純的名稱變成名稱加上時間。每個交易都被指派一個唯一的執行時間，它所有的讀與寫都以那個時間來解讀，所以在時間 T3 讀 E，拿到的就是當時的當前值。Reed 指出這同時解決了並行控制問題與可靠性問題，因為同一份版本歷史既提供復原能力，也提供一致的讀取。它還額外送給應用程式完整的時間旅行能力，可以直接問「年底結帳時帳面長什麼樣子？」"
+      },
+      {
+        "name": "日誌與版本其實是同一件事",
+        "body": "這是全文最鋒利的結構性觀察。日誌系統為了讓 undo 與 redo 具備可重啟性，必須替物件或物件片段標上版本號，因此大多數日誌方案裡本來就藏著一種 time-domain addressing。反過來說，只要每筆日誌記錄都帶上時戳，日誌就實作了 time-domain addressing；而 time-domain 系統把舊版本垃圾回收之後，產物看起來非常像一份日誌，並且同樣得用鎖來序列化物件表頭的更新。Gray 由此斷言：儘管兩者外觀差異明顯，內部結構其實相似遠多於相異，並轉述 Reed 的主張——每一個鎖定與日誌的技巧，在 time-domain addressing 裡都有對應的技巧。"
+      },
+      {
+        "name": "用補償處理無法撤銷的事",
+        "body": "當某個步驟已經在別的組織那邊提交，任何復原管理員都不可能把它回滾，只有補償交易能反轉它。因此 Gray 在交易模型裡加進第四類組成：巢狀交易，它可以透過呼叫補償交易來撤銷，與 unprotected、protected、real 三類動作並列。巢狀交易執行後會以副作用的形式回傳自己的補償交易名稱與參數，父交易把這份資訊寫進自己的日誌，父交易被撤銷時就據以呼叫。他也很坦白：巢狀交易與 protected action 的差別正在於它的效果在父交易提交前就已經被外界看見，所以它保有一致轉換與「提交或補償」的紀律，卻直接放棄了 atomicity。"
+      },
+      {
+        "name": "交易應該進入程式語言",
+        "body": "Gray 主張把 BEGIN、SAVE、COMMIT、ABORT 做成語言層的動詞，並且推導出一個新的抽象資料型別必須提供什麼才能參與交易。每當定義一個新的物件型別與其操作，該型別上的 protected 操作就必須產生 undo 與 redo 日誌記錄，若物件是共享的還要取得鎖；型別管理員（type manager）必須提供 UNDO 與 REDO 程序，能吃下這些日誌記錄並重建物件的舊版與新版。real 操作必須延後，讓日誌管理員在提交時回頭呼叫型別管理員真正執行；巢狀操作則必須把補償交易的名稱與輸入放進 undo 日誌。型別管理員還得參與系統 checkpoint 與重啟。Gray 同時承認他並不確定這在一般情況下行得通，也擔心日誌的效能代價可能高到無法接受。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "系統狀態、約束，與三類動作",
+        "body": "系統狀態由值可變的記錄與裝置組成，再加上關於這些值、以及關於允許哪些轉換的斷言，Gray 稱之為系統一致性約束（system consistency constraints）。交易就是一組共同構成一次一致轉換的動作，把狀態從一個一致狀態帶到另一個一致狀態。動作依可逆性分成三類：unprotected 動作不需要被撤銷或重做，例如暫存檔操作與中間訊息的傳送；protected 動作可以也必須被撤銷或重做，例如一般的資料庫與訊息操作；real 動作一旦做了就無法撤銷，例如提交本身，以及操作提款機與飛機襟翼。每個交易只有兩種結局：committed 或 aborted。已提交交易的所有 protected 與 real 動作即使發生故障也必須存續，而中止交易的效果則永遠不會被其他交易看見。"
+      },
+      {
+        "h": "time-domain addressing：版本、區間與 commit record",
+        "body": "實體 E 持有一組值 Vi，每個值在一段半開時間區間內有效，例如 V0 有效於 T0 到 T1、V1 有效於 T1 到 T2、V2 從 T2 起是當前值。執行時間為 T3 的交易讀取 E 時，拿到的是 T3 當下有效的值，同時也會把該版本的有效區間延伸到 T3——這正是「讀取即寫入」的由來。執行時間 T3 的交易若寫入 V3，就開啟一段從 T3 起算的新區間；但若該物件當前區間的起點已經大於或等於 T3，這個交易就會被中止，因為它試圖竄改歷史。交易的所有寫入都相依於一筆 commit record：提交時系統把該記錄的狀態設為 commit 並廣播結果，使所有更新生效；中止時則以同樣方式讓它們全部失效。Reed 用 pseudo-time 而非真實時間，以迴避實作全域時鐘的困難，完整提案裡還自帶一套巢狀交易機制。"
+      },
+      {
+        "h": "日誌記錄格式與 DO-UNDO-REDO 協定",
+        "body": "每個可撤銷的動作除了執行本身，還必須留下一筆 undo 日誌記錄讓它能被撤銷；每個可重做的動作則必須留下 redo 日誌記錄。一筆資料庫日誌記錄包含交易名稱、同一交易的前一筆與下一筆日誌記錄指標、時間、操作型別、操作對象，以及舊值與新值。舊值新值可以是物件的完整副本，但通常只編碼變動的部分，所以更新某筆記錄的某個欄位時，記的是檔案、記錄與欄位名稱加上該欄位的新舊值，而不是整筆記錄。同一交易的日誌記錄彼此串接成鏈，撤銷時就沿著鏈往回走；同一套機制既服務程式主動發出的 abort，也用來在死結或硬體故障後清理未完成的交易。這些記錄必須放在穩定儲存（stable storage）上，通常是數個故障模式獨立的非揮發裝置；同時應該定期為每個物件留下穩定副本，好讓當前狀態能由舊狀態加上 redo 日誌重建。"
+      },
+      {
+        "h": "延後的 real 動作與可重啟的 undo/redo",
+        "body": "因為 real 動作無法撤銷，它就不能在結果確定之前發生，所以必須延後：這類動作一開始只產生 redo 日誌記錄，等到交易成功提交，復原系統才拿這份延後日誌把動作第一次真正做出來。這些延後動作會被命名（例如用序號），以便丟掉重複執行。另一方面，undo 與 redo 自己也必須是可重啟的：對一個已經被撤銷或已經被重做的物件再套用一次，不能破壞或改變它，因為故障也可能發生在復原處理的過程中。實作方式是替磁碟頁面標上版本號、替虛擬電路或 session 標上序號：操作先讀這個號碼，若已經是目標號碼就什麼都不做，否則才同時轉換物件與號碼。"
+      },
+      {
+        "h": "跨多份日誌的 two-phase commit",
+        "body": "提交是透過把 commit record 寫進日誌來宣告的，但如果一個交易寫進了多份日誌——分散式系統通常每個節點一份以上——就必須確保 commit 要嘛出現在所有日誌裡、要嘛一份都不出現。最簡單的做法是只讓交易的主動節點決定提交或中止，其他參與者都是從屬，看主動節點臉色。不過一般還是希望每個參與者在提交前都能單方面中止，而 two-phase commit 的用意正是把「不得單方面中止」的時間窗壓到最短：協調者先要求每個參與者 prepare，參與者一旦回答同意，就交出了單方面中止的權利。若全體同意，協調者廣播 commit；只要沒有取得一致同意，交易就中止。Gray 的類比是婚禮：牧師問「你願意嗎」，當事人回答「我願意」或拒絕，之後牧師才宣布結為連理，或宣布這樁婚事告吹。"
+      },
+      {
+        "h": "鎖定：動態算出輸入與輸出集合",
+        "body": "需求先被抽象地陳述：交易有輸入集合 I 與輸出集合 O，其他交易可以讀 I，但不得讀或寫 O；此外輸入還必須被穩定住，讓重讀同一筆記錄不會得到兩個不同答案。事先猜出 I 與 O、在排程時做交集判斷的做法，IMS/360 最早嘗試並被反覆重新發明，但一直不太成功，IMS 在 1973 年放棄了這種 intent scheduling。比較簡單也比較有效率的做法是存取物件時才對它上鎖，藉此動態計算出 I 與 O，並用兩種鎖模式區分讀與更新：讀鎖彼此相容，更新鎖則否。粒度問題的解法是挑一組固定的述詞、把它們組織成有向無環圖，然後由根往葉逐層上鎖，在任意述詞鎖的通用性與其昂貴代價之間取得折衷。至於死結，必須靠逾時或在等待關係圖中找環來偵測，選出犧牲者、用日誌把它們撤銷，並釋放其持有的鎖。"
+      },
+      {
+        "h": "巢狀交易、save point 與沉睡中的交易",
+        "body": "巢狀交易執行完畢後，會以副作用形式回傳自己的補償交易名稱與參數；父交易把它記在自己的日誌裡，並在父交易被撤銷時據以呼叫。Gray 特別強調這份日誌必須是使用者可見的，也就是要放進資料庫，讓使用者與應用程式知道已經做了什麼、還有什麼該做或該撤銷；他也半開玩笑地說，真的走投無路時，補償交易至少可以發一則訊息給人類：「救命，我處理不了這個。」對長時間交易，他主張接受較低的一致性程度，讓只有正在更新的交易持鎖、沉睡中的交易完全不持鎖；代價是未提交的更新會被別人看見，因此一個交易的 UNDO 與 REDO 必須能與其他交易的 DO 交換次序。若日誌記的是差量（delta）而非新舊值，加減法這類操作就能滿足交換律，這正是 IMS Fast Path 用來降低鎖競爭的手法。最後，save point 讓進行中的交易能跨越系統重啟：交易宣告一個 save point，重啟時程式與資料被重設到最近的那個點，而不是被整個丟棄。"
+      }
+    ],
+    "evidence": [
+      "磁碟雙工的可靠度算術：一顆磁碟大約一年壞一次，修好或換備品約需一小時，因此若一對鏡像磁碟獨立故障，整對同時不可用約每三千年一次，較貼近現實的分析則給出 800 年的平均故障間隔；於是一個有八對磁碟的系統大約每世紀才會出現一次整對不可用，而不做鏡像的話同樣的系統每年會有約八次磁碟不可用。",
+      "以 fail-fast 反駁蠻力冗餘：Von Neumann 那套扁平的多數表決方案需要用 20,000 條線換 1 條線，因為鏈上任一故障就斷掉整條鏈；而階層式組成的電腦系統通常不到 100 個自我檢查模組，平均故障間隔以月計，因此只需要非常有限的冗餘，再配上讓平均修復時間縮到數秒或數分鐘的備品，就能得到以世紀計的系統平均故障間隔。",
+      "商用系統的現場數據：Tandem NonStop 系統的平均故障間隔通常介於一到十年，而殘餘的故障來自操作員錯誤（約每年一次）與應用程式錯誤（每年數次），也就是說廠商供應的硬體與軟體已經不再是可靠度的瓶頸。",
+      "交易系統無法從設計上消除的失敗：即使系統其餘部分都完美，仍有至少每 100 筆交易 1 筆會因資料輸入或授權錯誤而失敗（引自日本可靠商用系統教學論文集），這正是為什麼 abort 必須是廉價的常態操作，而不是例外處理。",
+      "並行控制的統計數字：等待其實很罕見，約每 1000 筆交易才 1 筆，死結更是罕見到像奇蹟；但每秒死結數隨多工程度的平方、以及交易大小的四次方成長，這就是本文對長時間交易提出警告的量化基礎。",
+      "被外推的規模基準：當時最大的航空公司與銀行約有 10,000 台終端機，任一瞬間約有 100 筆活躍交易，每筆只活一兩秒；而旅遊、保險、政府與電子郵件類應用將產生數以千計、持續數日甚至數週的並行交易。"
+    ],
+    "limits": [
+      "本文自己列出 time-domain addressing 的四個問題：讀取即寫入，因為讀取會推進物件的時鐘並更新其表頭，增加 I/O；等待變成中止，因為衝突時被中止的是寫入者而非讓它等待，這可能讓長時間執行的批次交易無法運作；時戳強制單一粒度，讀一百萬筆記錄就要更新一百萬個時戳，而鎖階層本可同時支援整檔與單筆記錄的鎖定；以及真實裝置上的 real 操作發生在某個真實時間，如何與 pseudo-time 對應並不清楚。Gray 承認前三項都是效能問題，實作者很可能有辦法解決。",
+      "本文自承其巢狀交易並不真的是交易：別人看得見它尚未提交的更新，而這些更新之後可能被補償撤銷，所以它保有一致轉換、保有「提交或補償」的紀律、也照用 BEGIN、COMMIT、ABORT 三個動詞，卻直接放棄了 atomicity。",
+      "本文自承長時間交易的解法建立在一個未經證明的推廣之上。接受較低的一致性程度，要求 UNDO 與 REDO 能與其他交易的 DO 交換次序；當日誌記的是加減這類操作的差量時這行得通，IMS Fast Path 正是這樣做的，但 Gray 直白寫道：沒有人知道這個技巧能推廣到多遠。",
+      "本文對程式語言整合的提案自承高度不確定：Gray 說他不確定這個想法在一般情況下能否成立，懷疑交易概念是否真的能推廣到資料處理以外的程式領域，並警告日誌的效能代價可能高到無法承受。他最後甚至用 Peter Principle 來自嘲這個題目。",
+      "後續研究補上了本文缺的部分。這裡從未把 isolation 列為獨立性質，儘管其機制實際上就在強制它；Haerder 與 Reuter 在 1983 年補上 I 並提出 ACID。two-phase commit 被當成多份日誌的答案端出來，卻沒有正面處理協調者在 prepare 之後故障所造成的阻塞問題，這個缺口後來才由 three-phase commit 與建立在 Paxos 上的共識式提交補上。而以補償為基礎的巢狀機制無法恢復可序列化性，這點在 Garcia-Molina 與 Salem 於 1987 年形式化 saga 時被講得非常明白。"
+    ],
+    "legacy": "這篇論文是交易從口耳相傳的手藝，變成一個有明確性質清單的具名抽象的關鍵時刻；兩年後 Haerder 與 Reuter 補上 isolation，把 Gray 的三性質變成 ACID，而 Gray 與 Reuter 在 1993 年的《Transaction Processing: Concepts and Techniques》基本上就是把本文的綱領完整執行一遍。以交易為單位串接日誌記錄的 DO-UNDO-REDO 協定、用頁面版本號達成可重啟性、以及把 real 動作延後到提交，全都是 ARIES 的直系祖先——ARIES 的 log sequence number 正是版本號技巧的一般化——並經由 ARIES 流入 DB2、SQL Server、PostgreSQL、MySQL InnoDB，以及今天幾乎所有採用 WAL 的儲存引擎。文中對 two-phase commit 的描述成了分散式提交的標準教材版本，後來被標準化為 X/Open XA，至今仍是 Spanner 這類系統跨分片提交的模型，而 Spanner 在底下疊上 Paxos，正是為了修掉 Gray 沒有處理的協調者阻塞問題。Gray 轉述自 Reed 在 MIT 的 time-domain addressing，則是 MVCC 與 snapshot isolation 在 PostgreSQL、Oracle、InnoDB 中的源頭，也是 Spanner、Datomic、Delta Lake、Apache Iceberg 時間旅行查詢的源頭，印證了他「日誌與版本只是同一個結構的兩個側面」的判斷。他對巢狀交易的草圖後來由 Moss 形式化，並被 Liskov 團隊實作進 Argus，也就是他文中提到正在進行的那份工作。最經久不衰的則是長時間交易那一節：補償交易、save point 與刻意降低的一致性，正是 saga 的起源，也是微服務架構、Temporal 這類編排引擎與商業流程引擎在數十年後重新發現的補償式工作流模式。",
+    "terms": [
+      {
+        "t": "Transaction（交易）",
+        "d": "一組共同構成系統狀態一致轉換的動作，且具備原子性與持久性：要嘛所有動作都完成而交易提交，要嘛所有效果都不留存而交易中止。Gray 用 consistency、atomicity、durability 三個性質來定義它，全文從未使用 isolation 這個詞。"
+      },
+      {
+        "t": "Real action（真實動作）",
+        "d": "一旦做了就無法撤銷的動作，例如提交本身、吐鈔、或移動飛機襟翼。real 動作必須延後到提交才執行，因此一開始只產生 redo 日誌記錄，等提交決定確立後才由復原系統據以第一次真正執行。"
+      },
+      {
+        "t": "Compensating transaction（補償交易）",
+        "d": "在事後另外執行、用來反轉或調整某個已提交交易效果的交易，因為已提交的交易不可撤銷。Gray 的靈感來自契約法，也來自複式簿記：發現錯誤時是加註並補上一筆沖銷分錄，而不是去塗改帳簿。"
+      },
+      {
+        "t": "Fail-fast module（快速失效模組）",
+        "d": "會自我檢查的元件，要嘛正確運作，要嘛偵測到自身故障後什麼都不做，絕不默默做錯事。因為系統是由不到約 100 個這種平均故障間隔以月計的模組階層式組成，把它們雙工再配上快速備品，就能得到以世紀計的系統平均故障間隔。"
+      },
+      {
+        "t": "Time-domain addressing（時間域定址）",
+        "d": "一種實作風格：物件從不被更新，只被「演進」，位址是名稱加上時間，每個實體持有一串帶有效區間的值。也稱為 version-oriented system；Gray 認為稱之為 immutable object system 並不恰當，因為物件的值確實會隨時間改變。"
+      },
+      {
+        "t": "DO-UNDO-REDO 協定",
+        "d": "規定執行一個 protected 動作時，除了做動作本身，還必須產出足以撤銷它與重做它的日誌記錄，而 unprotected 動作與純讀取則不必產生任何記錄。撤銷時沿著該交易串接的日誌記錄往回走；重做則把已提交的動作往前重放到一份舊的穩定副本上，以重建遺失的狀態。"
+      },
+      {
+        "t": "Restartability（可重啟性）",
+        "d": "指對一個已經被撤銷或已經被重做的物件再套用一次 UNDO 或 REDO，該物件不會被改變；之所以必要，是因為故障也可能發生在復原處理本身進行的當下。實作上是替磁碟頁面標版本號、替 session 標序號，號碼已符合就直接跳過該操作。"
+      },
+      {
+        "t": "Two-phase commit（兩階段提交）",
+        "d": "一種提交協定：協調者先要求每個參與者 prepare，回答同意的參與者就交出單方面中止的權利；若全體同意，協調者廣播 commit，否則交易中止。它的目的是把節點不被允許單方面中止的那段時間壓到最短。"
+      },
+      {
+        "t": "Save point（保存點）",
+        "d": "交易宣告的中間狀態，出事時程式與資料可以被重設到這裡，而不必整個中止。Gray 提出 save point 是為了讓進行中的長時間交易能跨越系統重啟，因為重啟時丟掉 100 筆交易只是令人不快，丟掉 10,000 筆則完全無法想像。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "交易是一次狀態轉換，它具有原子性（全有或全無）、持久性（效果能存活於故障之後）與一致性（一次正確的轉換）等性質。",
+        "cite": "摘要"
+      },
+      {
+        "q": "先預覽這兩種技術：日誌法把所有物件的當前狀態聚在一起，把舊版本流放到一個叫做日誌的歷史檔案裡；時間域定址則把每個物件的完整歷史（所有版本）與該物件聚在一起。",
+        "cite": "NonStop：讓故障變罕見"
+      },
+      {
+        "q": "這個例子清楚說明了：動作在下一個抽象層次上可能就是交易。",
+        "cite": "巢狀交易"
+      }
+    ]
+  }
+}

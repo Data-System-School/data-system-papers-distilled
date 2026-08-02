@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="description" content="26 篇資料系統奠基論文的精煉導讀——關聯式模型、B-tree、ARIES、Paxos、MapReduce、Spanner、Raft、Snowflake、Lakehouse 等，每一篇都直接讀原始 PDF 後整理。" />
+<meta name="description" content="33 篇資料系統奠基論文的精煉導讀——關聯式模型、B-tree、ARIES、Paxos、MapReduce、Spanner、Raft、Snowflake、Lakehouse 等，每一篇都直接讀原始 PDF 後整理。" />
 <meta property="og:title" content="資料系統經典論文精煉" />
-<meta property="og:description" content="26 篇資料系統奠基論文的精煉導讀——關聯式模型、B-tree、ARIES、Paxos、MapReduce、Spanner、Raft、Snowflake、Lakehouse 等，每一篇都直接讀原始 PDF 後整理。" />
+<meta property="og:description" content="33 篇資料系統奠基論文的精煉導讀——關聯式模型、B-tree、ARIES、Paxos、MapReduce、Spanner、Raft、Snowflake、Lakehouse 等，每一篇都直接讀原始 PDF 後整理。" />
 <meta property="og:type" content="article" />
 <meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/zh/index.html" />
 <meta name="twitter:card" content="summary" />
 <meta name="twitter:title" content="資料系統經典論文精煉" />
-<meta name="twitter:description" content="26 篇資料系統奠基論文的精煉導讀——關聯式模型、B-tree、ARIES、Paxos、MapReduce、Spanner、Raft、Snowflake、Lakehouse 等，每一篇都直接讀原始 PDF 後整理。" />
+<meta name="twitter:description" content="33 篇資料系統奠基論文的精煉導讀——關聯式模型、B-tree、ARIES、Paxos、MapReduce、Spanner、Raft、Snowflake、Lakehouse 等，每一篇都直接讀原始 PDF 後整理。" />
 <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -30,9 +30,9 @@
         <h1>經典論文，精煉版</h1>
         <p class="subtitle">把資料系統時間軸上每一篇奠基性論文完整讀過，再濃縮成一頁你真的讀得完的重點。</p>
         <div class="stats">
-            <div class="stat"><strong>26</strong><span>論文</span></div>
+            <div class="stat"><strong>33</strong><span>論文</span></div>
             <div class="stat"><strong>5</strong><span>年代</span></div>
-            <div class="stat"><strong>13</strong><span>分類</span></div>
+            <div class="stat"><strong>14</strong><span>分類</span></div>
             <div class="stat"><strong>2</strong><span>語言</span></div>
         </div>
     </div>
@@ -53,6 +53,7 @@
             <select id="catSel" class="select" aria-label="所有分類">
                 <option value="all">所有分類</option>
                 <option value="Big data processing">Big data processing</option>
+                <option value="Cloud data systems">Cloud data systems</option>
                 <option value="Data model">Data model</option>
                 <option value="Data warehouse / OLAP">Data warehouse / OLAP</option>
                 <option value="Distributed SQL">Distributed SQL</option>
@@ -271,7 +272,7 @@
         </a>
         <a class="paper-card" href="papers/lsm-tree.html"
            data-era="1980s–1990s" data-category="Storage engine"
-           data-search="the log-structured merge-tree (lsm-tree) patrick o&#x27;neil（umass/boston）、edward cheng（digital equipment corporation）、dieter gawlick（oracle corporation）、elizabeth o&#x27;neil（umass/boston） acta informatica 33(4)，1996 以記憶體元件搭配層層串接的合併，將索引寫入延遲並批次化，把磁碟臂成本壓低近兩個數量級。 高流量交易系統希望對 history 表維護即時索引，但在隨機分布的鍵上使用 b-tree，每筆插入就要付出兩次隨機磁碟 i/o；在論文改寫的 tpc-a 例子中，這使磁碟硬體需求整整加倍，總系統成本最多上升五成。lsm-tree 把「立即定位」換成「延後而批次的定位」：新項目先落在完全常駐記憶體的 c0 樹，成本為零 i/o，再由持續巡迴的 rolling merge 游標，以 256 kbyte 的 multi-page block 讀寫，將 c0 的連續鍵值區段合併排序進磁碟上的 c1 樹。由此得到兩個相乘的節省：multi-page block 內的單頁 i/o 成本約為隨機單頁 i/o 的十分之一，而每個 c1 葉節點每趟磁碟往返可吸收 m 筆新項目而非一筆，於是相對 b-tree 的插入成本比約為 0.67 乘上 costpi/costp 再乘上 1/m，接近兩個數量級。將結構推廣到 k+1 個元件、各層維持相同的幾何比例可使合併 i/o 總量最小；論文的成本試算顯示，在每秒 160,000 索引位元組的寫入率下，三元件 lsm-tree 只要 11,300 美元，對應的 b-tree 卻要 506,400 美元。代價是需要立即回應的查找必須逐一走訪每個元件，因此這個結構最適合 history 表與日誌這類以插入為主的工作負載。 log-structured merge tree (lsm-tree) storage engine 1980s–1990s 延後並批次化索引定位 rolling merge 游標 兩個相乘的批次化因子 多元件的幾何級數配置 可合併操作不只有插入 記憶體常駐是保證而非機率 降低資料的有效溫度 c0 component（c0 樹） c1 到 ck 元件 rolling merge emptying block 與 filling block multi-page block batch-merge 參數 m 資料溫度（h/s） continuum structure delete node entry 與 predicate deletion">
+           data-search="the log-structured merge-tree (lsm-tree) patrick o&#x27;neil、elizabeth o&#x27;neil（umass/boston 數學與資訊科學系），edward cheng（digital equipment corporation），dieter gawlick（oracle corporation） acta informatica 33，1996 把索引插入延後並批次化，交給層層串接的排序合併處理，將磁碟臂成本壓低近兩個數量級的磁碟索引結構。 高插入率的 history 表與交易日誌需要即時索引，但在論文改寫的 tpc-a 例子裡，一個建在 account-id 串接 timestamp 上的 b-tree，會在 account 表原本就需要的每秒 2000 次隨機 i/o 之上再加 2000 次，磁碟臂數量因而翻倍，整體系統成本最多上升五成。lsm-tree 把「立即定位」換成「延後、批次定位」：每一筆索引項先寫進記憶體常駐的 c0 tree，完全不產生 i/o，再由一個持續繞行的 rolling merge 游標，把 c0 中已排序的區段掃進磁碟上的 c1 tree，讀寫一律以約 256 kbytes 的 multi-page block 為單位，並且永遠寫到磁碟上全新的位置。由此得到兩個相乘的節省：multi-page block 內的單頁 i/o 成本約只有隨機單頁 i/o 的十分之一，而每個 c1 leaf page 只花一次讀與一次寫，就能吸收 m 筆新項目。把結構推廣到 k+1 個元件、相鄰元件間維持等比的大小比例，就能在維持低合併 i/o 速率的同時，大幅縮小昂貴的記憶體元件。在論文的實算例子裡，b-tree 要價 56,400 美元，雙元件 lsm-tree 只要 11,400 美元；插入率提高十倍後，b-tree 要 506,400 美元，三元件 lsm-tree 仍只要 11,300 美元。 log-structured merge tree (lsm-tree) storage engine 1980s–1990s 延後且批次化的索引定位 rolling merge（滾動式合併） multi-page block 與 100% 填滿的節點 雙因子插入成本模型 多元件結構與最佳大小比例 可合併操作：不只是插入 把索引問題重新表述為降低資料溫度 lsm-tree c0 component c1 component rolling merge（滾動式合併） multi-page block emptying block 與 filling block batch-merge 參數 m 資料溫度（h/s） continuum structure">
             <div class="pc-head">
                 <div>
                     <span class="pc-year">1996</span>
@@ -279,10 +280,10 @@
                 </div>
                 <span class="badge">Storage engine</span>
             </div>
-            <div class="pc-authors">Patrick O&#x27;Neil（UMass/Boston）、Edward Cheng（Digital Equipment Corporation）、Dieter Gawlick（Oracle Corporation）、Elizabeth O&#x27;Neil（UMass/Boston）</div>
-            <p class="pc-line">以記憶體元件搭配層層串接的合併，將索引寫入延遲並批次化，把磁碟臂成本壓低近兩個數量級。</p>
+            <div class="pc-authors">Patrick O&#x27;Neil、Elizabeth O&#x27;Neil（UMass/Boston 數學與資訊科學系），Edward Cheng（Digital Equipment Corporation），Dieter Gawlick（Oracle Corporation）</div>
+            <p class="pc-line">把索引插入延後並批次化，交給層層串接的排序合併處理，將磁碟臂成本壓低近兩個數量級的磁碟索引結構。</p>
             <div class="pc-foot">
-                <span class="pc-venue">Acta Informatica 33(4)，1996</span>
+                <span class="pc-venue">Acta Informatica 33，1996</span>
                 <span class="pc-go">閱讀 →</span>
             </div>
         </a>
@@ -399,16 +400,16 @@
         </a>
         <a class="paper-card" href="papers/vertica.html"
            data-era="2000s" data-category="Data warehouse / OLAP"
-           data-search="the vertica analytic database: c-store 7 years later（vertica 分析型資料庫：c-store 七年之後） andrew lamb、matt fuller、ramakrishna varadarajan、nga tran 等 7 人，vertica systems（hp 旗下公司），美國麻州劍橋 pvldb 5(12)，vldb 2012 一份對 c-store 的七年商業化總結：哪些欄式資料庫的研究構想撐過了付費客戶的考驗，哪些沒撐過。 vertica 是 c-store 欄式儲存原型的商業化成果，程式碼全部重寫，最終累積超過 500 個正式部署，其中至少三個明顯超過一個 pb。它保留了 c-store 的核心賭注：以 projection 作為唯一的實體儲存結構、在完全排序的資料上做激進的逐欄編碼、用記憶體寫入區餵養不可變的唯讀檔案、以 epoch 為基礎的快照隔離，以及 k-safety 複本；同時捨棄了 join index、c-store 在讀取儲存區內用 b-tree 建索引的做法、以時間視窗切分的 epoch，還有那個會隨機決定 join 順序的查詢最佳化器。每一項偏離都有營運上的理由：join index 在分散式執行時重組 tuple 的成本，加上顯式儲存 row id 佔掉的磁碟空間，遠超過欄式壓縮省下來的量；而 prejoin projection 根本打不過一個實作良好的 hash join。在同一台單核硬體上、用 c-store 論文自己的查詢與測試框架，vertica 跑完整組查詢只要 9.6 秒（c-store 為 18.7 秒），磁碟用量 949 mb（c-store 為 1,987 mb）。這篇論文刻意要談的，正是商業化究竟對研究構想做了什麼。 c-store 與 vertica 一系的欄式儲存 data warehouse / olap 2000s projection 就是唯一的儲存結構 捨棄 join index，改用 super projection segmentation 與 partitioning 的分工 編碼依欄位、依 projection 各自選擇 wos、ros 與工作量有界的 tuple mover 資料加上 epoch 取代交易日誌 用真的最佳化器來自動化實體設計 projection super projection segmentation（跨節點切分） partitioning（節點內分割） ros container 與 position write optimised store（wos） delete vector epoch、lge 與 ahm k-safety 與 buddy projection">
+           data-search="the vertica analytic database: c-store 7 years later andrew lamb、matt fuller、ramakrishna varadarajan、nga tran 等（vertica systems，hp 旗下公司，cambridge, ma） pvldb 5(12)，vldb 2012 c-store 商品化七年後的工程覆盤：哪些欄式儲存的研究構想撐過了真實客戶，哪些被丟掉。 vertica 就是被真正做出來的 c-store：核心賭注完全一樣——projection 是唯一的實體結構、資料全序排列、每個欄位各自積極編碼、記憶體中的寫入儲存區再排入不可修改的讀取最佳化檔案、以 epoch 取得快照、以 k-safety 做複本——但整套從零重寫，一行原型的程式碼都沒有沿用。這篇論文難得的地方，在於它明講哪些研究構想沒有活下來：join index 被整個拿掉，改成強制每張表都要有 super projection；讀取儲存區裡的 b-tree 換成輕量的 position index，因為 ros container 寫完就不再修改；c-store 以時間窗切分的 epoch 改成提交時就推進；c-store 隨機決定的 join 順序，換成三個世代的真正查詢最佳化器。活下來的部分則用量測背書：在同一台單核 pentium 4 上、用 c-store 論文自己的查詢與測試框架，vertica 跑完七道查詢只要 9.6 秒（c-store 是 18.7 秒），磁碟用量 949 mb（c-store 是 1,987 mb），而這還是在補上多種資料型別、null、更新、acid 交易與查詢最佳化器之後的成績。論文寫作當時，vertica 已有超過 500 個正式環境部署，其中至少三個明顯超過 1 pb。 c-store 與 vertica 一系的欄式儲存 data warehouse / olap 2000s projection 是唯一的實體結構 拿掉 join index，改為強制 super projection segmentation 管叢集，partitioning 管裁切 在排序資料上編碼，並直接對編碼資料運算 wos、ros 與有階層上界的 tuple mover 用 epoch 取代日誌 會呼叫最佳化器的自動實體設計 projection（投影） super projection segmentation（分段） partitioning（分割） ros container wos（write optimised store） tuple mover epoch、lge 與 ahm k-safety 與 buddy projection">
             <div class="pc-head">
                 <div>
                     <span class="pc-year">2005</span>
-                    <h3>The Vertica Analytic Database: C-Store 7 Years Later（Vertica 分析型資料庫：C-Store 七年之後）</h3>
+                    <h3>The Vertica Analytic Database: C-Store 7 Years Later</h3>
                 </div>
                 <span class="badge">Data warehouse / OLAP</span>
             </div>
-            <div class="pc-authors">Andrew Lamb、Matt Fuller、Ramakrishna Varadarajan、Nga Tran 等 7 人，Vertica Systems（HP 旗下公司），美國麻州劍橋</div>
-            <p class="pc-line">一份對 C-Store 的七年商業化總結：哪些欄式資料庫的研究構想撐過了付費客戶的考驗，哪些沒撐過。</p>
+            <div class="pc-authors">Andrew Lamb、Matt Fuller、Ramakrishna Varadarajan、Nga Tran 等（Vertica Systems，HP 旗下公司，Cambridge, MA）</div>
+            <p class="pc-line">C-Store 商品化七年後的工程覆盤：哪些欄式儲存的研究構想撐過了真實客戶，哪些被丟掉。</p>
             <div class="pc-foot">
                 <span class="pc-venue">PVLDB 5(12)，VLDB 2012</span>
                 <span class="pc-go">閱讀 →</span>
@@ -454,7 +455,7 @@
 <section class="era-section" data-era-section="2010s" id="era-3">
     <div class="era-heading">
         <span>2010s · 雲端、串流與共識</span>
-        <strong>4 篇</strong>
+        <strong>8 篇</strong>
     </div>
     <div class="paper-grid">
         <a class="paper-card" href="papers/spark.html"
@@ -488,6 +489,23 @@
             <p class="pc-line">一套面向大量事件資料的分散式 commit log：topic 切分成 partition、只做 append 的 segment 檔、由 consumer 自己保管 offset 的 pull 模式，加上 zero-copy 傳輸。</p>
             <div class="pc-foot">
                 <span class="pc-venue">NetDB 2011（Workshop on Networking Meets Databases），希臘雅典，2011 年 6 月</span>
+                <span class="pc-go">閱讀 →</span>
+            </div>
+        </a>
+        <a class="paper-card" href="papers/spanner.html"
+           data-era="2010s" data-category="Distributed SQL"
+           data-search="spanner: google&#x27;s globally-distributed database james c. corbett、jeffrey dean、michael epstein、andrew fikes 等 23 人，google, inc. osdi 2012（第 10 屆 usenix symposium on operating systems design and implementation） 第一個把時鐘不確定性攤在時間 api 上、再用等待把它耗掉，從而讓全球分散式交易具備外部一致性的資料庫。 spanner 把資料分片到遍布全球資料中心的多組 paxos 狀態機上，再於這些 paxos group 之上疊加兩階段鎖定與兩階段提交，提供通用的分散式交易。它最核心的創新是 truetime：這個時間 api 回傳的不是單一時間點，而是保證涵蓋呼叫當下絕對時間的區間 [earliest, latest]，其瞬時誤差界 epsilon 在生產環境中通常介於 1 到 7 毫秒。協調者 leader 挑選一個不小於 tt.now().latest 的提交時戳 s，並讓資料在 tt.after(s) 為真之前都不可見——這就是 commit wait——迫使提交時戳與真實時間順序一致，使 spanner 在全球規模上達成外部一致性（等價於 linearizability）。由於每個版本都帶著全域可比較的時戳，唯讀交易與 snapshot read 得以在任何夠新的複本上無鎖執行，schema 變更也能以一個未來時戳，在可能多達數百萬個參與群組之間原子提交。spanner 以美國境內五個複本承載 google 的廣告後端 f1，取代了那套上一次重新分片就耗掉兩年以上人力的手動分片 mysql。 spanner distributed sql 2010s truetime：會報告不確定性的時鐘 以 commit wait 換取外部一致性 全域有意義的時戳讓讀取免鎖 directory 作為配置的單位 半關聯式 schema 與 interleave in 在 paxos 之上疊兩階段提交 不阻塞的原子 schema 變更 universe zone spanserver tablet directory ttinterval 與 epsilon commit wait external consistency safe time">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2012</span>
+                    <h3>Spanner: Google&#x27;s Globally-Distributed Database</h3>
+                </div>
+                <span class="badge">Distributed SQL</span>
+            </div>
+            <div class="pc-authors">James C. Corbett、Jeffrey Dean、Michael Epstein、Andrew Fikes 等 23 人，Google, Inc.</div>
+            <p class="pc-line">第一個把時鐘不確定性攤在時間 API 上、再用等待把它耗掉，從而讓全球分散式交易具備外部一致性的資料庫。</p>
+            <div class="pc-foot">
+                <span class="pc-venue">OSDI 2012（第 10 屆 USENIX Symposium on Operating Systems Design and Implementation）</span>
                 <span class="pc-go">閱讀 →</span>
             </div>
         </a>
@@ -525,15 +543,83 @@
                 <span class="pc-go">閱讀 →</span>
             </div>
         </a>
+        <a class="paper-card" href="papers/rocksdb.html"
+           data-era="2010s" data-category="Storage engine"
+           data-search="evolution of development priorities in key-value stores serving large-scale applications: the rocksdb experience（服務大規模應用的鍵值儲存系統，其開發優先順序的演變：rocksdb 的經驗） siying dong、andrew kryczka、yanqin jin（facebook inc.）與 michael stumm（多倫多大學） fast 2021（第 19 屆 usenix conference on file and storage technologies），2021 年 2 月 rocksdb 在 facebook 規模下運行八年的實戰報告：最佳化目標如何從寫入放大轉到空間放大，再轉到 cpu。 rocksdb 是 facebook 在 2012 年從 leveldb 分支出來的嵌入式 lsm-tree 鍵值函式庫，如今支撐公司內超過 30 個應用、合計數百 pb 的生產資料。這篇論文提出的不是新演算法，而是一份八年份的現場報告，回答的是「到底哪個資源真的會痛」：團隊一開始為了省 flash 抹除次數而全力壓低寫入放大，後來從整個機隊的量測發現真正的瓶頸是磁碟空間，於是做出 dynamic leveled compaction 把空間額外開銷壓在 13% 上下；要到很後面 cpu 與 dram 才被排進來，而且理由不是 ssd 跑贏了軟體，而是 cpu 與記憶體相對 flash 變貴了。因為每個分片配一個 rocksdb 實例，一台主機上會同時跑數十甚至數百個實例，逼出了跨實例的資源控制器、執行緒池、可切換的 wal 模式與檔案刪除限速；而每月一次、逐台上線又可逐台回滾的發版節奏，則逼出了磁碟格式必須同時向後與向前相容。生產環境也證明只有 block checksum 遠遠不夠：以 rocksdb 這一層為源頭的資料損毀，大約每 100pb 每三個月就發生一次，而且其中 40% 在被發現之前就已經傳到其他複本，於是完整性檢查往上延伸進 memtable 與 block cache，往下延伸成交給儲存層驗證的 handoff checksum。論文最後老實承認，自己當年三個信念是錯的：可設定性愈多對使用者愈好、rocksdb 可以無視 cpu 的 bit flip、以及遇到任何 i/o 錯誤就直接停擺是可以接受的。 rocksdb storage engine 2010s lsm-tree 作為貼合 flash 的資料結構 把 compaction 演算法本身當成調節旋鈕 會移動的最佳化目標 dynamic leveled compaction 跨實例的資源管理 每一層都要抓資料損毀 在鍵值介面上加入使用者自訂時間戳 lsm-tree（log-structured merge tree） memtable sstable（sorted string table） 寫入放大（write amplification） 空間放大（space amplification） leveled、tiered 與 fifo compaction dynamic leveled compaction handoff checksum（交遞校驗和） 使用者自訂時間戳（user-defined timestamp）">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2012–2013</span>
+                    <h3>Evolution of Development Priorities in Key-value Stores Serving Large-scale Applications: The RocksDB Experience（服務大規模應用的鍵值儲存系統，其開發優先順序的演變：RocksDB 的經驗）</h3>
+                </div>
+                <span class="badge">Storage engine</span>
+            </div>
+            <div class="pc-authors">Siying Dong、Andrew Kryczka、Yanqin Jin（Facebook Inc.）與 Michael Stumm（多倫多大學）</div>
+            <p class="pc-line">RocksDB 在 Facebook 規模下運行八年的實戰報告：最佳化目標如何從寫入放大轉到空間放大，再轉到 CPU。</p>
+            <div class="pc-foot">
+                <span class="pc-venue">FAST 2021（第 19 屆 USENIX Conference on File and Storage Technologies），2021 年 2 月</span>
+                <span class="pc-go">閱讀 →</span>
+            </div>
+        </a>
+        <a class="paper-card" href="papers/raft.html"
+           data-era="2010s" data-category="Distributed systems"
+           data-search="in search of an understandable consensus algorithm (extended version) diego ongaro 與 john ousterhout（stanford university） stanford 技術報告，2014 年 5 月 20 日發表；為 usenix atc 2014 論文的延伸版 一套以可理解性為設計目標的 leader 式共識演算法，安全性與效率等同 multi-paxos，但教得會也寫得出來。 raft 管理一份 replicated log，提供與 multi-paxos 相同的保證，但它從第一天就是為了「讓人真的看得懂、也寫得出來」而設計。它選出唯一一位權威的 leader：客戶端只跟 leader 說話，log entry 只從 leader 單向流向 follower，而 appendentries 的一致性檢查搭配 log matching property，會把分歧的 follower log 硬拉回與 leader 一致。時間被切成一段段 term 充當邏輯時鐘，選舉採用隨機化的 timeout 讓分票變得罕見，而選舉限制——候選人的 log 至少要跟投票給它的那個多數派一樣新——保證每位新 leader 在當選那一刻就已握有全部已提交的 entry，log 因此永遠不必倒流。論文另外規範了線上變更成員的 joint consensus、以 snapshot 為基礎的 log 壓縮合併，以及線性一致的客戶端語意。43 位學生的使用者研究中有 33 位 raft 成績勝過 paxos，滿分 60 分的平均是 25.7 對 20.8。 raft 共識演算法 distributed systems 2010s 把可理解性當成設計目標 強 leader 與單向的 log 流動 term 作為邏輯時鐘 隨機化的選舉 timeout 一道檢查撐起 log matching 以選舉限制取代補齊機制 用 joint consensus 變更成員 replicated state machine（複寫狀態機） term（任期） committed entry（已提交的 entry） log matching property leader completeness property state machine safety property up-to-date（誰的 log 比較新） joint consensus（cold,new） last included index / term">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2014</span>
+                    <h3>In Search of an Understandable Consensus Algorithm (Extended Version)</h3>
+                </div>
+                <span class="badge">Distributed systems</span>
+            </div>
+            <div class="pc-authors">Diego Ongaro 與 John Ousterhout（Stanford University）</div>
+            <p class="pc-line">一套以可理解性為設計目標的 leader 式共識演算法，安全性與效率等同 multi-Paxos，但教得會也寫得出來。</p>
+            <div class="pc-foot">
+                <span class="pc-venue">Stanford 技術報告，2014 年 5 月 20 日發表；為 USENIX ATC 2014 論文的延伸版</span>
+                <span class="pc-go">閱讀 →</span>
+            </div>
+        </a>
+        <a class="paper-card" href="papers/snowflake.html"
+           data-era="2010s" data-category="Cloud data systems"
+           data-search="the snowflake elastic data warehouse（snowflake 彈性資料倉儲） benoit dageville、thierry cruanes、marcin zukowski、vadim antonov 等人（snowflake computing） sigmod/pods 2016，美國舊金山 把資料倉儲拆成 blob 儲存、用完即丟的運算叢集，與共用的中繼資料大腦，讓彈性成為架構本身的性質。 高效能資料倉儲當時已收斂到 shared-nothing 叢集：每個節點只負責自己本機磁碟上的資料列，於是每一次調整規模、每一次節點故障、每一次升級，都得由正在跑查詢的那批節點自己搬資料。snowflake 保留 shared-nothing 執行引擎，卻把基礎資料搬到 amazon s3，把系統切成三個可獨立擴展的層：s3 儲存層、被稱為 virtual warehouse 的短暫運算叢集，以及高度多租戶、掌管中繼資料、查詢最佳化、交易與安全的 cloud services 層。表被水平切成一批巨大且不可變的檔案，檔案內部採混合欄式（pax）配置，查詢只需用 s3 的範圍 get 抓下檔頭與自己要用的那幾欄；而每個檔案各自維護的 min/max 中繼資料，不需要任何索引就能整檔跳過。正因為檔案不可變，一次寫入是以「加入與移除整個檔案」的方式產生新的表版本，並記在交易式鍵值儲存中，於是 mvcc 之上的快照隔離幾乎是白撿的，連帶還撿到最長 90 天的 time travel、undrop，以及只複製中繼資料的 clone。作者描述的是一套真正上線的服務：2015 年 6 月正式對外提供，每天在數 pb 資料上跑數百萬道查詢，每週在無停機的情況下升級，而且對使用者只暴露一個調校旋鈕：你願意為多少效能付錢。 snowflake 雲端資料倉儲 cloud data systems 2010s 儲存與運算分離 multi-cluster, shared-data 架構 virtual warehouse：用完即丟的運算資源 不可變的混合欄式表檔案 以 pruning 取代索引 建立在版本化檔案集合上的快照隔離 variant 與「先載入、後定綱要」的半結構化資料 multi-cluster, shared-data architecture（多叢集共享資料架構） virtual warehouse（vw，虛擬倉儲） table file（表檔案） pax／混合欄式（hybrid columnar） pruning（裁剪） file stealing（偷檔案） variant optimistic conversion（樂觀轉換） time travel（時光回溯）">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2014–2016</span>
+                    <h3>The Snowflake Elastic Data Warehouse（Snowflake 彈性資料倉儲）</h3>
+                </div>
+                <span class="badge">Cloud data systems</span>
+            </div>
+            <div class="pc-authors">Benoit Dageville、Thierry Cruanes、Marcin Zukowski、Vadim Antonov 等人（Snowflake Computing）</div>
+            <p class="pc-line">把資料倉儲拆成 blob 儲存、用完即丟的運算叢集，與共用的中繼資料大腦，讓彈性成為架構本身的性質。</p>
+            <div class="pc-foot">
+                <span class="pc-venue">SIGMOD/PODS 2016，美國舊金山</span>
+                <span class="pc-go">閱讀 →</span>
+            </div>
+        </a>
     </div>
 </section>
 
 <section class="era-section" data-era-section="2020–2026" id="era-4">
     <div class="era-heading">
         <span>2020–2026 · Lakehouse 與 AI 原生時代</span>
-        <strong>2 篇</strong>
+        <strong>5 篇</strong>
     </div>
     <div class="paper-grid">
+        <a class="paper-card" href="papers/delta-lake.html"
+           data-era="2020–2026" data-category="Lakehouse"
+           data-search="delta lake: high-performance acid table storage over cloud object stores michael armbrust、tathagata das、liwen sun、burak yavuz 等（databricks，另有 cwi、uc berkeley 與 stanford university） pvldb 13(12)，2020（vldb 2020） 在原生雲端物件儲存上做出 acid 資料表：靠一份以 parquet 做 checkpoint 的 wal，完全不需要常駐的 metadata 服務。 雲端物件儲存又便宜又巨大，但它本質上是 key-value store，跨 key 沒有一致性保證，metadata 操作又極慢；把資料表存成一整個目錄的 parquet 檔案，於是既沒有原子性也沒有隔離性，光是 list 的成本就可能超過查詢本身。delta lake 的做法是把「哪些物件屬於這張表」寫進一份與資料放在同一個 bucket 的 wal，內容是一連串編號的 json 記錄，並定期壓縮合併成 parquet 格式的 checkpoint。提交交易就是原子性地建立下一個編號的日誌記錄，寫入者因此走樂觀並行控制，讀取者則用 checkpoint 加上日誌尾端重建一致的快照，全程不需要任何常駐伺服器。由於日誌本身還帶著每個物件的 min/max 統計、筆數與 null 數，查詢規劃便從數百萬次 list 與 parquet footer 讀取，變成對單一 checkpoint 檔的一次欄式掃描。論文在這個基礎上再疊出 time travel、upsert/merge/delete、exactly-once 串流擷取、z-order 分群、ssd 快取與 schema 演進，並報告 delta lake 已運行在數千家 databricks 客戶、每天處理 eb 等級的資料。 apache hudi、apache iceberg、delta lake 與 lakehouse 架構 lakehouse 2020–2026 交易日誌就放在物件儲存裡 開放的 parquet 資料，極小的連接器面積 checkpoint 把 metadata 變成欄式資料表 以單一原子寫入撐起樂觀並行控制 不可變性換來 time travel 與快取 可交易化的資料佈局最佳化 串流、data lake 與資料倉儲共用一套儲存 delta table 交易日誌（_delta_log） checkpoint add 與 remove action data skipping 統計 datachange 旗標 txn action z-ordering lakehouse">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2016–2020，2020 年代成為主流</span>
+                    <h3>Delta Lake: High-Performance ACID Table Storage over Cloud Object Stores</h3>
+                </div>
+                <span class="badge">Lakehouse</span>
+            </div>
+            <div class="pc-authors">Michael Armbrust、Tathagata Das、Liwen Sun、Burak Yavuz 等（Databricks，另有 CWI、UC Berkeley 與 Stanford University）</div>
+            <p class="pc-line">在原生雲端物件儲存上做出 ACID 資料表：靠一份以 Parquet 做 checkpoint 的 WAL，完全不需要常駐的 metadata 服務。</p>
+            <div class="pc-foot">
+                <span class="pc-venue">PVLDB 13(12)，2020（VLDB 2020）</span>
+                <span class="pc-go">閱讀 →</span>
+            </div>
+        </a>
         <a class="paper-card" href="papers/lakehouse.html"
            data-era="2020–2026" data-category="Lakehouse"
            data-search="lakehouse: a new generation of open platforms that unify data warehousing and advanced analytics（lakehouse：統一資料倉儲與進階分析的新一代開放平台） michael armbrust、ali ghodsi、reynold xin、matei zaharia（databricks；uc berkeley；stanford university） cidr 2021（第 11 屆 innovative data systems research 會議），線上舉行，2021 年 1 月 一份設計藍圖：直接在雲端物件儲存的開放 parquet 檔案之上，做出倉儲級的交易、索引與 sql 效能。 到 2021 年，幾乎所有大型企業都跑著兩層式架構：原始資料先 etl 進由 parquet 或 orc 檔案構成的雲端 data lake，再把整理過的子集 elt 進 redshift、snowflake 這類專有格式的資料倉儲。作者主張第二份副本純屬偶發性複雜度，換來的是可靠性問題、落後好幾天的資料、雙倍儲存成本、廠商鎖定，以及一個機器學習根本讀不動的架構。他們提出的 lakehouse 只保留一份資料，放在廉價物件儲存上的開放、可直接存取的檔案裡，再在其上補齊倉儲功能：像 delta lake 這樣的交易式中繼資料層，用來界定哪些物件屬於某個資料表版本，加上快取、輔助統計與索引、以及資料佈局最佳化，在完全不改動檔案格式的前提下把 sql 效能救回來。ml 與資料科學則透過宣告式 dataframe api 存取同一批資料表，其延遲求值產生的查詢計畫會被推進同一套最佳化裡。在 scale factor 30,000 的 tpc-ds 上，databricks delta engine 跑完全部 99 個查詢花 3302 秒、費用 104 美元，四套雲端資料倉儲則是 2996 到 37283 秒、153 到 570 美元。 apache hudi、apache iceberg、delta lake 與 lakehouse 架構 lakehouse 2020–2026 lakehouse 的定義 開放檔案之上的交易式中繼資料層 與格式無關的 sql 效能手段 以宣告式 dataframe api 作為 ml 介面 把資料品質與治理放進中繼資料層 開放格式作為治理與去鎖定的論證 被否決的替代路線 lakehouse 兩層式架構（two-tier architecture） 中繼資料層（metadata layer） 輔助資料（auxiliary data） 資料跳過（data skipping） z-order 排序 宣告式 dataframe api 零複製 clone 與 time travel 資料獨立性（data independence）">
@@ -565,6 +651,40 @@
             <p class="pc-line">一顆與應用程式同行程執行的 SQL 引擎，把向量化 OLAP 帶進 SQLite 空著的嵌入式位置。</p>
             <div class="pc-foot">
                 <span class="pc-venue">SIGMOD 2019（demonstration 論文），荷蘭阿姆斯特丹</span>
+                <span class="pc-go">閱讀 →</span>
+            </div>
+        </a>
+        <a class="paper-card" href="papers/foundationdb.html"
+           data-era="2020–2026" data-category="Distributed SQL"
+           data-search="foundationdb: a distributed unbundled transactional key value store（foundationdb：一套分散式、拆解式的交易型 key-value 儲存系統） jingyu zhou、meng xu、alexander shraer、bala namasivayam 等 21 位作者，分屬 apple inc.、snowflake inc. 與 antithesis.com sigmod 2021（acm sigmod 國際資料管理研討會），2021 年 6 月 把資料庫拆解成互不耦合的元件，在 nosql 規模上提供可序列化的 acid 交易，並用確定性模擬驗證每一項功能。 雲端服務需要一套既能像 nosql 那樣擴充、又能提供跨多個 key 之 acid 交易的儲存系統，而當時沒有任何現成系統能同時做到，除非依賴特殊硬體或大量的鎖。foundationdb 把資料庫拆解成一個由 paxos coordinators 組成的控制平面，加上一個切成三塊的資料平面：無狀態的交易系統（ts）、由複寫且分片的持久化佇列組成的日誌系統（ls），以及以 sqlite 為引擎的 storageservers 組成的儲存系統（ss），讀取容量與寫入容量因此可以各自獨立擴充。嚴格可序列化來自兩件事的結合：由單一 sequencer 發放的 mvcc 讀取版本，以及在依 key 範圍切分的 resolvers 上執行的樂觀並行控制；commit version 同時就是 log sequence number，直接定義了交易的序列順序。fdb 不用 quorum 去遮蔽故障，而是一旦偵測到交易系統中任何一處失效，就主動把整個交易系統關掉、在新的 epoch 重建，因此只要 f+1 個複本就能容忍 f 個故障，復原時間中位數也只有 3.08 秒。每一項功能都在具備隨機故障注入的確定性離散事件模擬器裡跑過，這正是 cloudkit 累積超過 50 萬個磁碟年、卻從未發生任何一次資料毀損的原因。 foundationdb：分層式分散式交易基底 distributed sql 2020–2026 控制平面與資料平面的拆解 刻意極簡的功能集，複雜度交給 layer occ 加 mvcc 得到可序列化快照隔離 先發版本，再做衝突偵測 把故障當成常態 沒有 redo、也沒有 undo 的復原 先有確定性模擬器，才有資料庫 unbundled architecture（拆解式架構） layer sequencer resolver logserver storage team known committed version（kcv） recovery version（rv） buggification">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2009；2018 年開源</span>
+                    <h3>FoundationDB: A Distributed Unbundled Transactional Key Value Store（FoundationDB：一套分散式、拆解式的交易型 key-value 儲存系統）</h3>
+                </div>
+                <span class="badge">Distributed SQL</span>
+            </div>
+            <div class="pc-authors">Jingyu Zhou、Meng Xu、Alexander Shraer、Bala Namasivayam 等 21 位作者，分屬 Apple Inc.、Snowflake Inc. 與 antithesis.com</div>
+            <p class="pc-line">把資料庫拆解成互不耦合的元件，在 NoSQL 規模上提供可序列化的 ACID 交易，並用確定性模擬驗證每一項功能。</p>
+            <div class="pc-foot">
+                <span class="pc-venue">SIGMOD 2021（ACM SIGMOD 國際資料管理研討會），2021 年 6 月</span>
+                <span class="pc-go">閱讀 →</span>
+            </div>
+        </a>
+        <a class="paper-card" href="papers/flink2.html"
+           data-era="2020–2026" data-category="Streaming"
+           data-search="disaggregated state management in apache flink 2.0 yuan mei、zhaoqian lan、lei huang、yanfei lei 等人（alibaba group；boston university；kth royal institute of technology） pvldb 18(12)，2025（vldb 2025） 把串流狀態的主要儲存搬到遠端檔案系統，再用非同步、亂序的記錄執行模型把遠端延遲藏起來。 flink 1.x 把工作狀態放在 task manager 本機磁碟上的內嵌 rocksdb，在容器化的雲端部署裡，這等於逼作業為了買磁碟而買 cpu：以每核心 20 gb 狀態為門檻，阿里巴巴物流業務中有 35% 的作業是被磁碟而非 cpu 卡住的。flink 2.0 把儲存層級整個翻轉過來，讓遠端分散式檔案系統（hdfs、oss、s3）成為主要儲存、本機記憶體與磁碟退為快取；做法是 forst 這個 lsm-tree 狀態儲存，它的檔案透過 unified file system 層持續串流寫到 dfs，而該層以邏輯對實體的對應與參考計數模擬出 hard link。由於工作目錄與 checkpoint 目錄現在同處一個檔案系統，checkpoint 退化成建立連結並向 job manager 註冊，復原與重新調整規模則完全不必搬資料。為了付出狀態讀取延遲暴增的代價（本機 nvme 68 微秒，對上 oss 23 毫秒），執行期把每筆記錄拆成非狀態轉換、非同步狀態存取、狀態後回呼三段，並由 asynchronous execution controller 保證同一個 key 同時只有一個運算在飛行中，讓 per-key fifo 順序、exactly-once checkpoint 與 watermark 完整性在亂序執行下依然成立。在 290 gb 的生產物流作業複本上，每次 checkpoint 都在 3 秒內完成（flink 1.20 則有 19.7% 超過 30 秒），scale-out 快 49 倍，作業只要 8 個 compute unit 而不是 16 個，成本直接砍半。 apache flink 2.0 分離式狀態管理 streaming 2020–2026 以 dfs 作為主要狀態儲存 非同步記錄執行 以 key 記帳維持 per-key 順序 以 event-time epoch 處理 watermark 以 async draining 維持 exactly-once unified file system 與 hard link 把壓縮合併做成遠端服務 分離式狀態管理（disaggregated state management） forst（for streaming） unified file system（ufs） asynchronous execution controller（aec） key accounting unit event-time epoch async draining compute unit（cu） 遠端壓縮合併（remote compaction）">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2025</span>
+                    <h3>Disaggregated State Management in Apache Flink 2.0</h3>
+                </div>
+                <span class="badge">Streaming</span>
+            </div>
+            <div class="pc-authors">Yuan Mei、Zhaoqian Lan、Lei Huang、Yanfei Lei 等人（Alibaba Group；Boston University；KTH Royal Institute of Technology）</div>
+            <p class="pc-line">把串流狀態的主要儲存搬到遠端檔案系統，再用非同步、亂序的記錄執行模型把遠端延遲藏起來。</p>
+            <div class="pc-foot">
+                <span class="pc-venue">PVLDB 18(12)，2025（VLDB 2025）</span>
                 <span class="pc-go">閱讀 →</span>
             </div>
         </a>

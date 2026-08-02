@@ -1,0 +1,291 @@
+{
+  "slug": "postgres",
+  "en": {
+    "title": "Looking Back at Postgres",
+    "authors": "Joseph M. Hellerstein, UC Berkeley",
+    "venue": "arXiv:1901.01973, January 2019; solicited for Michael Stonebraker's Turing Award book, Making Databases Work (Morgan & Claypool, 2019)",
+    "oneLiner": "A retrospective on Berkeley Postgres, showing how one extensible object-relational design seeded PostgreSQL and a generation of database systems.",
+    "tldr": "This is Joseph Hellerstein's recollection of the UC Berkeley Postgres project that Michael Stonebraker led from the mid-1980s to the mid-1990s. Postgres set out to be a one-size-fits-all database that kept tables and declarative queries but made almost every layer extensible: user-defined abstract data types and functions, complex nested columns, pluggable access methods, an active rules system, a no-overwrite storage engine that treats the log as the data, and parallel query optimization. The article walks through each of those bets and says plainly which survived and which were later ripped out. Two students replaced the Postquel language with SQL to produce Postgres95, an outside volunteer community adopted the code as PostgreSQL, and that same architecture now underlies the fourth most popular database in the world plus over $2.6 billion of acquisitions. The central claim is that Postgres beat Fred Brooks's second-system effect precisely because extensibility, not feature discipline, was the architectural core.",
+    "context": "Stonebraker had already succeeded with the Ingres research project at Berkeley and with RTI, the startup he founded on it, so Postgres was explicitly Post-Ingres: take what Ingres could do and go beyond. In the early 1980s his group was being pulled toward Computer-Aided Design tools for the microelectronics industry, which needed polygons, rectangles, text strings, efficient spatial searching, complex integrity constraints, and design hierarchies with multiple representations of the same physical construction. That pressure produced Antonin Guttman's R-trees and ADT-Ingres, a prototype that bolted abstract data types onto Ingres and even allowed a Quel query to serve as a column type. Meanwhile commercial vendors were differentiating themselves by investing heavily in highly optimized write-ahead logging and transaction throughput, and the AI community's enthusiasm for rule-based expert systems was at its tail end. Postgres was designed against all of these currents at once, and did not follow any of them.",
+    "problem": [
+      "Microelectronics CAD tools needed new data types such as polygons, rectangles and text strings, efficient spatial searching, complex integrity constraints, and design hierarchies with multiple representations of the same physical construction, none of which fit the flat rows and columns of Codd's relational model.",
+      "Relational modeling doctrine required nested data, such as a purchase order with its products, quantities and prices, to be shredded into flat entity and relationship tables, which is unnatural for an application like a CAD circuit layout engine where updates are rare.",
+      "Code that interprets an application-specific type had to live above the DBMS, so the system was forced to pull data to code rather than push code to data, at significant performance cost.",
+      "B-trees and related structures support only equality lookups and one-dimensional range queries, and inventing a better index such as the R-tree does not by itself solve the end-to-end problem of teaching the optimizer, the storage layer, and the logging and recovery system about it.",
+      "Textbook optimizers pushed selections below joins and ordered them arbitrarily, an assumption that breaks once a selection contains an expensive user-defined function that may even belong above a join.",
+      "The write-ahead logging schemes pioneered at IBM and Tandem were, in Stonebraker's view, too complicated to rely on for functionality that would only be exercised in rare, critical scenarios after a crash."
+    ],
+    "ideas": [
+      {
+        "name": "Object-Relational, not object-oriented",
+        "body": "Rather than making programming-language objects persistent, as the OODB vendors proposed for the impedance mismatch, Postgres retained tables as its outermost data type and declarative queries as the interface, then allowed columns to hold complex types: nested tuples or tables, and in one esoteric form a column defined declaratively as a query, Quel as a data type. This works because the relational model never actually demanded scalar columns; Codd's model admits any atomic type with predicates, so extending the type system cost modest changes to the metadata catalog rather than a new architecture. Stonebraker branded the result Object-Relational and sidestepped the OODB workload as a zero-billion-dollar market. Today essentially all commercial relational systems are object-relational, and PostgreSQL absorbed XML and JSON without any significant rearchitecting."
+      },
+      {
+        "name": "User-defined types and functions in the catalog",
+        "body": "Postgres was the pioneering database system to support, in a comprehensive way, opaque abstract data types that are stored in the database but not interpreted by the core engine, together with user-defined functions and user-defined aggregates that queries can invoke over them. The payoff is the classic one of pushing code to data instead of pulling data to code, and the reason it is cheap is that query syntax, semantics and system architecture all stay the same: only the relational metadata catalog and a mechanism to invoke foreign code are added. Postgres was ahead of its time on the downside too, since the security implications of uploading unsafe code into a server were not an active concern in database research then, and Oracle's negative marketing about Informix running unprotected user-defined C code did real commercial damage. The paper argues MapReduce is a re-realization of this same idea, Postgres software engineering combined with Gamma and Teradata parallelism."
+      },
+      {
+        "name": "Extensible access methods",
+        "body": "Postgres let a new index structure be registered through an abstract description, so an R-tree could be added without patching the engine, and taught the optimizer to recognize an abstract selection predicate, a range selection for example, and match it to that abstractly described access method. This is why extensibility here is architectural rather than local: the change reaches from the optimizer down through the storage layer to logging and recovery. The design survived intact. PostgreSQL still ships B-tree, GiST, SP-GiST and Gin indexes through this framework, with GiST powering the PostGIS geographic information system and Gin powering PostgreSQL's internal text indexing."
+      },
+      {
+        "name": "Optimizing expensive predicates",
+        "body": "Once selections can contain arbitrarily expensive user-defined functions, the classic rule of pushing every selection below every join becomes wrong: the order in which UDFs execute can be critical, and a sufficiently time-consuming predicate may belong after a join, which is selection pullup. Postgres was the first DBMS to capture the costs and selectivities of UDFs in the database catalog, which is what makes the decision computable at all. The optimizer computed an optimal ordering of selections and then an optimal interleaving of those selections along the branches of each join tree considered during plan search, preserving the textbook System R dynamic-programming architecture at the price of a small additional sorting cost."
+      },
+      {
+        "name": "Rules as a database feature",
+        "body": "Instead of following the theoretical branch of rule programming into Datalog, which Stonebraker openly disliked, Postgres pursued the pragmatic branch that became Active Databases and database triggers. Eric Hanson's and Spyros Potamianos's work produced PRS2, which deliberately kept two implementations: rules as query rewrites, in the spirit of the view rewriting Stonebraker had pioneered in Ingres, and rules as row-level conditions checked using locks inside the database. Neither scheme was declared the winner and the released system kept both. The per-statement and per-row trigger distinction still present in PostgreSQL descends directly from that unresolved choice."
+      },
+      {
+        "name": "No-overwrite storage: the log is the data",
+        "body": "Stonebraker refused to implement another write-ahead log and instead unified primary storage and historical logging into a single, simple disk-based representation: each record is a linked list of versions stamped with transaction IDs, and the only additional metadata required is a list of committed transaction IDs and wall-clock times. Recovery becomes enormously simpler because there is no translating from a log representation back into a primary representation; the committed versions already sit where the data lives. The same structure yields time travel for free, since a query can run as of some wall-clock time and see exactly the versions committed then. The 1991 design added the use of non-volatile memory to hold commit status."
+      },
+      {
+        "name": "The Wei Hong Optimizer",
+        "body": "Parallelism in principle blows up the plan space by multiplying every traditional choice, data access, join algorithm and join order, against every possible way of parallelizing that choice. XPRS cut the problem in two: run a traditional single-node optimizer in the style of System R, then parallelize the resulting plan by scheduling the degree of parallelism and the placement of each operator based on data layouts and system configuration. The approach is heuristic and can miss plans an integrated search would find, but it makes parallelism an additive cost to traditional query optimization rather than a multiplicative one, and it became the standard approach for many parallel query optimizers in industry."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "Registering a type in the catalog",
+        "body": "A programmer defines an abstract data type by supplying the functions that convert it in and out plus the user-defined functions and operators that act on it, and these registrations live in the relational metadata catalog next to the built-in types. The executor reaches this foreign code through a general invocation mechanism, so an ADT column stays opaque to the engine, which stores bytes it never interprets. Postgres additionally records each user-defined function's cost and selectivity in the catalog, data the optimizer reads later. Because everything hangs off the catalog, adding a type requires no change to the parser, the plan representation or the storage format."
+      },
+      {
+        "h": "Plugging in an access method",
+        "body": "An access method such as an R-tree is registered abstractly, described by the predicates it can answer rather than by its internals. During optimization the planner examines a selection predicate abstractly, recognizing for instance a range selection, and matches it against the registered access methods that claim to serve that kind of predicate, so a new index becomes usable by the optimizer without optimizer surgery. The gap in the original effort was concurrency control: without a unidimensional ordering on keys, B-tree-style locking is inapplicable, and the project largely set the question aside. Marcel Kornacker's later thesis work supplied templated concurrency and recovery for exactly this interface in GiST."
+      },
+      {
+        "h": "Placing expensive selections in the plan",
+        "body": "The optimizer first derives an optimal ordering of the query's selection predicates from their catalogued costs and selectivities, producing one ranked sequence. It then interleaves that sequence along the branches of each join tree that the System R dynamic-programming search enumerates, which is what allows a predicate to be evaluated after a join when its cost warrants it. Because the ordering is computed once and reused across the enumerated trees, the extra work is a small sorting cost rather than an explosion of the search space. The feature reached Illustra, but was disabled in the PostgreSQL source trees early on, largely because there were no compelling expensive-UDF use cases at the time."
+      },
+      {
+        "h": "PRS2: two rule engines side by side",
+        "body": "In the rewrite path, a rule of the form on condition then action is recast as on query then rewrite to a modified query and execute it instead, reusing the machinery Stonebraker had built for view rewriting in Ingres, so that appending a row to one table can become an entirely different update such as raising a salary by ten percent. In the physical path, conditions are checked at row level using locks placed inside the database; when such a lock is encountered the system does not wait as in traditional concurrency control, but executes the associated action. Both shipped in the released system. A surviving source comment from Postgres 3.1, circa 1991, warning hackers away from the tuple level rule system records just how treacherous the row-level path was to maintain."
+      },
+      {
+        "h": "Versioned, no-overwrite tuples",
+        "body": "An update never overwrites a record; it appends a new version into that record's linked list of versions, stamped with the writing transaction's ID. Visibility is resolved against the list of committed transaction IDs, and the accompanying wall-clock times let a query ask for the state as of a given moment, which is exactly how time travel is implemented. Because committed data already sits in its final place, crash recovery has no pass that translates log records back into primary storage. The costs are that superseded versions accumulate and demand expensive background reorganization, and that transactional replication by log shipping, which the vendors built once their write-ahead logs worked well, would be difficult in this scheme."
+      },
+      {
+        "h": "Parallelizing a finished plan",
+        "body": "XPRS runs the ordinary sequential optimizer to completion, yielding a single best single-node plan, and only then performs a parallelization pass over that plan tree. The pass assigns each operator a degree of parallelism and a placement, decided from the physical layout of the data and the configuration of the shared-memory machine. Nothing in the search phase itself changes, so the total plan space remains the sequential one plus a post-pass, which is precisely what keeps the cost additive rather than multiplicative."
+      },
+      {
+        "h": "Reaching down to tertiary storage",
+        "body": "Project Sequoia required up to 100 terabytes of digital satellite imagery, far more than could reasonably be stored on magnetic disks at the time, so Sunita Sarawagi's thesis work extended the stack down to robotic jukeboxes of optical disks and tapes. Large multidimensional arrays are broken into chunks, chunks that are fetched together are stored together, and chunks are replicated so that a given chunk has multiple physical neighbors. Disk is then treated as a cache for tertiary storage, and both query optimization and query scheduling must account for the long load times of tertiary storage and the value of hits in the disk cache, changing both the plan chosen and the time at which it is scheduled to execute. A companion effort, Mike Olson's Inversion file system, put a UNIX filesystem abstraction above the RDBMS; Stonebraker called it a straightforward exercise, and it proved neither straightforward nor durable."
+      }
+    ],
+    "evidence": [
+      "This is a recollection rather than an experimental paper, so its headline measure is adoption: PostgreSQL is reported as the most popular independent open-source database system in the world and the fourth most popular database system overall, behind Oracle, MySQL and MS SQL Server, and was the fastest-growing database system in the world in both 2017 and 2018.",
+      "Summing the acquisitions of Postgres-derived companies gives over $2.6 billion in real transaction dollars: Illustra to Informix in 1997 at an estimated $400M, Netezza to IBM valued at $1.7B, Greenplum to EMC at an estimated $300M, and Aster Data to Teradata at $263M, with ParAccel going to Actian for an undisclosed and therefore immaterial amount.",
+      "Architectural durability is the paper's other measurement: after 25 years, PostgreSQL's source directory structure, process structure and data structures remain close enough to the Postgres 3.1 release of about 1991 that a developer familiar with the current source would have little trouble wandering through the old code.",
+      "The extensible access method layer is still load-bearing in production, since PostgreSQL ships B-tree, GiST, SP-GiST and Gin indexes through it, with GiST supporting the PostGIS geographic information system and Gin supporting PostgreSQL's internal text indexing.",
+      "Postgres was the first DBMS to capture the costs and selectivities of user-defined functions in the database catalog, and the resulting expensive-predicate optimizer preserved the textbook System R dynamic-programming architecture at the cost of only a small additional sort to order the selections properly.",
+      "The two-phase parallel optimization of XPRS became the standard approach for many of the parallel query optimizers in industry, and the Postgres-based startups Greenplum and Aster showed around 2007 that parallelizing Postgres produced something much higher-function and more practical than MapReduce for most customers."
+    ],
+    "limits": [
+      "Conceded: the Postgres storage system never excelled on performance, and versioning and time travel were removed from PostgreSQL over time and replaced by write-ahead logging, while transactional replication based on log shipping, an obvious follow-on once vendors had write-ahead logs working, would have been difficult in the Postgres scheme.",
+      "Conceded in a footnote and sharpened by hindsight: PostgreSQL is still not particularly fast for transaction processing, because it kept much of the Postgres tuple storage overhead in order to provide multiversion concurrency control, something that was never a goal of the Berkeley project, so it emulates Oracle's snapshot isolation with a fair bit of extra I/O while supporting neither time travel nor simple recovery.",
+      "Conceded: concurrency control was much less of a focus in the original extensible access method work, because the lack of a unidimensional ordering on keys makes B-tree-style locking inapplicable; the difficult concurrency and recovery problems were only solved later by Kornacker's templated approach for GiST.",
+      "Conceded: neither the query-rewrite nor the row-level locking scheme could be declared a winner for rules, all the rules code was eventually scrapped and rewritten in PostgreSQL, and triggers are used sparingly in practice because interactions within a pile of rules become untenably confusing as the rule set grows and triggers remain relatively time-consuming.",
+      "Exposed by later work: PostgreSQL's key limitation is that it does not scale out to a parallel, shared-nothing architecture, which every major commercial fork had to add for itself, and the author regrets that this was not done in true open source in the early 2000s; likewise the Fast Path API made Postgres moderately performant on academic OODB benchmarks without ever addressing the impedance mismatch, and the Inversion file system did not survive in practice."
+    ],
+    "legacy": "PostgreSQL is the direct descendant: Andrew Yu and Jolly Chen swapped Postquel for an extensible variant of SQL to produce Postgres95, a pick-up team of outside volunteers adopted the code as PostgreSQL and has shepherded it since 1995, and Heroku's 2010 choice of it as a platform default pulled Ruby on Rails and Django along with it. The commercial line runs through Illustra, whose DataBlades became Informix Universal Server, then Netezza's FPGA-based parallel warehouse, Greenplum's shared-nothing fork with its Orca optimizer and MADlib machine-learning library, EnterpriseDB's Oracle-compatibility edition, Aster Data's SQL and MapReduce analytics, ParAccel, whose technology became AWS Redshift, and CitusDB, which since 2016 ships purely as PostgreSQL extensions. The extensibility architecture itself became the industry norm: all the major vendors now execute user-defined functions in the server, essentially all commercial relational systems are object-relational, and triggers are part of the SQL standard. Ideas the paper argues arrived too early keep returning under new names, since MapReduce and the Big Data stacks are user-defined code hosted in a query framework, XQuery and today's JSON query languages recapitulate Postquel's complex objects, and materialized view maintenance, complex event processing and stream queries all extend the rules work. Even the side bets left descendants: GiST grew out of the extensible access method interface and now powers PostGIS, while Margo Seltzer's BerkeleyDB, written at Berkeley alongside Postgres, presaged the distributed key-value stores Dynamo, MongoDB and Cassandra.",
+    "terms": [
+      {
+        "t": "Object-Relational",
+        "d": "Stonebraker's branding for extending the relational data model and declarative query language with object-oriented features such as user-defined types, functions and nested columns, rather than making programming-language objects persistent as the OODB camp proposed."
+      },
+      {
+        "t": "Abstract Data Type (ADT)",
+        "d": "A user-supplied type that is stored in the database but not interpreted by the core database system; the engine knows only how to move it in and out and which registered functions operate on it."
+      },
+      {
+        "t": "User-Defined Function (UDF)",
+        "d": "Application code registered with the system so that queries can invoke it over ADT columns. Postgres also supported user-defined aggregates and was the first DBMS to record each function's cost and selectivity in the catalog."
+      },
+      {
+        "t": "Complex object",
+        "d": "A column whose value is itself nested, a tuple or a table, and in the ADT-Ingres lineage even a stored Quel query used as a data type, so that non-first-normal-form data can live inside an ordinary relational table."
+      },
+      {
+        "t": "Extensible access method",
+        "d": "An index structure registered with the system through an abstract description of the predicates it answers, so the optimizer can match abstract selection predicates to it. R-trees were the driving example and GiST the later generalization."
+      },
+      {
+        "t": "No-overwrite storage",
+        "d": "The Postgres storage discipline in which an update appends a new tuple version onto a per-record version chain stamped with a transaction ID rather than modifying data in place, making the primary data and the historical log one and the same structure."
+      },
+      {
+        "t": "Time travel",
+        "d": "Running a query as of some past wall-clock time, answered by consulting the list of committed transaction IDs and their timestamps to select the tuple versions that were committed at that moment."
+      },
+      {
+        "t": "Fast Path",
+        "d": "A C or C++ API exposing the storage internals of the database directly, added so that Postgres could bypass query parsing and optimization and compete with OODB products on their own benchmarks."
+      },
+      {
+        "t": "The Wei Hong Optimizer",
+        "d": "Stonebraker's name for the XPRS scheme of optimizing a query as though for a single node, then parallelizing that finished plan by scheduling each operator's degree of parallelism and placement."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "Postgres was Michael Stonebraker's most ambitious project — his grand effort to build a one-size-fits-all database system.",
+        "cite": "§1 Opening"
+      },
+      {
+        "q": "At base, the idea was to keep each record in the database in a linked list of versions stamped with transaction IDs—in some sense, this is \"the log as data\" or \"the data as a log,\" depending on your point of view.",
+        "cite": "§2.3"
+      },
+      {
+        "q": "Postgres was designed for extensibility, and that design was sound. With extensibility as an architectural core, it is possible to be creative and stop worrying so much about discipline: you can try many extensions and let the strong succeed.",
+        "cite": "§4 Lessons"
+      }
+    ]
+  },
+  "zh": {
+    "title": "Looking Back at Postgres（回顧 Postgres）",
+    "authors": "Joseph M. Hellerstein，加州大學柏克萊分校（UC Berkeley）",
+    "venue": "arXiv:1901.01973，2019 年 1 月；為 Stonebraker 的 Turing Award 紀念文集 Making Databases Work（Morgan & Claypool, 2019）邀稿而寫",
+    "oneLiner": "回顧柏克萊 Postgres：一套以可擴展性為核心的物件關聯式設計，孕育了 PostgreSQL 與整個世代的資料庫系統。",
+    "tldr": "這是 Joseph Hellerstein 對 Michael Stonebraker 於 1980 年代中期至 1990 年代中期主持的柏克萊 Postgres 計畫的回憶錄。Postgres 的目標是做一套 one-size-fits-all 的資料庫：保留資料表與宣告式查詢，卻讓幾乎每一層都可擴展——使用者自訂的 abstract data type 與函式、可巢狀的複合欄位、可插拔的存取方法、主動式規則系統、把日誌本身當成資料的 no-overwrite 儲存引擎，以及平行查詢最佳化。文章逐項檢視這些賭注，並直言哪些活了下來、哪些後來被整個拿掉。兩位學生把 Postquel 語言換成 SQL 做出 Postgres95，一群與柏克萊無關的志願者接手成為 PostgreSQL，而同一套架構如今撐起全球第四受歡迎的資料庫，以及超過 26 億美元的併購金額。全文的核心主張是：Postgres 之所以能打破 Fred Brooks 的「第二系統效應」，正是因為架構核心是可擴展性，而不是對功能的自我節制。",
+    "context": "Stonebraker 先前已靠柏克萊的 Ingres 研究計畫與據此創辦的 RTI 取得巨大成功，因此 Postgres 明擺著就是 Post-Ingres：延續 Ingres 能做的事，再往前推。1980 年代初，他的團隊被微電子產業的 CAD 工具需求牽引：那些應用需要多邊形、矩形、字串等新型別，需要高效的空間搜尋、複雜的完整性約束，還需要同一個實體構造的設計階層與多重表示法。這股壓力催生了 Antonin Guttman 的 R-tree，以及把 abstract data type 硬掛上 Ingres 的原型 ADT-Ingres，後者甚至允許用一段 Quel 查詢當作欄位型別。同一時期，商業廠商正大舉投資高度最佳化的 write-ahead logging 與交易吞吐量以求差異化，而 AI 社群對規則式專家系統的熱情則已近尾聲。Postgres 同時逆著這幾股潮流設計，一個都沒有跟。",
+    "problem": [
+      "微電子 CAD 工具需要多邊形、矩形、字串這類新資料型別，需要高效的空間搜尋、複雜的完整性約束，以及同一實體構造的設計階層與多重表示法，而這些都塞不進 Codd 關聯模型的扁平列與欄。",
+      "關聯式建模的教條要求把巢狀資料（例如一張採購單連同其產品、數量、價格）拆成扁平的實體表與關聯表，但對像 CAD 電路佈局引擎這種更新極少的應用而言，這種拆解非常不自然。",
+      "負責解讀應用專屬型別的程式碼只能待在 DBMS 之上，系統因此被迫「把資料拉到程式碼」而非「把程式碼推到資料」，付出可觀的效能代價。",
+      "B-tree 與同類結構只支援等值查找與一維範圍查詢，而發明出 R-tree 這種更好的索引本身，並不能解決端到端的系統問題：查詢最佳化器、儲存層與日誌／復原機制都得認得它。",
+      "教科書式的最佳化器會把 selection 推到 join 之下並任意排序，一旦 selection 裡含有昂貴的使用者自訂函式，這個假設就崩了——它甚至可能該被拉到 join 之上執行。",
+      "在 Stonebraker 看來，IBM 與 Tandem 開創的 write-ahead logging 機制過於複雜，而這種只會在當機後的罕見關鍵情境才被用到的功能，複雜到不該被信賴。"
+    ],
+    "ideas": [
+      {
+        "name": "物件關聯式，而非物件導向",
+        "body": "面對 impedance mismatch，OODB 陣營的解法是讓程式語言物件可持久化；Postgres 反其道而行，保留資料表作為最外層型別、保留宣告式查詢作為介面，然後讓欄位可以裝下複合型別：巢狀的 tuple 或資料表，甚至在最奇特的一種形式裡，用一段查詢宣告式地定義欄位，也就是「Quel as a data type」。這行得通，是因為關聯模型從來沒有真的要求欄位必須是純量：Codd 的模型接受任何帶有述詞的 atomic type，因此擴充型別系統只需要小幅修改中繼資料目錄，而不是換一套架構。Stonebraker 把成果命名為 Object-Relational，並直接繞過 OODB 這個「零億美元市場」。時至今日，幾乎所有商用關聯式系統都是物件關聯式的，PostgreSQL 也在沒有大幅重構的情況下吸納了 XML 與 JSON。"
+      },
+      {
+        "name": "把自訂型別與函式登記進目錄",
+        "body": "Postgres 是第一個全面支援這組能力的資料庫系統：不透明的 abstract data type 存在資料庫裡但核心引擎不去解讀它，同時允許查詢呼叫針對這些型別的 user-defined function 與 user-defined aggregate。好處是經典的「把程式碼推到資料」，而它之所以便宜，是因為查詢語法、語意與系統架構全都不用動——只多了關聯式中繼資料目錄的擴充，以及呼叫外部程式碼的機制。Postgres 在壞的一面也超前太多：當時資料庫研究界並不把「把不安全的程式碼上傳到伺服器」當成議題，後來 Oracle 針對 Informix 執行未受保護的自訂 C 程式碼大打負面行銷，造成了實質的商業傷害。作者主張 MapReduce 正是這個想法的再實現：Postgres 的軟體工程觀念，加上 Gamma 與 Teradata 那套平行化。"
+      },
+      {
+        "name": "可擴展的存取方法",
+        "body": "Postgres 讓新的索引結構透過一份抽象描述登記進系統，於是 R-tree 不必修改引擎就能加進來；同時它教會查詢最佳化器辨認抽象的 selection 述詞（例如一個範圍選擇），並把它對應到那個被抽象描述的存取方法。這也正是為什麼此處的可擴展性是架構層級而非局部的：這項改動從最佳化器一路貫穿到儲存層，再到日誌與復原機制。這套設計原封不動地活了下來——PostgreSQL 至今仍在同一框架下提供 B-tree、GiST、SP-GiST 與 Gin 索引，其中 GiST 撐起 PostGIS 地理資訊系統，Gin 撐起 PostgreSQL 內建的全文索引。"
+      },
+      {
+        "name": "昂貴述詞的查詢最佳化",
+        "body": "一旦 selection 裡可以放進任意昂貴的使用者自訂函式，「把所有 selection 都推到 join 之下」這條經典規則就不再正確：UDF 的執行順序可能左右效能，而夠昂貴的述詞甚至該放在 join 之後執行，也就是 selection pullup。Postgres 是第一個把 UDF 的成本與選擇率記進資料庫目錄的 DBMS，這才讓上述決策變成可計算的問題。最佳化器先求出 selection 的最佳排序，再把這個序列最佳地穿插進計畫搜尋中所考慮的每棵 join tree 的分支上，因此仍完整保留 System R 那套教科書級的動態規劃架構，只多付一點排序成本。"
+      },
+      {
+        "name": "把規則做成資料庫的一等功能",
+        "body": "規則式程式設計的理論支線是 Datalog，而 Stonebraker 公開地不喜歡它；Postgres 走的是務實的那一支，也就是後來的 Active Database 與資料庫 trigger。Eric Hanson 與 Spyros Potamianos 的工作產出了 PRS2，它刻意保留兩種實作：一種把規則當成查詢改寫，延續 Stonebraker 在 Ingres 開創的 view 改寫思路；另一種在資料庫內部用鎖在單列層級檢查條件。最後沒有任何一種被宣告為贏家，釋出的系統把兩種都留著。PostgreSQL 今天仍存在的 per-statement 與 per-row trigger 之分，正是這個未決選擇的直系後裔。"
+      },
+      {
+        "name": "no-overwrite 儲存：日誌就是資料",
+        "body": "Stonebraker 拒絕再實作一次 write-ahead log，改而把主要儲存與歷史日誌統一成單一、簡單的磁碟表示：每筆記錄是一條以 transaction ID 標記的版本鏈結串列，額外需要的中繼資料只有一份已提交 transaction ID 清單與對應的實際時間。復原因此大幅簡化，因為不需要把日誌表示「翻譯」回主要表示——已提交的版本本來就躺在資料該在的地方。同一結構順帶白送 time travel：查詢可以指定「as of 某個時間點」，看到當時已提交的版本。1991 年的設計又補上以非揮發性記憶體保存 commit 狀態。"
+      },
+      {
+        "name": "The Wei Hong Optimizer",
+        "body": "原則上，平行化會把計畫空間炸開：傳統的每一項選擇（資料存取、join 演算法、join 順序）都要再乘上每一種可能的平行化方式。XPRS 把問題一刀切成兩半：先用 System R 風格的單機最佳化器跑出計畫，再依資料配置與系統組態，替該計畫中每個運算子安排平行度與擺放位置，藉此「平行化」它。這個做法是啟發式的，可能錯過整合式搜尋才找得到的計畫，但它讓平行化成為傳統查詢最佳化的加法成本而非乘法成本，並成為業界許多平行查詢最佳化器的標準做法。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "把型別登記進目錄",
+        "body": "程式設計者定義一個 abstract data type，方式是提供輸入／輸出轉換函式，以及作用在該型別上的自訂函式與運算子，這些登記資訊就和內建型別並列存放在關聯式中繼資料目錄裡。執行器透過一套通用的呼叫機制去觸發這些外部程式碼，因此 ADT 欄位對引擎而言始終是不透明的——它只是存放一串自己從不解讀的位元組。此外，Postgres 還把每個自訂函式的成本與選擇率寫進目錄，供最佳化器日後讀取。因為一切都掛在目錄上，新增一個型別完全不必更動剖析器、計畫表示法或儲存格式。"
+      },
+      {
+        "h": "插入一個存取方法",
+        "body": "像 R-tree 這樣的存取方法是以抽象方式登記的：描述它能回答哪些述詞，而非揭露內部結構。最佳化過程中，規劃器抽象地檢視 selection 述詞（例如辨認出一個範圍選擇），再與宣稱支援該類述詞的已登記存取方法比對，於是新索引不必動最佳化器手術就能被使用。原始工作留下的缺口是並行控制：鍵值缺乏一維排序，B-tree 式的鎖定策略無法套用，計畫大致把這個問題擱置了。Marcel Kornacker 後來的論文工作，正是為這個介面在 GiST 上提供了樣板化的並行控制與復原機制。"
+      },
+      {
+        "h": "把昂貴的 selection 擺進計畫",
+        "body": "最佳化器先依目錄中記錄的成本與選擇率，導出查詢中各 selection 述詞的最佳排序，得到單一條排好序的序列。接著它把這個序列穿插進 System R 動態規劃搜尋所列舉的每棵 join tree 的分支上，這正是讓某個述詞在成本划算時得以在 join 之後才被求值的關鍵。由於排序只算一次、在所有列舉出的樹之間重複使用，額外開銷只是一點排序成本，而不是搜尋空間的爆炸。這項功能有進到 Illustra，但很早就在 PostgreSQL 原始碼樹中被關閉，主因是當時並沒有具說服力的昂貴 UDF 使用情境。"
+      },
+      {
+        "h": "PRS2：兩套規則引擎並存",
+        "body": "在改寫路徑上，「on condition then action」形式的規則被重寫成「on query then 改寫成另一個查詢並改為執行它」，直接沿用 Stonebraker 在 Ingres 為 view 改寫打造的機制，因此「在 Mike 的獲獎清單加一列」可以被改寫成「把 Mike 的薪水調高 10%」這種完全不同的更新。在實體路徑上，條件是用資料庫內部的鎖在單列層級檢查；當查詢碰到這種鎖時，系統不像傳統並行控制那樣等待，而是直接執行對應的動作。兩條路徑都出現在釋出的系統中。Postgres 3.1（約 1991 年）留存至今、勸退後人別碰 tuple 層級規則系統的原始碼註解，忠實記錄了那條單列路徑有多難維護。"
+      },
+      {
+        "h": "版本化的 no-overwrite tuple",
+        "body": "更新從不覆寫記錄，而是在該記錄的版本鏈結串列上追加一個新版本，並蓋上寫入交易的 transaction ID。可見性靠比對已提交 transaction ID 清單來判定，而隨附的實際時間讓查詢能索取「某一時刻」的狀態，time travel 就是這樣實作出來的。因為已提交的資料本來就位於最終位置，當機復原不需要任何把日誌記錄翻譯回主要儲存的階段。代價是被取代的舊版本會不斷累積、需要昂貴的背景重組，而且廠商在 write-ahead log 成熟後所發展的 log shipping 式交易複寫，在這套方案裡會非常難做。"
+      },
+      {
+        "h": "把已完成的計畫平行化",
+        "body": "XPRS 讓一般的循序最佳化器完整跑完，產出唯一一份最佳單機計畫，之後才對這棵計畫樹做一次平行化處理。這一趟會依資料的實體配置與這台共享記憶體機器的組態，替每個運算子指定平行度與擺放位置。搜尋階段本身完全不變，因此總計畫空間仍是「循序計畫空間 + 一個後處理」，這正是成本維持加法而非乘法的原因。"
+      },
+      {
+        "h": "向下延伸到 tertiary storage",
+        "body": "Project Sequoia 需要多達 100 TB 的數位衛星影像，遠超過當時磁碟合理可存的量，於是 Sunita Sarawagi 的論文工作把整條堆疊往下延伸到裝滿光碟與磁帶的機械手臂 jukebox。大型多維陣列被切成 chunk，會一起被取用的 chunk 就存在一起，並且複製 chunk 讓同一塊資料擁有多個實體「鄰居」。接著磁碟被當成 tertiary storage 的快取，而查詢最佳化與查詢排程都必須把 tertiary storage 漫長的載入時間、以及命中磁碟快取的價值一併算進去——這同時改變了選定的計畫，也改變了該計畫被排程執行的時間點。與此並行的另一項工作是 Mike Olson 的 Inversion 檔案系統，把 UNIX 檔案系統抽象疊在 RDBMS 之上；Stonebraker 稱之為「一個直截了當的練習」，結果既不直截了當，也沒能存活下來。"
+      }
+    ],
+    "evidence": [
+      "這是一篇回憶錄而非實驗論文，因此它最主要的量尺是採用度：文中指出 PostgreSQL 是全世界最受歡迎的獨立開源資料庫系統，並在整體排名中位居第四，僅次於 Oracle、MySQL 與 MS SQL Server，且在 2017 與 2018 兩年都是全球成長最快的資料庫系統。",
+      "把 Postgres 系出同源的公司併購金額加總，超過 26 億美元的真實交易金額：Illustra 於 1997 年被 Informix 以估計 4 億美元收購、Netezza 被 IBM 收購時價值 17 億美元、Greenplum 於 2010 年被 EMC 以估計 3 億美元收購、Aster Data 於 2011 年被 Teradata 以 2.63 億美元收購，而 ParAccel 被 Actian 收購的金額未揭露，也就意味著金額並不重大。",
+      "架構的延續性是本文另一個量測：25 年後，PostgreSQL 的原始碼目錄結構、行程結構與資料結構，仍與約 1991 年的 Postgres 3.1 版本相近到——熟悉現行原始碼的開發者幾乎可以毫無障礙地在舊程式碼中穿梭。",
+      "可擴展存取方法這一層至今仍在生產環境承重：PostgreSQL 的 B-tree、GiST、SP-GiST 與 Gin 索引都經由它提供，其中 GiST 支撐 PostGIS 地理資訊系統，Gin 支撐 PostgreSQL 內建的全文索引。",
+      "Postgres 是第一個把使用者自訂函式的成本與選擇率記入資料庫目錄的 DBMS，而據此打造的昂貴述詞最佳化器完整保留了 System R 那套教科書式的動態規劃架構，只額外付出一小段排序成本來把 selection 排好。",
+      "XPRS 那套兩階段平行最佳化成為業界許多平行查詢最佳化器的標準做法；而以 Postgres 為基礎的新創 Greenplum 與 Aster 在 2007 年前後證明，平行化後的 Postgres 對多數客戶而言，功能與實用性都遠勝 MapReduce。"
+    ],
+    "limits": [
+      "論文自承：Postgres 的儲存系統在效能上從未出色，版本化與 time travel 後來被移出 PostgreSQL，改以 write-ahead logging 取代；而廠商在 write-ahead log 成熟後順勢發展的 log shipping 式交易複寫，在 Postgres 的方案裡會相當難做。",
+      "作者在註腳中承認、並被後見之明放大的問題：PostgreSQL 至今在交易處理上仍不算快，因為它為了提供 MVCC 保留了 Postgres tuple 的大部分儲存額外開銷——而 MVCC 從來不是柏克萊計畫的目標——結果是用不少額外 I/O 去模擬 Oracle 的 snapshot isolation，卻既不支援 time travel，也沒有簡單的復原機制。",
+      "論文自承：可擴展存取方法的原始工作幾乎沒有處理並行控制，因為鍵值缺少一維排序使得 B-tree 式鎖定無法套用；這些困難的並行與復原問題，要到 Kornacker 為 GiST 提出樣板化解法後才被解決。",
+      "論文自承：查詢改寫與單列鎖定兩種規則實作，最後都無法被宣告為贏家；所有規則程式碼最終在 PostgreSQL 中被丟棄重寫，而 trigger 在實務上被謹慎少用，因為規則一多，彼此的交互作用就混亂到難以承受，且 trigger 本身仍相對耗時。",
+      "由後續發展揭露：PostgreSQL 最關鍵的限制是無法向外擴展成平行的 shared-nothing 架構，因此每個重要的商業分支都得自己補上；作者也惋惜這件事沒有在 2000 年代初以真正的開源方式完成。同樣地，Fast Path 介面只讓 Postgres 在學術 OODB 基準測試上表現尚可，從未真正解決 impedance mismatch，而 Inversion 檔案系統在實務上並未存活。"
+    ],
+    "legacy": "PostgreSQL 是最直接的後裔：Andrew Yu 與 Jolly Chen 把 Postquel 換成可擴展的 SQL 變體做出 Postgres95，一支與柏克萊無關的志願者「臨時球隊」把程式碼接手成為 PostgreSQL，自 1995 年照看至今；而 Heroku 在 2010 年把它選為平台預設資料庫，也一併把 Ruby on Rails 與 Django 帶了過來。商業支線則從 Illustra 開始——其 DataBlades 成為 Informix Universal Server——接著是 Netezza 以 FPGA 打造的平行資料倉儲、Greenplum 的 shared-nothing 分支及其 Orca 最佳化器與 MADlib 機器學習函式庫、EnterpriseDB 的 Oracle 相容版、Aster Data 的 SQL 與 MapReduce 分析、技術成為 AWS Redshift 的 ParAccel，以及自 2016 年起純以 PostgreSQL 擴充 API 提供的 CitusDB。可擴展性架構本身也成了業界常態：各大廠商如今都能在伺服器內執行使用者自訂函式，幾乎所有商用關聯式系統都是物件關聯式的，而 trigger 早已寫進 SQL 標準。文中認為「來得太早」的那些想法，也不斷換個名字回來：MapReduce 與 Big Data 堆疊本質上就是託管在查詢框架裡的使用者程式碼，XQuery 與今日的 JSON 查詢語言重演了 Postquel 的複合物件，而具體化視圖維護、Complex Event Processing 與串流查詢都是規則系統工作的延伸。連旁支的賭注也留下後代：GiST 從可擴展存取方法介面長出來，如今驅動 PostGIS；而與 Postgres 同期在柏克萊誕生的 Margo Seltzer 的 BerkeleyDB，則預示了 Dynamo、MongoDB 與 Cassandra 這些分散式 key-value 儲存。",
+    "terms": [
+      {
+        "t": "Object-Relational（物件關聯式）",
+        "d": "Stonebraker 為以下做法所取的名號：以使用者自訂型別、函式與巢狀欄位等物件導向特性去擴充關聯式資料模型與宣告式查詢語言，而不是像 OODB 陣營那樣讓程式語言物件可持久化。"
+      },
+      {
+        "t": "Abstract Data Type (ADT)",
+        "d": "由使用者提供、存放在資料庫中但核心系統不去解讀的型別；引擎只知道如何把它搬進搬出，以及有哪些已登記的函式能作用其上。"
+      },
+      {
+        "t": "User-Defined Function (UDF)",
+        "d": "登記到系統中、供查詢對 ADT 欄位呼叫的應用程式碼。Postgres 同時支援 user-defined aggregate，並且是第一個把每個函式的成本與選擇率記入目錄的 DBMS。"
+      },
+      {
+        "t": "複合物件（complex object）",
+        "d": "值本身即為巢狀結構的欄位，可以是 tuple 或資料表；在 ADT-Ingres 一脈中甚至可以是一段被當成資料型別的 Quel 查詢，讓非第一正規化的資料能住在一般的關聯式資料表裡。"
+      },
+      {
+        "t": "可擴展存取方法（extensible access method）",
+        "d": "透過一份「我能回答哪些述詞」的抽象描述登記進系統的索引結構，使查詢最佳化器能把抽象的 selection 述詞對應到它。R-tree 是主要推動範例，GiST 則是後來的一般化成果。"
+      },
+      {
+        "t": "no-overwrite 儲存",
+        "d": "Postgres 的儲存紀律：更新不就地修改資料，而是在該筆記錄以 transaction ID 標記的版本鏈上追加一個新版本，使主要資料與歷史日誌成為同一份結構。"
+      },
+      {
+        "t": "Time travel（時光旅行查詢）",
+        "d": "以「as of 某個過去時間點」執行查詢，做法是比對已提交 transaction ID 清單與其時間戳記，挑出當時已提交的 tuple 版本。"
+      },
+      {
+        "t": "Fast Path",
+        "d": "直接暴露資料庫儲存內部的 C／C++ 介面，用來讓 Postgres 跳過查詢剖析與最佳化，在 OODB 產品自家的基準測試上與之競爭。"
+      },
+      {
+        "t": "The Wei Hong Optimizer",
+        "d": "Stonebraker 為 XPRS 這套做法所取的名字：先把查詢當成單機查詢來最佳化，再替這份完成的計畫安排各運算子的平行度與擺放位置，藉此平行化。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "Postgres 是 Michael Stonebraker 最有野心的計畫——他傾力打造一套 one-size-fits-all 資料庫系統的宏大嘗試。",
+        "cite": "§1 Opening"
+      },
+      {
+        "q": "說到底，這個想法就是把資料庫中的每一筆記錄，維持成一條以 transaction ID 標記的版本鏈結串列——某種意義上，端看你的觀點，這是「把日誌當成資料」，或是「把資料當成日誌」。",
+        "cite": "§2.3"
+      },
+      {
+        "q": "Postgres 是為可擴展性而設計的，而那個設計是健全的。當可擴展性成為架構核心，你就能放手發揮創意，不必那麼擔心紀律：你可以嘗試許多擴充，讓強的那些勝出。",
+        "cite": "§4 Lessons"
+      }
+    ]
+  }
+}

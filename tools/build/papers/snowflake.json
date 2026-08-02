@@ -1,0 +1,291 @@
+{
+  "slug": "snowflake",
+  "en": {
+    "title": "The Snowflake Elastic Data Warehouse",
+    "authors": "Benoit Dageville, Thierry Cruanes, Marcin Zukowski, Vadim Antonov, et al. (Snowflake Computing)",
+    "venue": "SIGMOD/PODS 2016, San Francisco, CA, USA",
+    "oneLiner": "Split a warehouse into blob storage, ephemeral compute clusters and a shared metadata brain, making elasticity an architectural property.",
+    "tldr": "High-performance warehousing had settled on shared-nothing clusters where each node owns the rows on its local disks, which means every resize, node failure and upgrade forces a data reshuffle by the very nodes that are also running queries. Snowflake keeps a shared-nothing execution engine but moves the base data out to Amazon S3, cutting the system into three independently scalable layers: S3 storage, ephemeral compute clusters called virtual warehouses, and a heavily multi-tenant Cloud Services layer holding metadata, the optimizer, transactions and security. Tables are horizontally partitioned into large immutable files in a hybrid columnar (PAX) layout, so a query downloads only file headers and the columns it wants via S3 range GETs, while per-file min-max metadata prunes whole files with no index to build or maintain. Because files are immutable, a write produces a new table version by adding and removing whole files in a transactional key-value store, which yields snapshot isolation over MVCC almost for free, and with it time travel up to 90 days, UNDROP, and metadata-only CLONE. The authors report a working service, generally available since June 2015, running several million queries per day over multiple petabytes, upgraded weekly with no downtime, and exposing exactly one tuning knob: how much performance the user is willing to pay for.",
+    "context": "Through the 2000s, high-performance data warehousing converged on shared-nothing architectures: tables horizontally partitioned across nodes, each node responsible only for the rows on its local disks. That design won because star-schema joins need very little bandwidth and there is no contention for shared structures, so no expensive custom hardware is required. But it assumed a small, static, well-behaved cluster, in which resizing was rare, node failures were rare, and an upgrade could take a maintenance window. Meanwhile the data changed: a fast-growing share now arrived from application logs, web and mobile applications, social media and sensors, frequently in schema-less, semi-structured formats, while classic warehouses depended on deep ETL pipelines and physical tuning that assume predictable, slow-moving, largely internal data. Parts of the community answered by moving to Hadoop and Spark, but those platforms still lacked much of the efficiency and feature set of established warehousing technology and required significant engineering effort just to roll out, so when Snowflake began in late 2012 - with the database world fully focused on SQL on Hadoop - building a classic warehouse from scratch for the cloud looked like a contrarian and risky move.",
+    "problem": [
+      "A pure shared-nothing design couples compute to storage, so the hardware configuration ideal for bulk loading (high I/O bandwidth, light compute) is a poor fit for complex queries (low I/O bandwidth, heavy compute), forcing a compromise configuration with low average utilization.",
+      "Every membership change - a node failure or a user-requested resize - forces large amounts of data to be reshuffled by the same nodes that are simultaneously processing queries, so elasticity and availability are both limited, and in the cloud such changes are the norm rather than the exception because node failures are frequent and performance varies dramatically even among nodes of the same instance type.",
+      "Software and hardware upgrades eventually affect every node, and rolling them one node at a time with no downtime is very hard when everything is tightly coupled and expected to be homogeneous.",
+      "A growing share of warehouse data arrives from external, less controllable sources in schema-less, semi-structured formats such as JSON and Avro, which conventional ETL pipelines and physical tuning simply assume away.",
+      "S3 is a blob store with a PUT/GET/DELETE interface where objects can only be overwritten in full, the exact file size must be announced up-front in the PUT, and appending is impossible, so a file format and concurrency-control scheme built around mutable pages cannot be carried over.",
+      "Classic B+-tree indices are the wrong access method here because they depend on random access (bad for both S3 and compressed files), inflate data volume and load time, and must be explicitly created by the user, which contradicts a pure service with no physical design."
+    ],
+    "ideas": [
+      {
+        "name": "Separation of storage and compute",
+        "body": "Snowflake handles compute and storage as two loosely coupled, independently scalable services: a proprietary shared-nothing execution engine over EC2, and Amazon S3 for the base data. This works because the cloud offers many node types and near-infinite storage, so taking advantage of the right hardware is just a matter of bringing the data to it rather than re-provisioning a fixed cluster. Crucially, local disk is no longer spent replicating base data that is large and mostly cold; it is used exclusively for temporary data and caches, both of which are hot and therefore worth putting on SSDs. Once caches are warm, performance approaches or even exceeds that of a pure shared-nothing system, so the elasticity is bought without giving up per-node efficiency."
+      },
+      {
+        "name": "Multi-cluster, shared-data architecture",
+        "body": "The system is a service-oriented architecture of three layers communicating through RESTful interfaces: Data Storage on S3, Virtual Warehouses as the muscle that executes queries, and Cloud Services as the brain that manages warehouses, queries, transactions, schemas, access control, encryption keys and usage statistics. Many independent compute clusters read the same shared tables with no physical copying, which simultaneously satisfies the two historically opposed goals of data warehousing and data marts: integrate all the data in one place, but give each organizational unit private compute that cannot interfere with anyone else's. Cloud Services is heavily multi-tenant and long-lived, which improves utilization and yields better economies of scale than giving every user a private system incarnation. Each service is replicated for availability, so a service-node failure costs at most some in-flight queries, which are transparently re-executed."
+      },
+      {
+        "name": "Virtual warehouses as ephemeral compute",
+        "body": "A virtual warehouse is a cluster of EC2 worker nodes presented to a single user through abstract T-shirt sizes from X-Small to XX-Large, so users never know or care how many nodes they have and Snowflake can evolve service and pricing independently of the cloud platform. VWs are pure compute: they can be created, destroyed or resized at any point on demand, with no effect whatsoever on the state of the database, and users are actively encouraged to shut all of them down when idle. Because you pay for compute-hours, running a load on 32 nodes for 2 hours instead of 4 nodes for 15 hours costs roughly the same while transforming the user experience. This is the deepest consequence of the split: compute becomes a disposable, per-workload resource rather than the thing that owns your data."
+      },
+      {
+        "name": "Immutable hybrid columnar table files",
+        "body": "Tables are horizontally partitioned into large immutable files that play the role blocks or pages play in a traditional database. Within each file, values of each column are grouped together and heavily compressed - the PAX or hybrid columnar scheme - and a header records the offset of each column inside the file. Because S3 supports range GETs, a query downloads the header plus only the columns it actually references, recovering columnar I/O behaviour on top of an object store that has no notion of columns. Immutability is not just a storage convenience: it is what makes worker processes side-effect free, removes transaction management from the execution engine, and turns concurrency control into a metadata problem."
+      },
+      {
+        "name": "Pruning instead of indices",
+        "body": "Rather than B+-trees, Snowflake keeps min-max distribution metadata for every individual table file - the technique known as small materialized aggregates, zone maps or data skipping - and uses it at optimization time to eliminate files that cannot satisfy the predicate. If file f1 holds values 3..5 and f2 holds 4..6 in column x, then a predicate x >= 6 needs only f2. This metadata is orders of magnitude smaller than the data, costs almost nothing to maintain on load, suits sequential access to large chunks, and above all requires no user input, which is exactly what a system with no tuning knobs needs. The same idea extends to complex expressions such as WEEKDAY(orderdate) IN (6, 7), and to auto-detected columns inside semi-structured documents."
+      },
+      {
+        "name": "Snapshot isolation over versioned file sets",
+        "body": "Snowflake implements ACID transactions via Snapshot Isolation on top of MVCC, which the paper argues is the natural choice precisely because table files are immutable - a direct consequence of using S3. A write (insert, update, delete, merge) produces a new table version by adding and removing whole files, and those additions and removals are tracked in the global transactional key-value store in a form that lets the file set of any specific table version be computed very efficiently. Since old versions are just retained files plus metadata, three user-visible features fall out of the same mechanism at almost no extra cost: time travel via AT and BEFORE, UNDROP, and CLONE, which copies only metadata so two tables initially share files and then diverge independently. The paper notes it considered deferring changes through a redo-undo log and a delta store, but declined on complexity and scalability grounds."
+      },
+      {
+        "name": "VARIANT and schema-later semi-structured data",
+        "body": "Snowflake adds three types - VARIANT, ARRAY and OBJECT - sharing one self-describing, compact binary encoding that supports fast key-value lookup, type tests, comparison and hashing, so VARIANT columns can serve as join, grouping and ordering keys like any other column. Users load JSON, Avro or XML straight into a VARIANT column with no schema declaration, turning ETL into ELT and letting transformation happen later with the full power of parallel SQL, including joins, sorting and aggregation that conventional ETL toolchains do badly. The performance trick is that the system does not stop at a row-wise blob: it statistically analyses the documents inside each table file, infers types, and shreds frequently occurring typed paths out into real compressed columns with their own pruning metadata. That is what makes schema-less storage nearly as fast as relational storage without any user effort, which is the point - a schema-later system that is also slow would just be a document store."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "Table files, headers and the S3 read path",
+        "body": "Each table file is written once and never modified, since S3 requires an object to be overwritten in full with its size declared up-front in the PUT. The file header carries, among other metadata, the offset of every column within the file, so a scan issues a range GET for the header and then range GETs for exactly the columns the query touches. S3 is also used beyond base data: query operators spill temporary data there once local disk is exhausted, which lets arbitrarily large joins and aggregations complete without out-of-memory or out-of-disk failures, and large query results are stored there too, removing the need for server-side cursors. Everything else - catalog objects, the mapping from table to S3 files, statistics, locks and transaction logs - lives in a scalable transactional key-value store inside Cloud Services, not in S3."
+      },
+      {
+        "h": "Worker processes, local caching, consistent hashing and file stealing",
+        "body": "When a query arrives, each worker node in the VW (or a subset, if the optimizer detects a small query) spawns a worker process that lives only for the duration of that query and, because table files are immutable, can never produce externally visible effects, so failures are contained and routinely fixed by retry. Each worker node keeps an LRU cache on local disk of file headers and individual columns it has previously read; the cache outlives individual queries and is oblivious to them, just seeing a stream of file and column requests. To raise hit rates and avoid caching the same file on several nodes, the optimizer assigns input file sets to workers by consistent hashing over table file names, and that hashing is lazy: when nodes are added, lost or resized away, nothing is shuffled eagerly - LRU eventually rewrites the caches, which amortizes the cost, avoids a degraded mode, and is far more available than eager reshuffling. Skew is handled at scan level by file stealing: a worker that finishes its input set asks peers for more, a peer with many files left transfers ownership of one file for the duration and scope of the current query, and the requester then downloads it from S3 rather than from the peer, so the straggler is never given extra work."
+      },
+      {
+        "h": "Optimizer in Cloud Services and the execution engine",
+        "body": "Every query passes through Cloud Services for parsing, object resolution, access control and plan optimization; the optimizer is Cascades-style with top-down cost-based search, and all statistics are maintained automatically on load and update. Because there are no indices the plan space is already smaller, and it is deliberately shrunk further by postponing decisions such as the join distribution method to execution time, which trades a small loss in peak performance for fewer bad plans and more predictable behaviour. The resulting plan is shipped to the participating worker nodes, and Cloud Services then tracks query state to collect performance counters and detect node failures, storing all query information for audit and analysis. The engine itself is columnar, vectorized (batches of a few thousand rows in columnar form, no materialization of intermediates, as pioneered by VectorWise/MonetDB-X100) and push-based, where operators push results downstream instead of being pulled Volcano-style, which removes control flow from tight loops and allows DAG-shaped rather than merely tree-shaped plans; there is no transaction management during execution and no buffer pool, but join, group by and sort can all spill to disk and recurse."
+      },
+      {
+        "h": "Static and dynamic pruning",
+        "body": "During optimization, the per-file min-max metadata is checked against the query predicates to prune the input file set before any data is read, and this works not only for simple base-value comparisons but for derived expressions such as WEEKDAY(orderdate) IN (6, 7). Pruning metadata is kept for every individual table file and covers plain relational columns as well as a selection of auto-detected columns inside semi-structured data. At execution time Snowflake adds dynamic pruning: while building a hash join it collects statistics on the distribution of join keys on the build side, then pushes that information to the probe side to filter rows and skip entire probe-side files, on top of standard techniques such as bloom joins. Because the metadata is tiny relative to the data, this adds little overhead to loading, optimization or execution - the property that lets a no-tuning system rely on it as its only access-path mechanism."
+      },
+      {
+        "h": "Semi-structured data made columnar",
+        "body": "For each table file independently, Snowflake statistically analyses the collection of documents it contains, performs automatic type inference, and determines which typed paths are frequently common; those columns are then removed from the documents and stored separately in the same compressed columnar format as native relational data, complete with materialized aggregates for pruning. On scan the pieces can be reassembled into a single VARIANT value, but since most queries want only a few paths, projection and cast expressions are pushed down into the scan operator so only the needed columns are read and cast directly into the target SQL type. Doing this per file keeps storage efficient under schema evolution but breaks pruning, because a path may exist in most files yet be frequent enough to warrant metadata in only some; the conservative fallback would be to scan every file lacking metadata, so Snowflake instead stores Bloom filters over all paths present in each file's documents (paths, not values) and probes them during optimization to skip files that cannot contain the required path. Separately, optimistic conversion handles values such as dates that arrive as strings: the system converts at write time but keeps both the converted value and the original string in separate columns unless the conversion is fully reversible, so nothing is lost, and since unused columns are never read the double storage costs almost nothing at query time."
+      },
+      {
+        "h": "Fault resilience and standby capacity",
+        "body": "S3 is replicated across availability zones, and Snowflake matches that by distributing and replicating its metadata store across AZs as well, while the remaining Cloud Services run as stateless nodes across multiple AZs behind a load balancer. A single node failure or even a full AZ failure therefore causes no system-wide impact, at worst failing the queries of users currently connected to a lost node, who are redirected on their next query. Virtual warehouses are deliberately not spread across AZs, because distributed query execution needs the much higher network throughput available within one AZ; if a worker node dies mid-query the query fails but is transparently re-executed, either with the node immediately replaced from a small pool of standby nodes (also used for fast VW provisioning) or with a temporarily reduced node count. The one accepted gap is a full AZ outage, which kills all queries on VWs in that zone and requires the user to actively re-provision elsewhere."
+      },
+      {
+        "h": "Online upgrade and background rekeying",
+        "body": "All services are effectively stateless, with hard state in the transactional key-value store accessed through a mapping layer that handles metadata versioning and schema evolution with guaranteed backward compatibility, which lets two versions of the whole system run side by side. An upgrade deploys the new version alongside the old, progressively switches user accounts so their new queries go to the new version, lets in-flight queries finish on the old version, then decommissions it; both versions share one metadata store, and VWs of different versions can even share worker nodes and their caches, so nothing has to be repopulated. All services are upgraded once per week, and because upgrade and downgrade are continuously exercised in a pre-production incarnation, a critical bug can be answered by a fast downgrade or an out-of-schedule fix. The same storage/compute split makes security maintenance invisible: file keys are derived cryptographically from the table key and the unique file name rather than being stored, so rekeying re-encrypts files on worker nodes separate from query nodes, atomically flips table metadata to the new files, and deletes the old ones once ongoing queries finish."
+      }
+    ],
+    "evidence": [
+      "On TPC-H-like data at SF100 (100 GB) and SF1000 (1 TB) loaded from plain JSON into both a relational schema and a schema-less schema (every table a single VARIANT column, no hints, no tuning), all 22 queries on a medium standard warehouse over three warm-cache runs showed schema-less overhead of around 10 percent for every query except Q9 and Q17 at SF1000, whose slowdown was traced to a sub-optimal join order caused by a known bug in distinct value estimation.",
+      "The service is not a prototype: implementation began in late 2012, Snowflake became generally available in June 2015, and at the time of writing it ran several million queries per day over multiple petabytes of data on a live system of hundreds of nodes.",
+      "The paper's elasticity illustration is that a data load taking 15 hours on 4 nodes might take only 2 hours on 32 nodes, and because users pay for compute-hours the overall cost is very similar while the user experience is dramatically different.",
+      "Fault tolerance rests on S3's replication across availability zones, which the paper cites as guaranteeing 99.99 percent data availability and 99.999999999 percent durability, with Snowflake's own metadata store distributed and replicated across AZs to match.",
+      "Online upgrade is a production practice, not a design aspiration: all services are upgraded once per week with no downtime, with two versions sharing one metadata store and VWs of different versions sharing worker nodes and caches so caches need no repopulation.",
+      "Security uses AES 256-bit encryption with a four-level key hierarchy (root, account, table, file) rooted in AWS CloudHSM, with keys rotated at regular intervals (for example monthly) and data rekeyed after a longer interval (for example yearly) to complete the NIST 800-57 key life cycle, with root keys never leaving the HSM devices."
+    ],
+    "limits": [
+      "Conceded by the paper: Snowflake does not perform partial retries, so a single worker failure aborts the whole query and it is re-executed from the beginning, which the authors call out as a concern for very large, long-running queries.",
+      "Conceded by the paper: virtual warehouses are not distributed across availability zones, a deliberate choice for network throughput, so a full AZ outage fails every query on the VWs in that zone and the user must actively re-provision elsewhere - an accepted scenario of partial unavailability.",
+      "Conceded by the paper: worker nodes are never shared across virtual warehouses, which buys strong performance isolation at the cost of utilization, and worker processes are ephemeral, entailing a per-query start-up cost; the authors name worker-node sharing and process recycling as future work.",
+      "Conceded by the paper: the optimizer deliberately defers decisions and accepts a small loss in peak performance for robustness, and the reported TPC-H numbers themselves expose a real optimizer defect - a distinct-value-estimation bug producing bad join orders on Q9 and Q17 at SF1000.",
+      "Exposed by later experience: with no indices and no user-specifiable physical design, pruning only helps to the degree that data happens to be clustered on the predicate columns, which is why Snowflake later had to add automatic clustering, materialized views and a search optimization service; and the paper's only measurements are self-run TPC-H-like experiments with warm caches, with no head-to-head comparison against Redshift, BigQuery or Azure SQL DW despite discussing all three."
+    ],
+    "legacy": "Snowflake's separation of storage and compute became the default architecture of the cloud data platform, and the vocabulary of the paper - virtual warehouse, multi-cluster shared data, pay for what you run - became the vocabulary of the market; Amazon retrofitted the idea into Redshift with RA3 managed storage and later Redshift Serverless, and Azure Synapse, Firebolt, ClickHouse Cloud and the disaggregated modes of StarRocks and Apache Doris all follow the same shape. The immutable-file plus versioned-metadata design is the exact recipe later opened up by Apache Iceberg, Delta Lake and Apache Hudi, whose snapshots, manifest-level min-max statistics and zero-copy or shallow clones reproduce Snowflake's table-file model, time travel and CLONE in an open format; Snowflake's own marketing later renamed these table files micro-partitions, which is how most practitioners now know them. Databricks answered directly with the lakehouse, adopting the same split of cheap object storage from elastic compute while keeping open formats, and the resulting rivalry defined a decade of analytics purchasing. The VARIANT type and its shredding-into-columns implementation proved influential enough that a native variant type was subsequently adopted in Apache Spark and in open table formats, and semi-structured-as-a-first-class-citizen is now expected rather than remarkable. Operationally, the paper's pure-SaaS claims - weekly online upgrades, no tuning knobs, no physical design, no vacuuming - set the customer expectation that a database is something you use rather than something you administer, and Snowflake's 2020 IPO, then the largest software IPO ever, made that architectural argument a financial one. The one piece the industry pushed past is the paper's assumption that pruning alone suffices as an access method: automatic clustering, richer per-file statistics and secondary structures were all added afterward.",
+    "terms": [
+      {
+        "t": "Multi-cluster, shared-data architecture",
+        "d": "Snowflake's name for its design: multiple independent shared-nothing compute clusters that all read the same shared data in a blob store, with local disk used only for caches and temporary data. It preserves shared-nothing execution efficiency while decoupling it from data ownership."
+      },
+      {
+        "t": "Virtual warehouse (VW)",
+        "d": "A cluster of EC2 worker nodes presented to a single user in abstract T-shirt sizes from X-Small to XX-Large. It is pure compute, can be created, resized or destroyed at any time without touching database state, and each query runs on exactly one VW."
+      },
+      {
+        "t": "Table file",
+        "d": "The unit of storage: a large, immutable file into which a table is horizontally partitioned, equivalent to a block or page in a traditional database. Writes never modify one; they produce a new table version by adding and removing whole files."
+      },
+      {
+        "t": "PAX / hybrid columnar",
+        "d": "The layout inside a table file, in which the values of each column are grouped together and heavily compressed, with the header recording each column's offset. Combined with S3 range GETs, it lets a query download only the columns it references."
+      },
+      {
+        "t": "Pruning",
+        "d": "Using per-file min-max metadata (also known as small materialized aggregates, zone maps or data skipping) to decide that a file cannot satisfy a predicate and skip it entirely. In Snowflake it replaces indices as the sole data-access-limiting mechanism, requiring no user input."
+      },
+      {
+        "t": "File stealing",
+        "d": "The skew-handling technique in which a worker process that has finished scanning its input files asks peers for more, and a peer with many files left transfers ownership of one for the scope of the current query. The requester downloads that file from S3, not from the peer, so straggler nodes get no extra load."
+      },
+      {
+        "t": "VARIANT",
+        "d": "A SQL type that can hold any native SQL value, a variable-length ARRAY, or an OBJECT map from strings to VARIANTs, all in one self-describing compact binary encoding. Because the encoding supports fast lookup, type tests, comparison and hashing, VARIANT columns work as join, grouping and ordering keys."
+      },
+      {
+        "t": "Optimistic conversion",
+        "d": "Converting string-encoded values such as dates to their real SQL type at write time, while keeping the original string in a separate column unless the conversion is fully reversible. It buys read-time speed and pruning metadata for dates without risking information loss on values that only look like dates or numbers."
+      },
+      {
+        "t": "Time travel",
+        "d": "Reading an earlier version of a table, schema or database using AT or BEFORE with an absolute time, a relative offset or a prior statement ID. It works because files removed by a new version are retained for a configurable period, currently up to 90 days, and it is also what makes UNDROP possible."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "It is perfectly legal (and encouraged) that users shut down all their VWs when they have no queries.",
+        "cite": "§3.2.1 Elasticity and Isolation"
+      },
+      {
+        "q": "MVCC is a natural choice given the fact that table files are immutable, a direct consequence of using S3 for storage.",
+        "cite": "§3.3.2 Concurrency Control"
+      },
+      {
+        "q": "As a result, today, Snowflake has only one tuning parameter: how much performance the user wants (and is willing to pay for).",
+        "cite": "§6 Lessons Learned and Outlook"
+      }
+    ]
+  },
+  "zh": {
+    "title": "The Snowflake Elastic Data Warehouse（Snowflake 彈性資料倉儲）",
+    "authors": "Benoit Dageville、Thierry Cruanes、Marcin Zukowski、Vadim Antonov 等人（Snowflake Computing）",
+    "venue": "SIGMOD/PODS 2016，美國舊金山",
+    "oneLiner": "把資料倉儲拆成 blob 儲存、用完即丟的運算叢集，與共用的中繼資料大腦，讓彈性成為架構本身的性質。",
+    "tldr": "高效能資料倉儲當時已收斂到 shared-nothing 叢集：每個節點只負責自己本機磁碟上的資料列，於是每一次調整規模、每一次節點故障、每一次升級，都得由正在跑查詢的那批節點自己搬資料。Snowflake 保留 shared-nothing 執行引擎，卻把基礎資料搬到 Amazon S3，把系統切成三個可獨立擴展的層：S3 儲存層、被稱為 virtual warehouse 的短暫運算叢集，以及高度多租戶、掌管中繼資料、查詢最佳化、交易與安全的 Cloud Services 層。表被水平切成一批巨大且不可變的檔案，檔案內部採混合欄式（PAX）配置，查詢只需用 S3 的範圍 GET 抓下檔頭與自己要用的那幾欄；而每個檔案各自維護的 min/max 中繼資料，不需要任何索引就能整檔跳過。正因為檔案不可變，一次寫入是以「加入與移除整個檔案」的方式產生新的表版本，並記在交易式鍵值儲存中，於是 MVCC 之上的快照隔離幾乎是白撿的，連帶還撿到最長 90 天的 time travel、UNDROP，以及只複製中繼資料的 CLONE。作者描述的是一套真正上線的服務：2015 年 6 月正式對外提供，每天在數 PB 資料上跑數百萬道查詢，每週在無停機的情況下升級，而且對使用者只暴露一個調校旋鈕：你願意為多少效能付錢。",
+    "context": "整個 2000 年代，高效能資料倉儲收斂到 shared-nothing 架構：表水平切分到各節點，每個節點只負責自己本機磁碟上的資料列。這個設計會勝出，是因為星狀綱要的 join 只需要極少頻寬，而且共用結構與硬體資源幾乎沒有爭用，所以也不需要昂貴的特製硬體。但它預設的是一座規模不大、成員固定、行為乖巧的叢集：很少調整規模、很少壞節點，升級可以安排停機時段慢慢做。與此同時資料本身也變了：越來越大的比例來自應用程式日誌、網頁與行動應用、社群媒體與感測器，而且常常是無綱要的半結構化格式；傳統資料倉儲卻建立在又深又長的 ETL 管線與實體調校之上，而這些都假設資料是可預測、變動緩慢、且多半來自組織內部。社群中有一部分人轉向 Hadoop 與 Spark，但那些平台仍缺少成熟資料倉儲技術的效率與功能完整度，光是導入就要投入可觀的工程人力；因此 2012 年底 Snowflake 起步時，整個資料庫圈的目光都在 SQL on Hadoop 上，從零打造一套雲端原生的「傳統」資料倉儲，看起來是相當逆風而且冒險的選擇。",
+    "problem": [
+      "純 shared-nothing 把運算與儲存綁死，於是適合大量載入的硬體配置（高 I/O 頻寬、輕運算）並不適合複雜查詢（低 I/O 頻寬、重運算），最後只能折衷成一個平均使用率偏低的配置。",
+      "任何成員變動——節點故障或使用者主動調整規模——都得搬動大量資料，而搬資料的正是同時在處理查詢的那批節點，於是彈性與可用性同時受限；而在雲端，這種變動是常態而非例外，因為節點故障頻繁，而且即使是同一種機型，效能也可能有極大差異。",
+      "軟硬體升級遲早會碰到每一個節點，而當所有元件緊密耦合又被預期是同質的，要一台一台輪流升級且全程不停機就變得極為困難。",
+      "越來越多倉儲資料來自外部、較難掌控的來源，格式是 JSON、Avro 這類無綱要的半結構化資料，而傳統 ETL 管線與實體調校根本沒把這件事算進去。",
+      "S3 是只有 PUT/GET/DELETE 介面的 blob 儲存：物件只能整份覆寫，PUT 時還必須事先宣告檔案的精確大小，而且無法在檔尾追加；因此圍繞「可變頁面」設計的檔案格式與並行控制機制完全搬不過來。",
+      "傳統 B+-tree 索引在這裡是錯的存取方法：它高度仰賴隨機存取（對 S3 與壓縮檔都不利），會膨脹資料量與載入時間，而且必須由使用者明確建立，這與「沒有實體設計的純服務」完全牴觸。"
+    ],
+    "ideas": [
+      {
+        "name": "儲存與運算分離",
+        "body": "Snowflake 把運算與儲存當成兩個鬆散耦合、可獨立擴展的服務：運算是自研的 shared-nothing 執行引擎跑在 EC2 上，儲存則交給 Amazon S3。這招之所以成立，是因為雲端提供了各式各樣的機型與近乎無限的儲存，要用到對的硬體只需把資料帶過去，而不必重新配置一整座固定叢集。更關鍵的是，本機磁碟不再浪費在複製那些又大又冷的基礎資料上，而是專門用來放暫存資料與快取——這兩者都是熱的，因此值得配上 SSD。等快取熱起來之後，效能可以逼近甚至超過純 shared-nothing 系統，也就是說這份彈性並沒有犧牲單節點效率換來。"
+      },
+      {
+        "name": "Multi-cluster, shared-data 架構",
+        "body": "整個系統是三層服務導向架構，各層之間以 RESTful 介面溝通：Data Storage 落在 S3；Virtual Warehouses 是負責執行查詢的「肌肉」；Cloud Services 則是「大腦」，管理虛擬倉儲、查詢、交易，以及綱要、存取控制、加密金鑰與使用統計等所有中繼資料。多座彼此獨立的運算叢集讀取同一份共享的表，完全不需要實體複製資料，於是同時滿足了資料倉儲與 data mart 這兩個歷來對立的目標：把所有資料整合在一處，同時給每個組織單位互不干擾的私有運算資源。Cloud Services 是高度多租戶且長時間存活的，因此使用率更高、管理成本更低，規模經濟也優於「每位使用者一套私有系統」的傳統做法。這一層的每項服務都有複本，所以單一服務節點掛掉最多只會讓少數進行中的查詢失敗，而那些查詢會被透明地重新執行。"
+      },
+      {
+        "name": "Virtual warehouse：用完即丟的運算資源",
+        "body": "一座 virtual warehouse 就是一群 EC2 worker node，以 X-Small 到 XX-Large 的抽象「T 恤尺寸」呈現給單一使用者，因此使用者不知道也不需要知道自己有幾個節點，而 Snowflake 也能讓服務與定價獨立於底層雲端平台演進。VW 是純運算資源：隨時可依需求建立、銷毀或改變大小，對資料庫的狀態完全沒有影響，而且論文明白鼓勵使用者在沒有查詢時把所有 VW 全部關掉。由於計價單位是 compute-hour，用 32 個節點跑 2 小時與用 4 個節點跑 15 小時的花費大致相同，但使用體驗天差地遠。這正是儲存／運算分離最深的後果：運算變成一種按工作負載拋棄式取用的資源，而不再是「擁有你資料的那個東西」。"
+      },
+      {
+        "name": "不可變的混合欄式表檔案",
+        "body": "表被水平切分成一批巨大且不可變的檔案，扮演傳統資料庫中 block 或 page 的角色。在每個檔案內部，同一欄的值被聚在一起並重度壓縮，也就是文獻中所稱的 PAX 或混合欄式配置；檔頭則記下每一欄在檔案中的位移。因為 S3 支援對檔案局部範圍的 GET，查詢只需抓下檔頭再抓自己真正引用的那幾欄，等於在一個根本沒有「欄」概念的物件儲存之上，重新取回欄式 I/O 的行為。不可變性不只是儲存上的方便：它讓 worker process 不產生任何外部可見的副作用，讓執行引擎完全不必管交易，也把並行控制變成一個純粹的中繼資料問題。"
+      },
+      {
+        "name": "以 pruning 取代索引",
+        "body": "Snowflake 不用 B+-tree，而是為每一個表檔案維護 min/max 分布中繼資料——文獻中稱為 small materialized aggregates、zone map 或 data skipping——並在最佳化階段用它排除不可能滿足述詞的檔案。若欄位 x 在檔案 f1 的範圍是 3..5、在 f2 是 4..6，那麼述詞 x >= 6 就只需要碰 f2。這份中繼資料比真實資料小上好幾個數量級，載入時維護的成本幾乎為零，天生適合對大塊資料的循序存取，最重要的是完全不需要使用者輸入任何東西——這正是一套沒有調校旋鈕的系統所需要的。同一套想法還延伸到 WEEKDAY(orderdate) IN (6, 7) 這種複雜運算式，以及半結構化文件中自動偵測出來的欄位。"
+      },
+      {
+        "name": "建立在版本化檔案集合上的快照隔離",
+        "body": "Snowflake 以 MVCC 之上的 Snapshot Isolation 實作 ACID 交易；論文主張這是最自然的選擇，理由正是表檔案不可變，而不可變又是採用 S3 的直接後果。一次寫入（insert、update、delete、merge）是靠加入與移除整個檔案來產生新的表版本，這些檔案的增刪都記在全域交易式鍵值儲存中，而且記錄形式讓「某個特定表版本由哪些檔案組成」可以被極有效率地算出來。既然舊版本不過是被保留下來的檔案加上一份中繼資料，同一套機制幾乎沒有額外成本地長出三個使用者看得見的功能：以 AT 與 BEFORE 表達的 time travel、UNDROP，以及只複製中繼資料的 CLONE——複製後兩張表一開始共用同一批檔案，之後各自獨立演變。論文也提到他們考慮過用 redo-undo 日誌加 delta store 來延後改動，但基於複雜度與擴展性的理由沒有採用。"
+      },
+      {
+        "name": "VARIANT 與「先載入、後定綱要」的半結構化資料",
+        "body": "Snowflake 新增三種型別——VARIANT、ARRAY 與 OBJECT——共用同一套自我描述的緊湊二進位編碼，支援快速的鍵值查找、型別測試、比較與雜湊，因此 VARIANT 欄位可以像一般欄位一樣當 join key、grouping key 與排序鍵。使用者不必宣告任何綱要，就能把 JSON、Avro 或 XML 直接載入 VARIANT 欄位，把 ETL 變成 ELT，之後真要做轉換時，還能動用平行 SQL 的完整能力，包括 join、排序與彙總這些傳統 ETL 工具鏈做得很差的事。真正的效能關鍵在於：系統並沒有停在一團列式的二進位 blob，而是對每個表檔案內的文件集合做統計分析、推論型別，把經常出現的定型路徑抽出來，存成貨真價實的壓縮欄，並附上自己的 pruning 中繼資料。這才是「無綱要儲存的速度幾乎追平關聯式儲存，而且不需要使用者做任何事」的原因；否則一套又要 schema later、速度又慢的系統，跟文件資料庫也就沒什麼差別了。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "表檔案、檔頭與 S3 讀取路徑",
+        "body": "每個表檔案寫一次就不再修改，因為 S3 要求整份覆寫物件，而且大小必須在 PUT 時事先宣告。檔頭除了其他中繼資料外，還記錄每一欄在檔案中的位移，所以掃描時先對檔頭發一次範圍 GET，再對查詢真正碰到的那幾欄各發範圍 GET。S3 的用途不只放基礎資料：當本機磁碟用罄時，查詢運算子會把暫存資料溢寫到 S3，因此再龐大的 join 或彙總都能完成，不會爆記憶體或爆磁碟；大型查詢結果也放在 S3，於是傳統資料庫那種伺服器端 cursor 就不再需要。至於其餘的一切——目錄物件、某張表由哪些 S3 檔案組成、統計資訊、鎖與交易日誌——都存在 Cloud Services 內部一個可擴展的交易式鍵值儲存中，而不是放在 S3。"
+      },
+      {
+        "h": "Worker process、本機快取、consistent hashing 與 file stealing",
+        "body": "查詢進來時，該 VW 中的每個 worker node（若最佳化器判定是小查詢則只取其中一部分節點）各自派生一個 worker process，它只活到這道查詢結束；而且因為表檔案不可變，它永遠不會造成外部可見的副作用，所以故障可以被侷限住，通常重試一次就解決。每個 worker node 在本機磁碟維護一份 LRU 快取，內容是它讀過的檔頭與個別欄位；這份快取的壽命跟著節點走、比個別查詢長，而且對查詢本身一無所知，它看到的只是一串檔案與欄位的請求。為了提高命中率、避免同一個檔案在多個節點重複快取，最佳化器用表檔案名稱的 consistent hashing 把輸入檔案集合指派給各個 worker；而這個 hashing 是惰性的：節點增加、故障或縮編時不會立刻搬任何資料，而是讓 LRU 慢慢把快取內容換掉，如此把成本攤平、也不需要什麼「降級模式」，可用性遠優於急切重排。資料傾斜則在掃描層以 file stealing 處理：先掃完自己那份輸入的 worker 會向同儕要更多檔案，手上還剩很多檔案的同儕就把其中一個檔案的所有權讓出來（僅限這道查詢的範圍與期間），而要檔案的那一方是直接從 S3 下載，不是跟同儕拿，因此落後節點不會再被加重負擔。"
+      },
+      {
+        "h": "Cloud Services 的最佳化器與執行引擎",
+        "body": "每一道查詢都要先經過 Cloud Services，在此完成剖析、物件解析、存取控制與計畫最佳化；最佳化器採 Cascades 風格、由上而下的成本式搜尋，而所有統計資訊都在載入與更新時自動維護。由於沒有索引，計畫搜尋空間本來就比較小，論文還刻意再縮小它：把某些決定（例如 join 要用哪種資料分布方式）延後到執行期才決定，用一點點尖峰效能換取更少的壞計畫與更可預測的行為。計畫產生後會派送到參與這道查詢的所有 worker node，Cloud Services 接著持續追蹤查詢狀態以蒐集效能計數器、偵測節點故障，並把所有查詢資訊留存供稽核與分析。引擎本身是欄式、向量化（一次處理數千列的欄式批次，不具體化中間結果，源自 VectorWise／MonetDB-X100）且推送式的：運算子把結果往下游推，而不是被下游以 Volcano 方式拉取，這使緊迴圈裡不再有控制流邏輯，也讓執行計畫可以是 DAG 而不只是樹。執行期完全不需要交易管理，也沒有 buffer pool，但 join、group by 與排序都能溢寫到磁碟並遞迴處理。"
+      },
+      {
+        "h": "靜態與動態 pruning",
+        "body": "最佳化階段會拿每個檔案的 min/max 中繼資料去比對查詢述詞，在讀取任何資料之前就先裁掉輸入檔案集合；而且它不只支援單純的基本值比較，也支援 WEEKDAY(orderdate) IN (6, 7) 這類推導出來的運算式。Pruning 中繼資料是為每一個表檔案各自維護的，涵蓋一般關聯式欄位，也涵蓋半結構化資料中被自動偵測出來的部分欄位。執行期 Snowflake 還會做動態 pruning：建 hash join 時蒐集 build 端 join key 的分布統計，再把這份資訊推到 probe 端過濾資料列，甚至整個跳過 probe 端的某些檔案；這是在 bloom join 等既有技巧之外額外加的。因為中繼資料相對於資料小得可以忽略，它對載入、最佳化與執行都幾乎不增加負擔——這正是一套沒有調校旋鈕的系統敢把它當成唯一存取路徑機制的原因。"
+      },
+      {
+        "h": "把半結構化資料變成欄式",
+        "body": "Snowflake 對每一個表檔案獨立地做統計分析：檢視該檔案內的文件集合，進行自動型別推論，判斷哪些定型路徑經常共同出現；接著把對應的欄位從文件中拆出來，用與原生關聯式資料相同的壓縮欄式格式另外存放，並且同樣算出供 pruning 使用的具體化彙總值。掃描時這些碎片可以重新組回單一個 VARIANT 值，但既然多數查詢只要其中幾條路徑，投影與型別轉換運算式就被下推進掃描運算子，只讀必要的欄並直接轉成目標 SQL 型別。以檔案為單位各自處理，讓儲存在綱要演進下依然有效率，卻也弄壞了 pruning：某條路徑可能存在於多數檔案中，卻只在其中一部分檔案裡頻繁到值得留中繼資料。保守做法是把所有沒有中繼資料的檔案全掃一遍，Snowflake 則改為對每個檔案內文件出現過的所有「路徑」（是路徑，不是值）建 Bloom filter，與其他檔案中繼資料一起存起來，最佳化器在 pruning 時探測它，就能安全跳過不含所需路徑的檔案。另外，optimistic conversion 負責處理日期這類以字串形式抵達的值：系統在寫入時就轉換，但除非該轉換完全可逆，否則會把轉換結果與原始字串分別存成兩欄，所以資訊不會遺失；又因為沒用到的欄根本不會被讀取，這份雙份儲存對查詢效能的影響微乎其微。"
+      },
+      {
+        "h": "故障韌性與待命節點",
+        "body": "S3 本身跨可用區（availability zone）複製，Snowflake 也讓自己的中繼資料儲存同樣跨 AZ 分散並建立複本，Cloud Services 其餘部分則是散在多個 AZ、由負載平衡器分流的無狀態節點。因此單一節點故障、甚至整個 AZ 失效，都不會造成全系統性的衝擊，最壞的情況是當下連在該節點上的使用者查詢失敗，而他們下一道查詢就會被導向另一個節點。Virtual warehouse 則刻意不跨 AZ 佈署，因為分散式查詢執行極度依賴網路吞吐量，而同一個 AZ 內的吞吐量高出許多；若某個 worker node 在查詢途中掛掉，該查詢會失敗但被透明地重新執行，要不就從一小池待命節點（同時也用來快速開新 VW）立刻補上，要不就暫時用較少的節點跑完。唯一被接受的缺口是整個 AZ 失效：該區所有 VW 上的查詢都會失敗，使用者必須主動到別區重新開設 VW。"
+      },
+      {
+        "h": "線上升級與背景 rekeying",
+        "body": "所有服務實際上都是無狀態的，硬狀態全放在交易式鍵值儲存中，並透過一層對應層存取，由該層處理中繼資料的版本管理與綱要演進，且保證與前一版向後相容；這才讓整套系統的兩個版本能夠並排運行。升級時先把新版部署在舊版旁邊，再逐步把使用者帳號切到新版（切過去之後，該使用者的新查詢都送往新版），讓仍在舊版上執行的查詢跑完，最後才把舊版全部下線。兩個版本共用同一份中繼資料儲存，不同版本的 VW 甚至能共用 worker node 與其快取，所以升級後完全不必重新暖機。所有服務每週升級一次；而且升級與降級都在一套專門的預備環境中持續演練，因此一旦發現嚴重錯誤，可以很快降版或臨時出一次計畫外的修補。同一套儲存／運算分離也讓安全維運變得無感：file key 不是存起來的，而是由 table key 與唯一檔名以密碼學方式推導出來，於是 rekeying 在與查詢分開的 worker node 上重新加密檔案，再原子性地把表的中繼資料切到新檔案，等進行中的查詢都結束後才刪掉舊檔。"
+      }
+    ],
+    "evidence": [
+      "以 TPC-H 式資料在 SF100（100 GB）與 SF1000（1 TB）上測試：資料以純 JSON 形式分別載入關聯式綱要與「無綱要」綱要（每張表只有一欄 VARIANT，不給任何提示、不做任何調校），在一座 medium 標準 warehouse 上跑完 22 道查詢、取三次熱快取結果，無綱要版本的額外負擔約為 10%，唯二例外是 SF1000 的 Q9 與 Q17，作者追查出原因是 distinct value 估算的已知錯誤導致 join 順序不佳。",
+      "這不是原型系統：實作始於 2012 年底，Snowflake 於 2015 年 6 月正式對外提供，論文寫作當時已在一套數百個節點的線上系統上，每天於數 PB 資料上執行數百萬道查詢。",
+      "論文對彈性的具體說明是：一份用 4 個節點要跑 15 小時的資料載入，換成 32 個節點可能只要 2 小時；由於計價單位是 compute-hour，總花費非常接近，但使用體驗完全不同。",
+      "容錯的基礎是 S3 的跨可用區複製，論文引用其保證 99.99% 的資料可用性與 99.999999999% 的耐久性；Snowflake 自己的中繼資料儲存也同樣跨 AZ 分散並建立複本以相匹配。",
+      "線上升級是實際的營運做法而非設計理想：所有服務每週升級一次且全程不停機，兩個版本共用同一份中繼資料儲存，不同版本的 VW 共用 worker node 與快取，因此快取無須重新填充。",
+      "安全方面採 AES 256 位元加密與四層金鑰階層（root、account、table、file），根植於 AWS CloudHSM；金鑰定期輪替（例如每月一次），資料則在較長週期後重新加密（例如每年一次）以走完 NIST 800-57 的金鑰生命週期，而 root key 從不離開 HSM 裝置。"
+    ],
+    "limits": [
+      "論文自承：Snowflake 目前不做局部重試，因此單一 worker 故障會讓整道查詢中止並從頭重跑；作者明白指出，這對非常龐大、執行很久的查詢是個隱憂。",
+      "論文自承：virtual warehouse 不跨可用區佈署，這是為了網路吞吐量而刻意做的取捨，代價是整個 AZ 失效時該區所有 VW 上的查詢全數失敗，使用者必須主動到別區重新開設——這是他們接受下來的一種局部不可用情境。",
+      "論文自承：worker node 從不跨 VW 共用，以使用率換來強效能隔離；worker process 又是短暫的，每道查詢都得付啟動成本。作者把 worker node 共用與行程回收都列為未來工作。",
+      "論文自承：最佳化器刻意延後決策，願意用一點尖峰效能換取穩健；而論文自己的 TPC-H 數字就暴露了一個真實缺陷——distinct value 估算的錯誤，在 SF1000 的 Q9 與 Q17 上產生了糟糕的 join 順序。",
+      "後續經驗揭露：既沒有索引、也不讓使用者指定實體設計，pruning 的效果就完全取決於資料是否碰巧依述詞欄位聚集；這正是 Snowflake 日後不得不補上 automatic clustering、具體化檢視與 search optimization service 的原因。另外，論文唯一的量測是自己跑的 TPC-H 式實驗且為熱快取，儘管文中討論了 Redshift、BigQuery 與 Azure SQL DW，卻沒有任何正面對比的數據。"
+    ],
+    "legacy": "Snowflake 的儲存／運算分離成為雲端資料平台的預設架構，而論文的詞彙——virtual warehouse、multi-cluster shared data、用多少付多少——也成了整個市場的詞彙；Amazon 後來以 RA3 託管儲存與 Redshift Serverless 把這個想法補進 Redshift，Azure Synapse、Firebolt、ClickHouse Cloud，以及 StarRocks 與 Apache Doris 的存算分離模式，走的都是同一個形狀。「不可變檔案加版本化中繼資料」這道配方，後來被 Apache Iceberg、Delta Lake 與 Apache Hudi 以開放格式原樣打開：它們的 snapshot、manifest 層級的 min/max 統計，以及 zero-copy 或 shallow clone，重現的正是 Snowflake 的表檔案模型、time travel 與 CLONE；而 Snowflake 自己後來把這些表檔案改稱為 micro-partition，這也是今天多數實務工作者認識它們的名字。Databricks 則以 lakehouse 正面回應，同樣把便宜的物件儲存與彈性運算拆開，只是堅持開放格式；兩者的競爭定義了此後十年的分析市場採購。VARIANT 型別與「拆分成欄」的實作影響力也足夠大，原生的 variant 型別後續被 Apache Spark 與開放表格式採納，半結構化資料成為一等公民如今是預期而非亮點。在營運面，論文那些純 SaaS 主張——每週線上升級、沒有調校旋鈕、沒有實體設計、不必做 vacuum——把客戶的期待重新設定成「資料庫是拿來用的，不是拿來管的」；而 Snowflake 在 2020 年寫下當時史上最大軟體 IPO 紀錄，也把這個架構主張變成了財務主張。業界唯一走過頭的地方，是論文假設光靠 pruning 就足以當作存取方法：automatic clustering、更豐富的檔案層級統計與各種輔助結構，都是後來才被補上的。",
+    "terms": [
+      {
+        "t": "Multi-cluster, shared-data architecture（多叢集共享資料架構）",
+        "d": "Snowflake 為自身設計取的名字：多座彼此獨立的 shared-nothing 運算叢集，共同讀取放在 blob 儲存上的同一份資料，本機磁碟只用於快取與暫存資料。它保留了 shared-nothing 的執行效率，卻把這份效率與「誰擁有資料」解耦。"
+      },
+      {
+        "t": "Virtual warehouse（VW，虛擬倉儲）",
+        "d": "一群 EC2 worker node，以 X-Small 到 XX-Large 的抽象 T 恤尺寸呈現給單一使用者。它是純運算資源，可隨時建立、改變大小或銷毀而不影響資料庫狀態，且每一道查詢只在恰好一座 VW 上執行。"
+      },
+      {
+        "t": "Table file（表檔案）",
+        "d": "儲存的基本單位：表被水平切分成的一個個巨大且不可變的檔案，相當於傳統資料庫中的 block 或 page。寫入永遠不會修改既有檔案，而是以加入與移除整個檔案的方式產生新的表版本。"
+      },
+      {
+        "t": "PAX／混合欄式（hybrid columnar）",
+        "d": "表檔案內部的配置方式：同一欄的值聚在一起並重度壓縮，檔頭記錄每一欄的位移。搭配 S3 的範圍 GET，查詢就只需下載自己引用到的那幾欄。"
+      },
+      {
+        "t": "Pruning（裁剪）",
+        "d": "利用每個檔案的 min/max 中繼資料（文獻中也稱 small materialized aggregates、zone map 或 data skipping）判定某個檔案不可能滿足述詞，於是整檔跳過。在 Snowflake 中它取代索引，成為唯一的資料存取限縮機制，而且完全不需要使用者輸入。"
+      },
+      {
+        "t": "File stealing（偷檔案）",
+        "d": "處理資料傾斜的技巧：先掃完自己輸入檔案的 worker process 會向同儕索取更多檔案，手上還剩很多檔案的同儕便讓出其中一個檔案的所有權，範圍與期間都僅限當前這道查詢。索取者是直接從 S3 下載該檔案而非向同儕要，因此落後節點不會被加重負擔。"
+      },
+      {
+        "t": "VARIANT",
+        "d": "一種 SQL 型別，可以裝任何原生 SQL 值、變動長度的 ARRAY，或由字串映射到 VARIANT 的 OBJECT，全部共用同一套自我描述的緊湊二進位編碼。由於該編碼支援快速查找、型別測試、比較與雜湊，VARIANT 欄位能像一般欄位一樣當 join key、grouping key 與排序鍵。"
+      },
+      {
+        "t": "Optimistic conversion（樂觀轉換）",
+        "d": "在寫入時就把日期這類以字串編碼的值轉成真正的 SQL 型別，同時把原始字串留在另一欄，除非該轉換完全可逆才省略。它換來讀取速度與日期欄位的 pruning 中繼資料，又不會在那些「只是長得像日期或數字」的值上遺失資訊。"
+      },
+      {
+        "t": "Time travel（時光回溯）",
+        "d": "用 AT 或 BEFORE 搭配絕對時間、相對位移或先前某道敘述的 ID，去讀取表、綱要或整個資料庫的舊版本。它之所以可行，是因為被新版本移除的檔案會保留一段可設定的期間（目前最長 90 天），UNDROP 也建立在同一份中繼資料之上。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "It is perfectly legal (and encouraged) that users shut down all their VWs when they have no queries.",
+        "cite": "§3.2.1 Elasticity and Isolation"
+      },
+      {
+        "q": "MVCC is a natural choice given the fact that table files are immutable, a direct consequence of using S3 for storage.",
+        "cite": "§3.3.2 Concurrency Control"
+      },
+      {
+        "q": "As a result, today, Snowflake has only one tuning parameter: how much performance the user wants (and is willing to pay for).",
+        "cite": "§6 Lessons Learned and Outlook"
+      }
+    ]
+  }
+}

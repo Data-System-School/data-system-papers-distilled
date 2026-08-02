@@ -1,0 +1,291 @@
+{
+  "slug": "paxos-simple",
+  "en": {
+    "title": "Paxos Made Simple",
+    "authors": "Leslie Lamport (Microsoft Research)",
+    "venue": "ACM SIGACT News 32(4), December 2001; manuscript dated 1 Nov 2001",
+    "oneLiner": "A plain-English derivation of Paxos, showing fault-tolerant consensus follows almost unavoidably from wanting a majority of acceptors to agree.",
+    "tldr": "Paxos Made Simple restates the consensus algorithm of The Part-Time Parliament without the Greek allegory, deriving it step by step from the safety properties it must satisfy. A set of acceptors accepts numbered proposals, and a value is chosen once a majority of acceptors have accepted a single proposal carrying that value. All of safety reduces to one invariant, P2c: before issuing proposal number n, a proposer must have heard from a majority of acceptors and must reuse the value of the highest-numbered proposal any of them already accepted. That invariant is enforced by a two-phase protocol — a prepare round in which acceptors promise to ignore lower-numbered proposals and report what they have accepted, and an accept round that commits the value phase 1 constrained. Safety holds unconditionally under crash failures and a lossy asynchronous network; liveness requires electing a single distinguished proposer, which by the FLP impossibility result needs randomness or real time.",
+    "context": "By 2001 Paxos was over a decade old, but its canonical presentation, The Part-Time Parliament, dressed the algorithm as an archaeological account of a Greek island parliament and was, in Lamport's own words, Greek to many readers. Practitioners who needed fault-tolerant replication were building around a single central server, which takes the whole service down when it fails, or around two-phase commit, which blocks when the coordinator dies. The state machine approach from Time, Clocks, and the Ordering of Events in a Distributed System was already the most cited idea in distributed systems theory, but it presupposed a way to agree on the command sequence that nobody could explain simply. Fischer, Lynch, and Paterson had proved in 1985 that no deterministic asynchronous algorithm guarantees consensus with even one faulty process, so any usable answer had to cleanly separate what is always safe from what merely usually terminates. This note exists to make that answer readable in ordinary prose.",
+    "problem": [
+      "The easiest way to choose a value is a single acceptor that takes the first proposal it receives, but the failure of that one acceptor makes any further progress impossible.",
+      "Requiring an acceptor to accept the first proposal it receives (P1) is needed so a lone proposal can be chosen, yet concurrent proposals can then leave every acceptor holding some value while no value has a majority, and the loss of one acceptor can make the outcome unknowable.",
+      "Because P1 forces acceptors to accept more than one proposal over time, the algorithm must separately guarantee that all chosen proposals carry the same value, which is condition P2.",
+      "P2a, the natural weakening of P2 onto acceptors, conflicts with P1: an acceptor that never received the winning proposal would still be obliged to accept a later, different value, so the constraint must be pushed back onto proposers as P2b.",
+      "To satisfy P2b a proposer must know the highest-numbered proposal that has been or will be accepted by each acceptor in some majority, and while past acceptances are easy to ask about, future acceptances cannot be predicted.",
+      "Two proposers can lock each other out indefinitely, each completing phase 1 with a number that invalidates the other's phase 2 accept requests, so the safety argument on its own yields no guarantee that any value is ever chosen."
+    ],
+    "ideas": [
+      {
+        "name": "Majorities as intersecting quorums",
+        "body": "A value is chosen when a majority of acceptors have accepted a single proposal with that value. This works because any two majorities of a fixed acceptor set share at least one member, so no later majority can be assembled without touching an acceptor that already knows about the earlier decision. That one overlapping acceptor is the entire mechanical basis of the safety argument, and it is why an acceptor may accept at most one value per proposal number. Lamport notes the obvious generalization to quorum systems beyond simple majorities, tracing it to his 1978 paper on reliable distributed multiprocess systems."
+      },
+      {
+        "name": "Deriving the protocol from P2",
+        "body": "Instead of presenting a protocol and then proving it correct, the paper starts from the property it wants — P2, that if a proposal with value v is chosen then every higher-numbered chosen proposal has value v — and strengthens it in three forced steps. P2a moves the obligation from chosen proposals to accepted ones, P2b moves it further back to issued ones, and P2c turns it into a local, checkable condition on the act of issuing a proposal. Each step is compelled by a concrete counterexample rather than chosen for convenience. The payoff is that the two-phase protocol reads as the only thing one could have written, which is exactly Lamport's claim that consensus follows almost unavoidably from its requirements."
+      },
+      {
+        "name": "The P2c invariant",
+        "body": "P2c says that when a proposal with number n and value v is issued, there must be a majority S of acceptors such that either no acceptor in S has accepted anything numbered below n, or v is the value of the highest-numbered sub-n proposal accepted by any acceptor in S. This is precisely what makes induction on proposal numbers work: any majority S intersects the majority C that chose the earlier proposal m, so the highest-numbered value visible within S must already be the chosen value. Maintaining P2c is the only safety obligation in the whole algorithm. Everything else in Paxos is machinery for making P2c hold in an asynchronous, crash-prone system."
+      },
+      {
+        "name": "Extracting a promise instead of predicting the future",
+        "body": "P2c requires a proposer to reason about acceptances that have not happened yet, which is impossible. Paxos sidesteps this by having the proposer control the future rather than predict it: the prepare request asks each acceptor for a promise never again to accept a proposal numbered below n. Once a majority has promised, the set of sub-n proposals that majority can ever accept is frozen, so the proposer's snapshot of the highest-numbered one stays accurate forever. This single move converts an unbounded question about the future into a bounded question about the past, and it is the conceptual heart of the algorithm."
+      },
+      {
+        "name": "Two phases with the value bound late",
+        "body": "Phase 1 sends a numbered prepare request and gathers promises together with any previously accepted proposals; phase 2 sends an accept request carrying either the value those responses force on the proposer or, if no acceptor reported anything, any value the proposer likes. The structurally crucial fact is that phase 1 mentions no value at all — the proposer commits to a value only in phase 2. That is what lets a leader run phase 1 once and then reuse it for many subsequent decisions, and it is explicitly named as the key to the efficiency of the state machine implementation."
+      },
+      {
+        "name": "Safety and liveness split apart",
+        "body": "Every rule in the algorithm is one-sided: an acceptor can ignore any request without compromising safety, so the specification only ever says when an agent is allowed to respond. As a result safety survives lost and duplicated messages, arbitrary delays, crashes and restarts, abandoned proposals, and even several servers simultaneously believing they are the leader. Liveness is handled entirely separately, by electing a single distinguished proposer, and the paper is explicit that FLP forces such an election to use randomness or real time such as timeouts. Splitting the two lets the safety argument be unconditional while the liveness argument is allowed to be best effort."
+      },
+      {
+        "name": "Consensus instances as a replicated log",
+        "body": "The complete Paxos algorithm is consensus applied to the state machine approach: run a separate instance of the consensus algorithm for each slot in the command sequence, with the value chosen by instance i being the ith command executed by a deterministic state machine. Because the state machine is deterministic, every server that applies the same command sequence produces the same states and outputs, so a client can use the output produced by any server. Each server plays proposer, acceptor, and learner in every instance, and the consensus algorithm guarantees at most one command can ever be chosen as the 135th. This is the replicated-log shape that essentially every later consensus system inherited."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "Phase 1: prepare and promise",
+        "body": "A proposer selects a proposal number n from its own disjoint number space and sends a prepare request with number n to a majority of acceptors. An acceptor responds only if n is greater than any prepare number it has already responded to, and its response is a promise never again to accept a proposal numbered less than n, together with the highest-numbered proposal it has already accepted, if any. As an optimization the acceptor simply ignores a prepare request numbered below a promise it has already given, since it could never accept the resulting proposal anyway. Ignoring a request is always safe, which is why the acceptor rules are stated purely as permissions rather than obligations."
+      },
+      {
+        "h": "Phase 2: accept",
+        "body": "If responses arrive from a majority of acceptors, the proposer issues an accept request for proposal number n whose value v is the value of the highest-numbered proposal among those responses; if no responder reported an accepted proposal, the proposer is free to pick any value, such as a fresh client command. The accept request need not go to the same set of acceptors that answered phase 1. An acceptor accepts the proposal unless it has already responded to a prepare request with a number greater than n — condition P1a, which subsumes P1. The value is chosen the instant a majority has accepted that numbered proposal, even though no participant necessarily observes that instant."
+      },
+      {
+        "h": "Acceptor state and stable storage",
+        "body": "With the ignore optimization in place an acceptor needs to remember exactly two things: the highest-numbered proposal it has ever accepted, and the number of the highest-numbered prepare request to which it has responded. Because P2c must remain invariant regardless of failures, both must survive a crash and restart, so they live in stable storage and an acceptor records its intended response in stable storage before actually sending it. Proposers need far less durable state: a proposer may abandon a proposal at any point and forget it entirely, provided it never issues another proposal with the same number. Uniqueness of numbers is guaranteed by giving each proposer a disjoint set of numbers and having it remember, also in stable storage, the highest number it has tried to issue."
+      },
+      {
+        "h": "Learning a chosen value",
+        "body": "A learner must discover that some proposal was accepted by a majority of acceptors. The direct scheme has each acceptor send every acceptance to every learner, which learns the fastest but costs a message count equal to the product of the number of acceptors and the number of learners. The alternative routes acceptances to a distinguished learner — in the real implementation, the elected leader — which then informs the rest, costing only the sum of the two counts at the price of an extra round and a single point of failure; a larger set of distinguished learners buys reliability with communication. Because messages can be lost, a value can be chosen with no learner ever finding out, and a failed acceptor can make it impossible to tell whether a majority accepted, so a learner that needs a definite answer must have a proposer run the algorithm again."
+      },
+      {
+        "h": "Progress and the distinguished proposer",
+        "body": "Dueling proposers give a concrete livelock: p completes phase 1 for n1, q completes phase 1 for n2 greater than n1 so p's accept requests are ignored, p then completes phase 1 for n3 greater than n2 so q's accept requests are ignored, and so on forever. The remedy is to elect a distinguished proposer as the only agent that tries to issue proposals; if it can communicate with a majority of acceptors and uses a number higher than any already used, its proposal will be accepted. To reach such a number it abandons and retries whenever it learns of a higher-numbered request, which is why an acceptor that ignores a request should tell the proposer — a performance optimization that does not affect correctness. FLP means the election needs randomness or real time, but a failed election only stalls the system and never breaks it."
+      },
+      {
+        "h": "A new leader taking over the log",
+        "body": "A newly elected leader, being a learner in every instance, already knows most chosen commands — say 1 through 134 plus 138 and 139. It executes phase 1 for instances 135 through 137 and for all instances above 139, using the same proposal number for all of them so that one reasonably short message suffices, and an acceptor replies with more than a simple OK only for those instances where it has already received a phase 2 message. Where phase 1 determines a value the leader runs phase 2 to close that instance; where a gap has no pending command it proposes a special no-op command that leaves the state unchanged, because commands after a hole cannot be executed until the hole is filled. Once 136 and 137 are no-ops, commands 138 through 140 become executable and the leader assigns 141, 142, and onward to incoming client commands."
+      },
+      {
+        "h": "Pipelining, cost, and reconfiguration",
+        "body": "A leader may run up to alpha commands ahead, proposing i+1 through i+alpha before 1 through i are known to be chosen; if it fails mid-flight a gap of up to alpha minus 1 commands can appear, which the next leader repairs with no-ops. Since leader failure and election should be rare, the effective cost of a command in steady state is only phase 2, and the paper cites Keidar and Rajsbaum for the result that phase 2 has the minimum possible cost of any fault-tolerant agreement algorithm, making Paxos essentially optimal. Membership change is folded into the state machine itself: the current set of servers is part of the replicated state and is changed by ordinary commands, with the servers that execute instance i+alpha specified by the state after command i. That single rule allows an arbitrarily sophisticated reconfiguration algorithm to be expressed as ordinary application logic."
+      }
+    ],
+    "evidence": [
+      "The result is a proof, not a measurement: P2c implies P2b, which implies P2a, which implies P2, and because proposal numbers are totally ordered P2 gives the crucial safety property that only a single value is ever chosen.",
+      "The induction turns on exactly one quorum fact — that any majority S contains at least one member of the majority C whose acceptors accepted the chosen proposal numbered m — together with unique proposal numbers and an asynchronous, non-Byzantine, crash-restart model whose messages may be delayed, duplicated, or lost but never corrupted.",
+      "Condition P1a, that an acceptor can accept a proposal numbered n if and only if it has not responded to a prepare request having a number greater than n, is shown to subsume P1, so the two-phase protocol needs no separate rule to keep a lone proposal choosable.",
+      "A newly chosen leader can execute phase 1 for infinitely many consensus instances by sending a single reasonably short message, because an acceptor answers with more than a simple OK only for those instances in which it has already received a phase 2 message.",
+      "In steady state a command costs only phase 2, and citing Keidar and Rajsbaum (MIT-LCS-TR-821, 2001) the paper states that phase 2 of Paxos has the minimum possible cost of any algorithm for reaching agreement in the presence of faults, hence Paxos is essentially optimal.",
+      "Safety is proved independent of leader election: even when several servers each believe themselves leader and propose in the same instance, two different servers never disagree on the value chosen as the ith state machine command; only progress is lost."
+    ],
+    "limits": [
+      "The paper itself declines to specify precise liveness requirements, stating only the goal that some proposed value is eventually chosen, and it openly exhibits the dueling-proposer scenario in which no value is ever chosen.",
+      "The paper concedes that progress requires a single distinguished proposer and that, by the Fischer-Lynch-Paterson impossibility result, reliably electing one requires randomness or real time such as timeouts, so Paxos is not a purely asynchronous solution to consensus.",
+      "The paper concedes that message loss can let a value be chosen with no learner ever finding out, and that a failed acceptor can make it impossible to determine whether a majority accepted a proposal, in which case learners discover the value only when a later proposal is chosen.",
+      "The model assumes non-Byzantine failures and uncorrupted messages, stated as an assumption rather than defended; tolerating malicious or corrupting participants requires entirely different protocols, as later Byzantine agreement work such as PBFT supplied.",
+      "Later work exposed how much this eleven-page note leaves to the implementer: the Chubby team's Paxos Made Live (PODC 2007) reported that building a production system from this description required substantial unspecified engineering for disk corruption, master leases, snapshots, and group membership, and Ongaro and Ousterhout designed Raft (USENIX ATC 2014) on the premise that Paxos, and especially the multi-instance version sketched in section 3, remains hard to understand and to implement correctly."
+    ],
+    "legacy": "Paxos Made Simple is the version of Paxos that industry actually read, and its state machine section is the blueprint for essentially every modern replicated log. Google's Chubby lock service (Burrows, OSDI 2006) implemented exactly this multi-instance design and became the coordination and metadata layer beneath GFS and Bigtable, while its follow-up, Paxos Made Live, catalogued everything the note had left to the implementer. Spanner runs a Paxos state machine over the replicas of each tablet and Megastore ran one per entity group, both using the leader-as-distinguished-proposer, one-instance-per-log-slot structure described here. ZooKeeper's Zab protocol adopted the same leader-plus-ordered-log shape for coordination, and Raft was written explicitly as an easier-to-understand alternative to this algorithm while keeping its majority quorums, monotonically increasing terms in place of proposal numbers, and its log-gap discipline; etcd, CockroachDB, TiDB, Consul, and Kafka's KRaft are all Raft descendants and therefore Paxos descendants at one remove. Cassandra's lightweight transactions run a Paxos round per compare-and-set operation, keeping the prepare and accept phases visible to application developers. The vocabulary this note fixed — proposers, acceptors, learners, prepare and accept phases, quorums, instances, and no-op fill — is now the default vocabulary for discussing consensus at all.",
+    "terms": [
+      {
+        "t": "Acceptor",
+        "d": "One of the agents that may accept numbered proposals and whose durable state carries the algorithm's memory. A value counts as chosen only when a majority of acceptors have accepted the same numbered proposal."
+      },
+      {
+        "t": "Learner",
+        "d": "An agent whose only job is to find out which value was chosen; learners never affect safety. In the implementation the elected leader also serves as the distinguished learner that informs the others."
+      },
+      {
+        "t": "Proposal",
+        "d": "A pair consisting of a unique natural proposal number and a value. Numbers are totally ordered and drawn from per-proposer disjoint sets so that two proposers never issue proposals sharing a number."
+      },
+      {
+        "t": "Chosen",
+        "d": "A proposal, and hence its value, is chosen when a single proposal with that value has been accepted by a majority of acceptors. Several proposals may be chosen over time, but P2 forces them all to carry the same value."
+      },
+      {
+        "t": "Prepare request",
+        "d": "The phase 1 message carrying a number n. It asks each acceptor for a promise never again to accept a proposal numbered less than n, plus the highest-numbered proposal that acceptor has already accepted."
+      },
+      {
+        "t": "Accept request",
+        "d": "The phase 2 message asking acceptors to accept proposal number n with value v. The value is either forced by the phase 1 responses or freely chosen when no responder reported any accepted proposal."
+      },
+      {
+        "t": "P2c",
+        "d": "The invariant a proposer must maintain when issuing proposal number n with value v: some majority S of acceptors has accepted nothing numbered below n, or v is the value of the highest-numbered sub-n proposal accepted within S. Maintaining P2c is the algorithm's sole safety obligation."
+      },
+      {
+        "t": "Distinguished proposer",
+        "d": "The single proposer elected to be the only one that tries to issue proposals, called the leader in the implementation. It exists purely to ensure progress, and its absence or duplication costs liveness but never safety."
+      },
+      {
+        "t": "Instance",
+        "d": "One complete run of the consensus algorithm. The state machine implementation runs a sequence of instances, with the value chosen by instance i becoming the ith command, and gaps in the sequence filled by no-op commands."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "The Paxos algorithm, when presented in plain English, is very simple.",
+        "cite": "Abstract"
+      },
+      {
+        "q": "Instead of trying to predict the future, the proposer controls it by extracting a promise that there won't be any such acceptances.",
+        "cite": "§2.2"
+      },
+      {
+        "q": "Election of a single leader is needed only to ensure progress.",
+        "cite": "§3"
+      }
+    ]
+  },
+  "zh": {
+    "title": "Paxos Made Simple",
+    "authors": "Leslie Lamport（Microsoft Research）",
+    "venue": "ACM SIGACT News 32(4)，2001 年 12 月；手稿日期 2001 年 11 月 1 日",
+    "oneLiner": "用白話重新推導 Paxos，說明容錯共識幾乎是從「多數派 acceptor 必須達成一致」這個要求無可避免地長出來的。",
+    "tldr": "這篇短文把 The Part-Time Parliament 裡的共識演算法從希臘寓言裡拆出來，改成從它必須滿足的安全性性質一步步推導出來。一群 acceptor 接受帶編號的提案，當多數派 acceptor 接受了同一個帶著某個值的提案，該值就算被選定。整套安全性最後只收斂成一條不變式 P2c：提案者在發出編號 n 的提案之前，必須先聽過多數派 acceptor 的回覆，並且沿用其中編號最高的那個已接受提案的值。這條不變式由兩階段協定來維持——prepare 階段讓 acceptor 承諾不再接受編號更小的提案並回報自己接受過什麼，accept 階段再把第一階段限定下來的值提交出去。在節點當機與訊息可能遺失的非同步網路下，安全性是無條件成立的；活性則需要選出單一的 distinguished proposer，而依 FLP 不可能性結果，這個選舉必須依賴隨機性或真實時間。",
+    "context": "2001 年時 Paxos 已經問世十多年，但它的正典版本 The Part-Time Parliament 把演算法包裝成一座希臘小島議會的考古報告，用 Lamport 自己的話說，對許多讀者而言那簡直是天書。真正需要容錯複本的工程師，當時要嘛把系統建在單一中央伺服器上——伺服器一掛整個服務就跟著掛，要嘛依賴 two-phase commit——協調者當機時就整個卡住。來自 Time, Clocks, and the Ordering of Events in a Distributed System 的狀態機複製方法早已是分散式系統理論中被引用最多的想法，但它預設了一個沒有人能講清楚的前提：如何對指令序列達成一致。Fischer、Lynch 與 Paterson 在 1985 年已經證明，在非同步模型下只要有一個節點可能故障，就沒有決定性演算法能保證達成共識，因此任何可用的答案都必須把「永遠安全」和「通常會結束」這兩件事切乾淨。這篇筆記存在的理由，就是要讓那個答案能用平常的句子讀懂。",
+    "problem": [
+      "最簡單的選值方式是只用一個 acceptor，讓它接受收到的第一個提案，但這個 acceptor 一旦故障，系統就再也無法有任何進展。",
+      "為了讓單獨一個提案也能被選定，必須要求 acceptor 接受它收到的第一個提案（P1），但這麼一來，多個提案者同時提案時可能出現每個 acceptor 都接受了某個值、卻沒有任何值取得多數的局面，而此時只要少一個 acceptor 就再也分不清結果。",
+      "既然 P1 逼得 acceptor 必須能先後接受多個提案，演算法就得另外保證：所有被選定的提案都帶著同一個值，這就是條件 P2。",
+      "把 P2 自然地弱化到 acceptor 身上得到的 P2a 會和 P1 衝突——一個從沒收過致勝提案的 acceptor，仍然被 P1 逼著要接受後來那個不同的值，因此這個限制必須往前推到提案者身上，成為 P2b。",
+      "要滿足 P2b，提案者必須知道某個多數派中每個 acceptor 已經接受、或未來將會接受的最高編號提案；問過去很容易，但未來的接受行為根本無法預測。",
+      "兩個提案者可能互相卡死：各自用更大的編號完成第一階段，讓對方的第二階段 accept 請求被忽略，如此無限循環，因此光靠安全性論證完全無法保證真的會有值被選定。"
+    ],
+    "ideas": [
+      {
+        "name": "以多數派作為互相交集的 quorum",
+        "body": "當多數派 acceptor 接受了同一個帶著某值的提案，該值即被選定。這之所以成立，是因為固定 acceptor 集合中的任兩個多數派至少共用一個成員，所以任何後來的多數派都不可能繞過那個已經知道先前決定的 acceptor。這唯一的交集節點就是整個安全性論證的全部機械基礎，也是為什麼同一編號下 acceptor 最多只能接受一個值。Lamport 也點出這可以自然推廣成一般的 quorum 系統，並把這個觀察上溯到他 1978 年關於可靠分散式多行程系統的論文。"
+      },
+      {
+        "name": "從 P2 一路推導出協定",
+        "body": "這篇文章不是先給出協定再證明它正確，而是先寫下想要的性質——P2：若帶值 v 的提案被選定，則所有編號更高且被選定的提案也帶值 v——再分三步把它強化。P2a 把義務從「被選定的提案」搬到「被接受的提案」，P2b 再往前搬到「被發出的提案」，P2c 則把它變成發提案當下就能在本地檢查的條件。每一步都是被具體反例逼出來的，而不是為了方便才這樣選。回報是：兩階段協定讀起來像是唯一可能寫出的東西，這正好呼應 Lamport 說共識演算法幾乎是從它的需求無可避免地推出來的。"
+      },
+      {
+        "name": "P2c 不變式",
+        "body": "P2c 說：當編號 n、值為 v 的提案被發出時，必須存在一個多數派 S，使得 S 中沒有任何 acceptor 接受過編號小於 n 的提案，或者 v 就是 S 中所有 acceptor 接受過、編號小於 n 的提案裡編號最高者的值。這正是讓「對提案編號做歸納」能走完的關鍵：任何多數派 S 都會和當初選定提案 m 的那個多數派 C 相交，因此 S 裡看得到的最高編號值必定已經是被選定的值。維持 P2c 是整個演算法唯一的安全性義務。Paxos 其餘的一切，都只是為了在非同步、會當機的系統裡把 P2c 撐住的機械裝置。"
+      },
+      {
+        "name": "不預測未來，而是取得承諾",
+        "body": "P2c 要求提案者對「還沒發生的接受行為」下判斷，這在物理上不可能。Paxos 的繞法是讓提案者去控制未來而不是預測未來：prepare 請求向每個 acceptor 索取一個承諾——今後絕不再接受編號小於 n 的提案。一旦多數派給出承諾，那個多數派日後還可能接受的、編號小於 n 的提案集合就被凍結了，提案者對「其中編號最高者」的快照因此永遠有效。這一步把一個關於未來的無界問題換成一個關於過去的有界問題，也是整個演算法的觀念核心。"
+      },
+      {
+        "name": "兩階段，值到最後才綁定",
+        "body": "第一階段送出帶編號的 prepare 請求，收集承諾以及對方先前接受過的提案；第二階段送出 accept 請求，帶的值要嘛是被那些回覆逼出來的，要嘛在沒有人回報任何已接受提案時由提案者自由決定。結構上最關鍵的事實是：第一階段完全不提到值，提案者要到第二階段才對值做出承諾。這正是領導者可以只跑一次第一階段、之後重複沿用於許多次決議的原因，文中也明白指出這是狀態機實作能有效率的關鍵。"
+      },
+      {
+        "name": "把安全性與活性徹底切開",
+        "body": "演算法裡每一條規則都是單邊的：acceptor 忽略任何請求都不會傷害安全性，所以規格只需要說明什麼時候「可以」回應。於是安全性在訊息遺失與重複、任意延遲、當機與重啟、提案被中途放棄，甚至多台伺服器同時自認是領導者的情況下都仍然成立。活性則完全另外處理，靠選出單一的 distinguished proposer，而文中明講：依 FLP 結果，這種選舉必須用到隨機性或真實時間（例如 timeout）。把兩者切開之後，安全性論證可以是無條件的，活性論證則被允許只是盡力而為。"
+      },
+      {
+        "name": "共識實例串成 replicated log",
+        "body": "完整的 Paxos 就是把共識套進狀態機複製方法：指令序列的每一格各跑一個獨立的共識實例，第 i 個實例選出的值就是決定性狀態機執行的第 i 個指令。因為狀態機是決定性的，所有執行相同指令序列的伺服器會產生完全相同的狀態與輸出，客戶端因此可以採用任何一台伺服器產生的輸出。每台伺服器在每個實例中同時扮演 proposer、acceptor 與 learner，而共識演算法保證第 135 個指令最多只會有一個值被選定。這就是後來幾乎所有共識系統都繼承下來的 replicated log 形狀。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "第一階段：prepare 與承諾",
+        "body": "提案者從自己專屬、與他人不相交的編號空間中挑一個提案編號 n，向多數派 acceptor 送出帶編號 n 的 prepare 請求。acceptor 只有在 n 大於它已回應過的所有 prepare 編號時才回覆，回覆內容是一個承諾——今後不再接受編號小於 n 的提案——外加它已經接受過的最高編號提案（若有）。作為最佳化，若某個 prepare 請求的編號低於它已給出的承諾，acceptor 直接忽略即可，因為它反正也不會接受由此產生的提案。忽略請求永遠是安全的，這也是為什麼 acceptor 的規則全部寫成「允許」而非「必須」。"
+      },
+      {
+        "h": "第二階段：accept",
+        "body": "若多數派 acceptor 都回覆了，提案者就針對編號 n 送出 accept 請求，其值 v 取自這些回覆中編號最高的提案的值；若沒有任何回覆者報告過已接受的提案，提案者可以自由選值，例如填入一個新的客戶端指令。accept 請求不必送給和第一階段回覆者相同的 acceptor 集合。acceptor 會接受該提案，除非它已經回應過編號大於 n 的 prepare 請求——這就是條件 P1a，而 P1a 涵蓋了原本的 P1。當多數派接受了同一個帶編號的提案，值就在那一瞬間被選定，儘管不見得有任何參與者觀察得到那一刻。"
+      },
+      {
+        "h": "acceptor 的狀態與穩定儲存",
+        "body": "套用忽略最佳化之後，acceptor 只需要記住兩件事：它接受過的最高編號提案，以及它回應過的最高 prepare 編號。因為 P2c 必須在任何故障下都保持不變，這兩項都得撐過當機重啟，所以它們放在穩定儲存中，而且 acceptor 會先把打算送出的回應寫入穩定儲存，才真的把回應送出去。提案者需要的持久狀態少得多：提案者隨時可以中途放棄一個提案並徹底忘掉它，只要它不再用同一個編號發出另一個提案即可。編號的唯一性由「每個提案者使用互不相交的編號集合」來保證，同時它也把自己用過的最高編號記在穩定儲存裡。"
+      },
+      {
+        "h": "學到被選定的值",
+        "body": "learner 必須查出某個提案已被多數派 acceptor 接受。最直接的做法是每個 acceptor 每次接受提案就通知所有 learner，這樣學得最快，但訊息數是 acceptor 數與 learner 數的乘積。另一種做法是把接受訊息集中送給一個 distinguished learner（實作中就是選出來的領導者），再由它轉告其他人，訊息數只剩兩者之和，代價是多一輪往返並多一個單點故障；改用一組 distinguished learner，則是用通訊量換可靠度。由於訊息可能遺失，有可能某個值已被選定卻沒有任何 learner 發現，而 acceptor 故障也可能讓人無法判定是否真有多數派接受過；因此需要確定答案的 learner，只能請提案者依上述演算法再跑一次。"
+      },
+      {
+        "h": "活性與 distinguished proposer",
+        "body": "兩個提案者互相干擾會產生具體的活鎖：p 完成編號 n1 的第一階段，q 接著完成 n2（大於 n1）的第一階段，於是 p 的 accept 請求被忽略；p 再用 n3（大於 n2）完成第一階段，於是換 q 的 accept 請求被忽略，如此永無止境。解法是選出唯一的 distinguished proposer，只有它會嘗試發出提案；只要它能和多數派 acceptor 通訊，並使用比任何已用過的編號都大的編號，它的提案就會被接受。為了找到這樣的編號，它一旦得知有更高編號的請求就放棄並重試，這也是為什麼忽略請求的 acceptor 最好回頭通知提案者——這只是效能最佳化，不影響正確性。依 FLP，這個選舉必須用到隨機性或真實時間，但選舉失敗最多只會讓系統停滯，永遠不會破壞安全性。"
+      },
+      {
+        "h": "新領導者接手 log",
+        "body": "新選出的領導者同時是每個實例的 learner，因此它已經知道大部分被選定的指令——例如 1 到 134，再加上 138 與 139。它會對實例 135 到 137 以及所有大於 139 的實例執行第一階段，而且對所有實例使用同一個提案編號，因此一封相當短的訊息就夠了；acceptor 也只有在某個實例中已經收過第二階段訊息時，才需要回覆比一句 OK 更多的內容。凡是第一階段已經把值限定下來的實例，領導者就跑第二階段把它定案；至於中間那些沒有待處理指令的空洞，它直接提出一個不改變狀態的特殊 no-op 指令來補，因為空洞後面的指令在洞補起來之前無法執行。等 136 與 137 被填成 no-op，138 到 140 就可以執行，領導者接著把 141、142 依序指派給後續進來的客戶端指令。"
+      },
+      {
+        "h": "管線化、成本與重新組態",
+        "body": "領導者最多可以領先 alpha 個指令，也就是在 1 到 i 尚未確認被選定前就先提出 i+1 到 i+alpha；若它在半途故障，序列中可能出現最多 alpha 減 1 個指令的空洞，由下一任領導者用 no-op 補上。由於領導者故障與改選應該是罕見事件，穩態下執行一個指令的實際成本只有第二階段；文中引用 Keidar 與 Rajsbaum 的結果，指出第二階段已達到任何容錯協議演算法可能的最低成本，因此 Paxos 基本上是最佳的。成員變更則被折進狀態機本身：當前的伺服器集合是複製狀態的一部分，用一般的狀態機指令就能修改，而執行實例 i+alpha 的伺服器集合，由第 i 個指令執行後的狀態決定。單憑這條規則，任意複雜的重新組態演算法都能寫成一般的應用邏輯。"
+      }
+    ],
+    "evidence": [
+      "本文交出的是證明而非量測：P2c 蘊含 P2b，P2b 蘊含 P2a，P2a 蘊含 P2，而由於提案編號是全序的，P2 直接給出關鍵的安全性性質——最多只有單一值會被選定。",
+      "整個歸納只依賴一個關於 quorum 的事實——任何多數派 S 至少包含當初接受了編號 m 之被選定提案的多數派 C 的一個成員——再加上提案編號唯一，以及非同步、非拜占庭、可當機重啟的模型，其中訊息可延遲、可重複、可遺失，但不會被竄改。",
+      "條件 P1a——acceptor 可以接受編號 n 的提案，當且僅當它尚未回應過編號大於 n 的 prepare 請求——被證明涵蓋了 P1，因此兩階段協定不需要另立規則來確保單獨一個提案仍可被選定。",
+      "新選出的領導者只要送出一封相當短的訊息，就能對無限多個共識實例執行第一階段，因為 acceptor 只有在某實例中已收過第二階段訊息時，才需要回覆超過一句 OK 的內容。",
+      "穩態下一個指令的成本只有第二階段；文中引用 Keidar 與 Rajsbaum（MIT-LCS-TR-821, 2001）的結果，主張 Paxos 的第二階段已具備任何在故障下達成協議的演算法所可能有的最低成本，因此 Paxos 基本上是最佳的。",
+      "安全性的證明完全不依賴領導者選舉：即使多台伺服器同時自認是領導者、在同一個實例中各自提案，兩台不同伺服器也絕不會對第 i 個狀態機指令選定的值產生分歧，損失的只有進展。"
+    ],
+    "limits": [
+      "本文自己就聲明不去精確規範活性需求，只寫下「最終會有某個被提出的值被選定」這個目標，而且大方展示了兩個提案者互相卡死、永遠選不出值的情境。",
+      "本文承認進展必須依賴單一的 distinguished proposer，而依 Fischer-Lynch-Paterson 不可能性結果，要可靠地選出這樣一位提案者就必須用到隨機性或真實時間（例如 timeout），因此 Paxos 並不是純非同步模型下的共識解答。",
+      "本文承認訊息遺失可能導致某個值已被選定卻沒有任何 learner 得知，而 acceptor 故障也可能讓人無法判定是否真有多數派接受過某提案，此時 learner 只能等到後續有新提案被選定時才會學到那個值。",
+      "模型假設非拜占庭故障、訊息不會被竄改，這是被當作前提直接寫下而非被論證的；要容忍惡意或會竄改內容的參與者，需要完全不同的協定，這由後來的拜占庭協議研究（如 PBFT）補上。",
+      "後續工作揭露了這篇十一頁短文留給實作者多少空白：Chubby 團隊的 Paxos Made Live（PODC 2007）指出，要把這份描述變成生產系統，還得補上大量未被規範的工程——磁碟損毀處理、master lease、快照與成員管理；Ongaro 與 Ousterhout 更是以「Paxos、尤其是第三節速寫的多實例版本，依然難懂且難以正確實作」為前提設計了 Raft（USENIX ATC 2014）。"
+    ],
+    "legacy": "Paxos Made Simple 才是業界真正讀進去的那個 Paxos 版本，而它的狀態機那一節，等於是後來幾乎所有 replicated log 的設計藍圖。Google 的 Chubby 鎖服務（Burrows, OSDI 2006）實作的就是這套多實例設計，成為 GFS 與 Bigtable 底下的協調與 metadata 層，其後續論文 Paxos Made Live 則把這篇筆記留給實作者的空白一項項列了出來。Spanner 在每個 tablet 的複本之上跑一個 Paxos 狀態機，Megastore 則是每個 entity group 跑一個，兩者用的都是這裡描述的「領導者即 distinguished proposer、每個 log 格子一個實例」結構。ZooKeeper 的 Zab 協定沿用了同樣的「領導者加上有序日誌」形狀；Raft 更是明白地以「比這個演算法更好懂的替代品」為目標而寫，同時保留了多數派 quorum、以單調遞增的 term 取代提案編號，以及對日誌空洞的處理紀律——etcd、CockroachDB、TiDB、Consul 與 Kafka 的 KRaft 都是 Raft 的後代，因此也是 Paxos 隔一代的後代。Cassandra 的 lightweight transactions 則是每個 compare-and-set 操作跑一輪 Paxos，把 prepare 與 accept 兩階段直接暴露給應用開發者。這篇筆記固定下來的詞彙——proposer、acceptor、learner、prepare 與 accept 階段、quorum、實例、以及用 no-op 補洞——如今已是討論共識時的預設語言。",
+    "terms": [
+      {
+        "t": "Acceptor",
+        "d": "可以接受帶編號提案的角色之一，其持久狀態承載了整個演算法的記憶。只有當多數派 acceptor 接受了同一個帶編號的提案，該值才算被選定。"
+      },
+      {
+        "t": "Learner",
+        "d": "唯一任務是查出哪個值被選定的角色，它的行為永遠不影響安全性。在實作中，選出的領導者同時兼任 distinguished learner，負責通知其他人。"
+      },
+      {
+        "t": "Proposal（提案）",
+        "d": "由一個唯一的自然數提案編號與一個值組成的配對。編號是全序的，且取自各提案者互不相交的編號集合，因此兩個提案者絕不會發出編號相同的提案。"
+      },
+      {
+        "t": "Chosen（被選定）",
+        "d": "當某個帶著值 v 的提案被多數派 acceptor 接受，該提案及其值就算被選定。前後可能有多個提案被選定，但 P2 保證它們必定帶著同一個值。"
+      },
+      {
+        "t": "Prepare request",
+        "d": "第一階段送出、帶著編號 n 的訊息。它向每個 acceptor 索取一個承諾——今後不再接受編號小於 n 的提案——同時要求回報該 acceptor 已接受過的最高編號提案。"
+      },
+      {
+        "t": "Accept request",
+        "d": "第二階段送出、要求 acceptor 接受編號 n、值為 v 之提案的訊息。這個值要嘛被第一階段的回覆逼定，要嘛在沒有人回報任何已接受提案時由提案者自由決定。"
+      },
+      {
+        "t": "P2c",
+        "d": "提案者發出編號 n、值 v 的提案時必須維持的不變式：存在某個多數派 S，其中沒有 acceptor 接受過編號小於 n 的提案，或者 v 就是 S 內接受過的、編號小於 n 之提案中編號最高者的值。維持 P2c 是整個演算法唯一的安全性義務。"
+      },
+      {
+        "t": "Distinguished proposer",
+        "d": "被選出來、唯一會嘗試發出提案的提案者，在實作中就稱為 leader（領導者）。它存在的目的純粹是確保進展，缺席或同時出現多個只會犧牲活性，絕不會破壞安全性。"
+      },
+      {
+        "t": "Instance（實例）",
+        "d": "共識演算法的一次完整執行。狀態機實作會跑一連串實例，第 i 個實例選定的值就是第 i 個指令，序列中的空洞則用 no-op 指令填補。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "The Paxos algorithm, when presented in plain English, is very simple.",
+        "cite": "摘要"
+      },
+      {
+        "q": "Instead of trying to predict the future, the proposer controls it by extracting a promise that there won't be any such acceptances.",
+        "cite": "§2.2"
+      },
+      {
+        "q": "Election of a single leader is needed only to ensure progress.",
+        "cite": "§3"
+      }
+    ]
+  }
+}

@@ -1,0 +1,283 @@
+{
+  "slug": "aries",
+  "en": {
+    "title": "ARIES: A Transaction Recovery Method Supporting Fine-Granularity Locking and Partial Rollbacks Using Write-Ahead Logging",
+    "authors": "C. Mohan, Don Haderle, Bruce Lindsay, Hamid Pirahesh, et al. (IBM Almaden Research Center and IBM Santa Teresa Laboratory)",
+    "venue": "ACM Transactions on Database Systems 17(1), March 1992, pages 94-162",
+    "oneLiner": "ARIES made crash recovery correct and fast under record-level locking by repeating history, then undoing losers with redo-only compensation records.",
+    "tldr": "ARIES is a write-ahead-logging recovery method that makes crash recovery correct in the presence of record-level locking, operation logging, and variable-length records. Its central move is counter-intuitive: during restart it first repeats history, redoing every logged update that is missing from a page, including updates made by transactions that never committed, and only then rolls the losers back. Repeating history restores the page LSN stamped in each page to a true description of that page's state, which is what makes it safe to undo operations logically and to log increments rather than before-images. Rollback work is itself logged, as redo-only compensation log records (CLRs) whose UndoNxtLSN pointer skips over already-undone records, so a transaction's undo cost is bounded no matter how many nested rollbacks or restart failures occur. Restart is three passes over the log, analysis then redo then undo, driven by a fuzzy checkpoint that forces no pages and only records the dirty-page table and transaction table.",
+    "context": "By the late 1980s the two dominant recovery lineages both had a hole in them. System R and SQL/DS used shadow pages: recovery started from an action-consistent shadow version of the whole database, so there were no page LSNs, no compensation records, and no logging of index or space-management changes, at the cost of very expensive checkpoints, lost clustering, and lock-step recovery of related objects. WAL-based products such as DB2, IMS, Encompass, and NonStop SQL had adopted WAL but carried over System R paradigms, notably selective redo, in which restart redoes only the updates of committed and in-doubt transactions. Selective redo worked in those systems only because they locked at page granularity or logged physical byte ranges, and it produced pathological logging: DB2 and Encompass would compensate their own compensation records, so repeated failures during restart could grow the log exponentially. Meanwhile customers wanted record-level locking, hot-spot lock modes such as increment and decrement, variable-length records without offline reorganization, and restart fast enough for hot standbys, and none of the existing methods delivered all of that together.",
+    "problem": [
+      "Selective redo is unsafe with fine-granularity locking: if a nonloser's update to a page is redone after a loser's earlier update to the same page, the page LSN is pushed past the loser's LSN, and the undo pass can no longer tell whether the loser's update is actually present on the page.",
+      "Reversing the order does not help either: if undo runs before redo, as in System R, the CLR written during undo raises the page LSN above a later committed update's LSN, so that committed update is never redone and durability is violated.",
+      "Operation logging, which is what semantically rich lock modes such as increment and decrement require, is intolerant of imprecision: redoing an operation already present in a page or undoing one that is absent silently corrupts the data, unlike value logging where such repeats are idempotent.",
+      "Existing WAL systems logged rollback work in ways that did not terminate cleanly: DB2, Encompass, and AS/400 undo CLRs and so write compensations for compensations, and IMS undoes the same non-CLR more than once, giving unbounded log growth under nested rollbacks or repeated failures during restart.",
+      "Flexible storage management for variable-length records demands that a page be garbage-collected by moving records within it without locking or logging those moves, which rules out the physical byte-range locking and logging used by IMS, VAX DBMS, and VAX Rdb/VMS.",
+      "A no-steal buffer policy is not an escape hatch: under record locking a hot page may permanently contain some uncommitted update and therefore never be written out, forcing the system either to quiesce the page or to pay an enormous restart redo cost."
+    ],
+    "ideas": [
+      {
+        "name": "Repeating history before undo",
+        "body": "The redo pass of ARIES reapplies every logged update whose effect is missing from the page on disk, without regard to whether the writing transaction committed, aborted, or was still running at the crash. This reestablishes the exact database state as of the moment of failure, including the uncommitted work of loser transactions and including the compensations written during rollbacks that were in flight. The reason this matters is that it makes the page LSN an honest description of the page again, so the undo pass never has to ask whether an update is present: it just undoes unconditionally, walking the transaction's backward chain. As the paper puts it, without repeating history the page LSN is no longer a true indicator of the state of the page, and that is precisely why selective redo breaks under record locking."
+      },
+      {
+        "name": "One page LSN as the state variable",
+        "body": "Every database page carries a single field, the page LSN, holding the LSN of the log record describing the most recent update to that page, and every log record's LSN is monotonically increasing. This single value is the whole correlation mechanism between the log and the physical state of the data, and it is what gives idempotence of redo without imposing any constraints on the data itself. Contrast Encompass and NonStop SQL, which require every record to have a unique key so that a misapplied undo can be detected, or DB2, which needs an extra LSN per minipage when an index leaf is subdivided. ARIES deliberately refuses per-object LSNs because they waste and fragment page space and cannot cope with deleted or variable-length objects."
+      },
+      {
+        "name": "Redo-only CLRs chained by UndoNxtLSN",
+        "body": "Every update performed during a rollback, whether a normal rollback, a partial rollback to a savepoint, or restart undo, is itself logged as a compensation log record. A CLR in ARIES is never undone, so it needs to carry redo information only, and it carries an UndoNxtLSN pointer set to the PrevLSN of the record it just compensated. Following that pointer during a later rollback jumps straight over everything already undone, so a non-CLR is never undone twice and a CLR is never compensated. The consequence is a hard bound on logging: a rolled back transaction writes exactly as many CLRs as it wrote undoable records going forward, however many nested rollbacks or restart crashes intervene."
+      },
+      {
+        "name": "Page-oriented redo with logical undo",
+        "body": "Redo in ARIES is always page-oriented: the log record names the page, that page is fetched, and nothing else in the database, no catalog descriptor and no index traversal, is consulted. Undo, by contrast, is allowed to be logical and may touch a page different from the one originally modified. The motivating case is a key inserted on page 10 of a B-tree by an uncommitted transaction and then moved to page 20 by another transaction that splits the leaf; the first transaction's rollback retraverses the tree, deletes the key from page 20, and writes a CLR describing that deletion. Because the CLR describes what actually happened rather than the inverse of the original action, the resulting state remains page-redoable, which is what buys both high concurrency and recovery independence between pages."
+      },
+      {
+        "name": "Fuzzy checkpoints and the Dirty Pages table",
+        "body": "A checkpoint in ARIES writes a begin-chkpt record, then an end-chkpt record containing the transaction table and the buffer pool dirty-pages table, and then stores the begin-chkpt LSN in a master record; no dirty page is ever forced. Each dirty-pages entry pairs a page identifier with a RecLSN, the end-of-log LSN at the moment the clean page was first fixed for modification, which bounds how far back updates for that page might be missing from disk. The minimum RecLSN over the table is the RedoLSN, the point from which the redo pass must start, and the table also filters which pages redo needs to touch at all. Because the checkpoint is fuzzy, the table may be gathered a hundred entries at a time under separate latch acquisitions, and staleness is harmless because analysis also folds in every log record written since the begin-chkpt."
+      },
+      {
+        "name": "Nested top actions via a dummy CLR",
+        "body": "Some updates, canonically a file extension whose new space other transactions immediately start using, must survive even if the enclosing transaction aborts, yet must still be atomic in themselves. ARIES gets this without starting an independent transaction, which would cost a commit force and could deadlock against its own parent. The transaction remembers the LSN of its last log record, performs the actions with ordinary undo-redo log records, and on completion writes a dummy CLR whose UndoNxtLSN points back to that remembered LSN. A later rollback of the enclosing transaction follows the dummy CLR's pointer and jumps clean over the whole sequence, while a crash before the dummy CLR is written leaves ordinary undoable records that get rolled back normally. This trick works only because history is repeated."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "Log records and the page structure",
+        "body": "A log record carries its LSN, a Type (update, compensation, prepare, rollback, end, OSfile-return), the TransID, a PrevLSN pointing to the previous log record of the same transaction, a PageID for update and compensation records, and the redo and/or undo Data. PrevLSN is zero in the first record of a transaction, so no explicit begin-transaction record is needed. UndoNxtLSN appears only in CLRs and holds the PrevLSN of the record being compensated, or zero when nothing is left to undo. Data may be logical: only changed fields need logging, free-space bookkeeping on the page need not be logged at all, and for increment or decrement operations the operation code and the delta suffice instead of before and after images. Every page holds exactly one page LSN, the LSN of the most recent update or CLR applied to it."
+      },
+      {
+        "h": "The normal update path",
+        "body": "To update a record the transaction first locks the record, fixes the page in the buffer pool, X-latches it, performs the update, appends the log record, copies the log record's LSN into the page LSN and into the transaction table, then unlatches and unfixes. The latch is deliberately held across the call to the logger so that the order of log records for a page matches the order of updates on that page, which is what makes physical redo of derived fields safe under repeating history. Latches, not locks, provide physical page consistency, and at most two page latches are held at once, so a transaction never waits on a latch inside a deadlock cycle. When the record identity is not known until the page is examined, as during an insert, the lock is requested conditionally while the latch is held, and if it is not granted the latch is dropped, the lock requested unconditionally, the page relatched, and the previously verified conditions rechecked."
+      },
+      {
+        "h": "Savepoints, rollback, and the CLR chain",
+        "body": "Establishing a savepoint just remembers SaveLSN, the LSN of the transaction's most recent log record, in virtual storage; DB2-style systems set one before every updating SQL statement to get statement-level atomicity. ROLLBACK takes a SaveLSN and a TransID and walks backward: a non-CLR is undone, a CLR is written whose UndoNxtLSN is that record's PrevLSN, and the walk continues from PrevLSN; a CLR encountered on the way is not undone, and the walk continues from its UndoNxtLSN; redo-only records are skipped. No locks are acquired during rollback and only latches are taken, so a rolling-back transaction cannot become a deadlock victim. Because a given object's first update is undone exactly once, its lock can be released as soon as that CLR is written, which makes it feasible to break a deadlock with a partial rollback rather than a total one."
+      },
+      {
+        "h": "Analysis pass",
+        "body": "Restart reads a master record to find the begin-chkpt of the last complete checkpoint and scans forward to the end of the log. It seeds the transaction table and dirty-pages table from the end-chkpt record, then for each subsequent record updates LastLSN and UndoNxtLSN for the transaction, inserts any page not already in the dirty-pages table with the current LSN as its RecLSN, sets state to prepared on a prepare record and unprepared on a rollback record, deletes the entry on an end record, and drops all pages of a returned file on an OSfile-return record. Transactions left with state unprepared and UndoNxtLSN zero had fully rolled back before the crash but lack an end record, so analysis writes one and removes them. The pass outputs the loser list, the dirty-pages table, and RedoLSN, the minimum RecLSN in that table; if the table is empty the redo pass is skipped entirely. The pass is an optimization, not a requirement, and the OS/2 Extended Edition implementation of ARIES has no analysis pass at all."
+      },
+      {
+        "h": "Redo pass",
+        "body": "Starting at RedoLSN the log is scanned forward. A redoable update or compensation record is a candidate only if its PageID is in the dirty-pages table and its LSN is greater than or equal to that entry's RecLSN; otherwise it is skipped without any I/O, which is how RecLSN limits the number of pages read. For a candidate the page is fixed and X-latched and its page LSN compared with the log record's LSN; if the page LSN is smaller the update is applied and the page LSN set to the log record's LSN, and if not, the entry's RecLSN is advanced to the page LSN plus one because the page evidently reached disk after the checkpoint. Nothing is logged during redo, which is what allows aggressive parallelism: the dirty-pages table lets the system issue asynchronous reads for all needed pages up front and hand per-page queues of log records to separate processes, since reordering across pages is harmless as long as a single page's updates are reapplied in log order."
+      },
+      {
+        "h": "Undo pass",
+        "body": "The undo pass rolls back all losers in a single backward sweep, repeatedly picking the maximum UndoNxtLSN among the still-unfinished unprepared transactions and processing that record. The dirty-pages table is not consulted and the page LSN is not compared, because history has already been repeated and the update is therefore known to be present. Undoing an update writes a CLR, stamps the CLR's LSN into the page and into LastLSN, and sets the transaction's UndoNxtLSN to the undone record's PrevLSN; reaching PrevLSN zero means the transaction is fully undone, so an end record is written and the entry removed. A CLR encountered during the sweep contributes only its UndoNxtLSN. Undo can be parallelized, but a single transaction must be handled entirely by one process because of the UndoNxtLSN chaining; after undo, locks are reacquired for prepared transactions and a checkpoint is taken."
+      },
+      {
+        "h": "Checkpoints during restart and media recovery",
+        "body": "ARIES can checkpoint in the middle of restart, which bounds the damage of a crash during recovery. After analysis the checkpoint simply records the analysis-time tables; during redo the buffer manager updates the restart dirty-pages table by setting a written page's RecLSN to the LSN up to which all records have been processed; at the start of undo the restart table becomes the buffer pool table, is cleaned of non-resident pages, and is maintained as in normal operation. Media recovery uses a fuzzy image copy taken directly from nonvolatile storage, concurrently with updates and therefore possibly containing uncommitted data, tagged with the begin-chkpt of the most recent complete checkpoint. The media recovery redo point is the minimum of the RecLSNs of that entity's dirty pages in that checkpoint and the begin-chkpt LSN itself; recovery reloads the copy, redoes forward from that point, and then undoes any in-progress transactions that touched the entity. Because every page's change is logged individually, a single damaged page can be restored from an image copy and rolled forward alone, and DB2 uses the same idea to repair a page corrupted by an abnormally terminating process, detected by a bit set in the page header while the page is latched for update."
+      }
+    ],
+    "evidence": [
+      "Bounded rollback logging: for a rolled back transaction the number of CLRs written equals exactly the number of undoable log records written during its forward processing, and this holds even under nested rollbacks and repeated failures during restart, whereas the paper reports that in Encompass and DB2, which undo CLRs, the number of log records written under repeated restart failures grows exponentially in the worst case, and grows linearly in IMS and in Schwarz's operation logging method.",
+      "Because CLRs are never undone they carry redo information only, so on average the log space consumed by rolling a transaction back is half the space consumed by its forward processing.",
+      "Permanent nonvolatile space overhead is one LSN per page and nothing else, versus DB2, which must keep an additional LSN for each of the 2 to 16 minipages a user may divide an index leaf page into, fragmenting the space available for keys.",
+      "In the no-conflict case acquiring and releasing a latch costs tens of instructions against hundreds for a lock, a transaction holds at most two or three latches at a time and at most two page latches simultaneously, and since no locks at all are acquired during rollback a rolling-back transaction can never be involved in a deadlock.",
+      "Restart requires only one backward traversal of the log, the undo pass, and media recovery requires only one forward traversal, which matters when part of the log lives on tape; the redo pass reads only pages listed in the dirty-pages table whose RecLSN does not exceed the log record's LSN.",
+      "A simulation study of ARIES cited by the authors reports fast recovery even with long intercheckpoint intervals and states that the difference between mean transaction response time and the duration a transaction would take alone in a never-failing system is negligibly small, evidence that the recovery method composes well with fine-granularity locking."
+    ],
+    "limits": [
+      "Conceded in the paper: repeating history redoes updates of loser transactions that will immediately be undone, so some redo work and some page dirtying is provably unnecessary; the authors point to follow-on work that restricts how much history is repeated for losers.",
+      "Conceded: deferred or selective restart breaks down when a loser transaction needs a logical undo on an offline object, because the affected page cannot be predicted; for the high-concurrency index methods of ARIES/IM one cannot even predict in advance whether page-oriented undo will suffice, so such transactions must be stopped and finished later while holding their locks.",
+      "Conceded: the space reservation problem, keeping space freed by an uncommitted delete from being consumed by another transaction, is explicitly left to a separate paper, and undo parallelism is limited because the UndoNxtLSN chain forces one process to handle a whole transaction.",
+      "Conceded: the paper covers a single-site log and does not treat message logging and recovery, and nested transactions, shared-disk data sharing, and index-specific concurrency all required separate follow-on papers rather than falling out of ARIES directly.",
+      "Exposed by later work: ARIES ties recovery to in-place update with undo logging, which is a poor fit for multiversion engines that keep old versions in the data itself; PostgreSQL, for example, uses ARIES-style physiological WAL and per-page LSNs but has no undo pass at all, relying on MVCC visibility and vacuum instead."
+    ],
+    "legacy": "ARIES became the default answer to crash recovery in relational engines, and the paper itself lists implementations in IBM's OS/2 Extended Edition Database Manager, DB2, Workstation Data Save Facility/VM, Starburst and QuickSilver, plus the University of Wisconsin's EXODUS and Gamma database machine. The same group extended it into ARIES/KVL and ARIES/IM for B-tree key-value and index-management concurrency and ARIES/LHS for hash-based storage, which is where the logical-undo machinery really pays off. Microsoft SQL Server implements ARIES directly, with analysis, redo, and undo phases named as such, and its later constant-time recovery work is built on top of that structure. InnoDB in MySQL inherits the core apparatus, a per-page LSN, write-ahead redo logging with a checkpoint LSN, fuzzy checkpointing, and separate undo information for rollback. PostgreSQL took the physiological WAL and per-page LSN but deliberately dropped the undo pass, using MVCC and vacuum in its place, which is the clearest evidence of where the design's boundary lies. The vocabulary the paper coined, LSN, page LSN, CLR, RecLSN, dirty-page table, repeating history, fuzzy checkpoint, is now the standard textbook language for recovery, and log-centric cloud designs such as Amazon Aurora, which treats the redo log as the database and ships log records instead of pages, are recognizable descendants of ARIES's insistence that the log, not the data page, is the authoritative record of history.",
+    "terms": [
+      {
+        "t": "LSN (log sequence number)",
+        "d": "A monotonically increasing identifier assigned to every log record when it is appended, typically the record's logical address in the ever-growing log. It is the universal currency for ordering and for correlating log positions with page states."
+      },
+      {
+        "t": "page LSN",
+        "d": "A field in every database page holding the LSN of the log record describing the most recent update applied to that page, whether a regular update or a CLR. Comparing it with a log record's LSN is how ARIES decides whether an update is already reflected in the page."
+      },
+      {
+        "t": "CLR (compensation log record)",
+        "d": "The log record written to describe an update performed during a rollback. In ARIES a CLR is redo-only and is never itself undone, so it needs no before-image and never triggers a compensation of its own."
+      },
+      {
+        "t": "UndoNxtLSN",
+        "d": "A field present only in CLRs, holding the PrevLSN of the log record that CLR compensated, that is, the next record of the transaction still to be undone. Following it during a later rollback skips over everything already undone."
+      },
+      {
+        "t": "RecLSN (recovery LSN)",
+        "d": "The value recorded with a page in the dirty-pages table when a clean page is first fixed with intent to modify, equal to the end-of-log LSN at that moment. It marks the earliest point in the log from which updates to that page might be missing on nonvolatile storage."
+      },
+      {
+        "t": "Repeating history",
+        "d": "The ARIES restart discipline of redoing every logged update missing from a page before any rollback begins, including updates of transactions that never committed. It restores the database to its exact state at the moment of failure so that undo can proceed unconditionally."
+      },
+      {
+        "t": "Loser transaction",
+        "d": "A transaction that had neither committed nor reached the in-doubt state of two-phase commit when the system failed. Losers' updates are redone during the redo pass like everyone else's and then rolled back in the undo pass."
+      },
+      {
+        "t": "Nested top action",
+        "d": "A subsequence of a transaction's actions that must not be undone once it completes, even if the enclosing transaction rolls back, while still being atomic in itself. ARIES implements it by writing a dummy CLR at the end whose UndoNxtLSN points back to before the sequence started."
+      },
+      {
+        "t": "Latch",
+        "d": "A cheap semaphore-like primitive used to guarantee physical consistency of a page while it is read or modified, as distinct from a lock, which guarantees logical consistency of data. Latches are held briefly, are not tracked by the deadlock detector, and are requested so as never to participate in deadlocks."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "We introduce the paradigm of repeating history to redo all missing updates before performing the rollbacks of the loser transactions during restart after a system failure.",
+        "cite": "Abstract"
+      },
+      {
+        "q": "By not repeating history, the page LSN is no longer a true indicator of the current state of the page.",
+        "cite": "§10.1"
+      },
+      {
+        "q": "In brief, ARIES accomplishes the goals that we set out with by logging all updates on a per-page basis, using an LSN on every page for tracking page state, repeating history during restart recovery before undoing the loser transactions, and chaining the CLRs to the predecessors of the log records that they compensated.",
+        "cite": "§13"
+      }
+    ]
+  },
+  "zh": {
+    "title": "ARIES: A Transaction Recovery Method Supporting Fine-Granularity Locking and Partial Rollbacks Using Write-Ahead Logging",
+    "authors": "C. Mohan、Don Haderle、Bruce Lindsay、Hamid Pirahesh 等（IBM Almaden Research Center 與 IBM Santa Teresa Laboratory）",
+    "venue": "ACM Transactions on Database Systems 17(1)，1992 年 3 月，第 94-162 頁",
+    "oneLiner": "ARIES 以「重演歷史」再搭配 redo-only 的補償日誌，讓細粒度鎖定下的當機復原同時做到正確與快速。",
+    "tldr": "ARIES 是一套以 write-ahead logging 為基礎的復原方法，目標是在記錄層級鎖定、操作式日誌（operation logging）與變動長度記錄並存的環境下，仍能保證當機復原的正確性。它最關鍵、也最違反直覺的一步是：重啟時先重演歷史（repeating history），把所有尚未反映在頁面上的已記錄更新全部 redo，連未提交交易的更新也一併重做，之後才回滾 loser 交易。重演歷史讓每一頁上的 page LSN 重新成為該頁狀態的忠實描述，這正是邏輯 undo 與「只記錄增減量而非前後影像」得以安全成立的前提。回滾過程本身也要寫日誌，寫成 redo-only 的補償日誌記錄（CLR），其 UndoNxtLSN 指標會直接跳過已經 undo 過的記錄，因此無論巢狀回滾或重啟途中再次當機幾次，一筆交易的 undo 成本都有上界。重啟流程就是對日誌做三趟掃描：analysis、redo、undo，並由一種不強制寫出任何髒頁、只記下 dirty pages 表與交易表的 fuzzy checkpoint 來驅動。",
+    "context": "到 1980 年代末，兩條主流的復原技術路線都各有破口。System R 與 SQL/DS 走 shadow page：復原從整個資料庫的 action-consistent 影子版本開始，因此不需要 page LSN、不寫補償記錄，索引與空間管理的變更也完全不記日誌，代價是 checkpoint 極其昂貴、資料實體叢集性被破壞，且相關物件必須同步、鎖步地一起復原。DB2、IMS、Encompass、NonStop SQL 等以 WAL 為基礎的產品雖然採用了 WAL，卻沿用了 System R 的思維，其中最關鍵的就是 selective redo：重啟時只重做已提交與 in-doubt 交易的更新。selective redo 在那些系統中之所以能運作，靠的是頁層級鎖定或位元組範圍的實體式日誌；而它帶來的日誌行為相當病態：DB2 與 Encompass 會去 undo 自己寫的補償記錄，於是重啟過程中反覆當機時，日誌量在最壞情況下呈指數成長。與此同時，客戶要的是記錄層級鎖定、能處理 hot spot 的 increment/decrement 鎖模式、不必離線重組的變動長度記錄，以及快到足以支撐 hot standby 的重啟速度——當時沒有任何一套方法能同時滿足這些需求。",
+    "problem": [
+      "selective redo 在細粒度鎖定下並不安全：若某個非 loser 交易對某頁的更新在 loser 交易的更新之後被 redo，page LSN 會被推高到超過 loser 的 LSN，undo 階段便再也無法判斷 loser 的更新究竟有沒有落在該頁上。",
+      "把兩趟順序對調也救不了：如同 System R 先 undo 再 redo，undo 時寫出的 CLR 會把 page LSN 推高到某個後來已提交更新的 LSN 之上，導致該已提交更新永遠不會被 redo，直接違反持久性。",
+      "支撐 increment/decrement 這類語意豐富鎖模式所需的操作式日誌完全不容許模糊：重做一個頁面上已存在的操作，或撤銷一個頁面上根本不存在的操作，都會悄悄破壞資料；這和值式日誌（value logging）不同，後者這類重複動作是幂等的。",
+      "既有 WAL 系統記錄回滾動作的方式無法乾淨收斂：DB2、Encompass 與 AS/400 會 undo CLR，於是替補償記錄再寫補償記錄；IMS 則會把同一筆非 CLR 記錄 undo 好幾次。在巢狀回滾或重啟途中反覆當機時，日誌量因此沒有上界。",
+      "要有彈性地管理變動長度記錄的儲存空間，就必須能在頁內搬移記錄做垃圾回收，而且搬移既不加鎖也不寫日誌；這直接排除了 IMS、VAX DBMS 與 VAX Rdb/VMS 採用的位元組範圍鎖定與實體式日誌。",
+      "no-steal 緩衝策略並不是脫身之計：在記錄鎖定下，一個熱門頁面可能永遠含有某筆未提交的更新，因而永遠寫不回磁碟，系統只能在「暫停該頁上的所有活動」與「付出巨大的重啟 redo 成本」之間二選一。"
+    ],
+    "ideas": [
+      {
+        "name": "先重演歷史，再進行 undo",
+        "body": "ARIES 的 redo 階段會把所有在磁碟頁面上缺席的已記錄更新全部重新套用，完全不看寫入這筆更新的交易究竟是提交、中止，或當機當下仍在執行。這等於把資料庫還原到系統失效那一瞬間的精確狀態，包含 loser 交易的未提交更新，也包含當機時正在進行中的回滾所寫下的補償記錄。這一步之所以重要，是因為它讓 page LSN 重新成為頁面狀態的誠實描述，於是 undo 階段根本不必再判斷某筆更新是否存在，只要沿著交易的反向鏈無條件撤銷即可。論文自己的說法是：不重演歷史，page LSN 就不再是頁面當前狀態的真實指標——這正是 selective redo 在記錄鎖定下失效的根本原因。"
+      },
+      {
+        "name": "以單一 page LSN 作為狀態變數",
+        "body": "每個資料庫頁面只帶一個欄位 page LSN，內容是描述該頁最近一次更新的那筆日誌記錄的 LSN，而所有日誌記錄的 LSN 都是單調遞增的。這一個值就是日誌與資料實體狀態之間的全部關聯機制，也正是它讓 redo 具備幂等性，同時不對資料本身施加任何限制。對照之下，Encompass 與 NonStop SQL 要求每筆記錄都有唯一鍵，才能偵測出誤套用的 undo；DB2 則在把索引葉頁切成 minipage 時，必須為每個 minipage 額外維護一個 LSN。ARIES 刻意不採用每物件一個 LSN 的做法，因為那會浪費並切碎頁內空間，而且無法妥善處理已刪除物件與變動長度物件。"
+      },
+      {
+        "name": "redo-only 的 CLR 以 UndoNxtLSN 串接",
+        "body": "回滾期間執行的每一次更新——不論是一般回滾、回到 savepoint 的部分回滾，還是重啟時的 undo——本身都要寫成補償日誌記錄。ARIES 的 CLR 永遠不會被 undo，因此只需要帶 redo 資訊，並且帶一個 UndoNxtLSN 指標，指向它剛剛補償掉的那筆記錄的 PrevLSN。日後回滾時沿著這個指標走，就會直接跳過所有已經撤銷的內容，於是同一筆非 CLR 記錄不會被 undo 兩次，CLR 也永遠不會被補償。其結果是日誌量有了硬性上界：一筆被回滾的交易所寫的 CLR 數量，恰好等於它在正向處理時寫下的可撤銷記錄數量，中間夾了多少層巢狀回滾或幾次重啟當機都不影響。"
+      },
+      {
+        "name": "頁面導向的 redo 搭配邏輯 undo",
+        "body": "ARIES 的 redo 一律是頁面導向的：日誌記錄指名了頁面，就把那一頁取進來處理，資料庫中其他任何東西——目錄描述子、索引走訪——一概不需碰。undo 則相反，允許是邏輯的，甚至可以動到與原始更新不同的頁面。最典型的例子是：某未提交交易在 B-tree 的第 10 頁插入一個鍵，另一個交易分裂該葉頁把這個鍵搬到第 20 頁；第一個交易回滾時會重新走訪索引樹，從第 20 頁刪除該鍵，並寫下描述這次刪除的 CLR。因為 CLR 描述的是「實際發生了什麼」，而不是原始動作的反向操作，所產生的狀態仍然可以用頁面導向的方式 redo——這正是高並行度與頁面間復原獨立性的來源。"
+      },
+      {
+        "name": "fuzzy checkpoint 與 dirty pages 表",
+        "body": "ARIES 的 checkpoint 先寫一筆 begin-chkpt 記錄，再寫一筆 end-chkpt 記錄，內含交易表與緩衝池的 dirty pages 表，最後把 begin-chkpt 的 LSN 存進 master record；全程不強制寫出任何髒頁。dirty pages 表的每筆條目由頁面識別碼與 RecLSN 組成，RecLSN 是該乾淨頁面首次被以修改意圖 fix 住那一刻的 end-of-log LSN，用來界定該頁最早可能從哪裡開始有更新尚未落到磁碟。整張表 RecLSN 的最小值就是 RedoLSN，也就是 redo 階段的起點；這張表同時也用來篩選 redo 究竟需要碰哪些頁面。因為 checkpoint 是模糊的，這張表可以分批（例如每次取 latch 檢查 100 筆）蒐集，資訊略微過期也無妨，因為 analysis 階段還會把 begin-chkpt 之後寫下的所有日誌記錄一併納入計算。"
+      },
+      {
+        "name": "以 dummy CLR 實作 nested top action",
+        "body": "有些更新——最典型的是檔案擴充，其新增空間會立刻被其他交易使用——即使外層交易中止也必須保留下來，但它本身仍要具備原子性。ARIES 不需要為此另起一個獨立交易（那要付出強制寫日誌的成本，還可能與自己的父交易發生鎖衝突）。做法是：交易先記住自己最後一筆日誌記錄的 LSN，接著用一般的 undo-redo 日誌記錄執行這串動作，完成時寫下一筆 dummy CLR，其 UndoNxtLSN 指回先前記住的那個 LSN。日後外層交易回滾時，沿著 dummy CLR 的指標就直接跳過整段動作；而若在 dummy CLR 寫出之前當機，留下的就是一般可撤銷記錄，會被正常回滾掉。這個技巧成立的前提，就是重演歷史。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "日誌記錄格式與頁面結構",
+        "body": "一筆日誌記錄帶有自己的 LSN、Type（update、compensation、prepare、rollback、end、OSfile-return）、TransID、指向同一交易前一筆日誌記錄的 PrevLSN、update 與 compensation 記錄才有的 PageID，以及 redo 與／或 undo 的 Data。交易的第一筆記錄其 PrevLSN 為零，因此不需要額外的 begin transaction 記錄。UndoNxtLSN 只出現在 CLR 中，內容是被補償記錄的 PrevLSN，若已無記錄需要撤銷則為零。Data 可以是邏輯性的：只需記錄變動的欄位，頁內可推導的資訊（如剩餘空間量）完全不必記，increment/decrement 類操作只要記操作型別與增減量，不需要前後影像。每個頁面只有一個 page LSN，內容是最近套用其上的更新或 CLR 的 LSN。"
+      },
+      {
+        "h": "正常更新路徑",
+        "body": "要更新一筆記錄，交易依序：鎖住該記錄、把頁面 fix 進緩衝池、以 X 模式加 latch、執行更新、把日誌記錄 append 到日誌、把該日誌記錄的 LSN 寫進 page LSN 與交易表，最後 unlatch 並 unfix。呼叫 logger 期間 latch 是刻意持有的，這樣同一頁面的日誌順序才會與該頁上實際的更新順序一致；在重演歷史的前提下，這是衍生欄位能安全做實體 redo 的關鍵。提供頁面實體一致性的是 latch 而非鎖，且同時最多只持有兩個頁面 latch，因此交易不會在死結環路中等待 latch。有些情況（例如 insert）要先檢視頁面才知道記錄識別碼，此時會在持有 latch 的狀態下以 conditional 方式請求鎖；若未立即取得，就先釋放 latch、改以 unconditional 方式請求鎖，取得後重新加 latch，並重新檢查先前已驗證過的條件。"
+      },
+      {
+        "h": "savepoint、回滾與 CLR 鏈",
+        "body": "建立 savepoint 只是把 SaveLSN（交易最近一筆日誌記錄的 LSN）記在虛擬記憶體中；DB2 一類系統會在每個可能更新資料的 SQL 敘述前建立一個，用以提供敘述層級的原子性。ROLLBACK 例程接收 SaveLSN 與 TransID 後反向走訪：遇到非 CLR 就撤銷它，並寫下 UndoNxtLSN 等於該記錄 PrevLSN 的 CLR，再從 PrevLSN 繼續；途中遇到 CLR 則不撤銷，直接從其 UndoNxtLSN 繼續；redo-only 記錄一律略過。回滾期間完全不取鎖、只取 latch，因此正在回滾的交易不可能成為死結犧牲者。又因為某個物件的第一筆更新只會被撤銷一次，該 CLR 一寫出就能立刻釋放該物件的鎖，這讓「以部分回滾而非整筆回滾來化解死結」成為可行選項。"
+      },
+      {
+        "h": "analysis 階段",
+        "body": "重啟先讀 master record 找到最後一次完整 checkpoint 的 begin-chkpt，然後往前掃到日誌結尾。它以 end-chkpt 記錄初始化交易表與 dirty pages 表，接著逐筆處理後續記錄：更新該交易的 LastLSN 與 UndoNxtLSN；若頁面尚未出現在 dirty pages 表中，就以當前 LSN 作為 RecLSN 插入；遇 prepare 記錄把狀態設為 prepared，遇 rollback 記錄設回 unprepared；遇 end 記錄刪除該筆條目；遇 OSfile-return 記錄則把該檔案的所有頁面從表中移除。掃描結束後，狀態為 unprepared 且 UndoNxtLSN 為零的交易，代表當機前已完全回滾卻缺少 end 記錄，analysis 會補寫一筆並移除該條目。這一趟輸出 loser 清單、dirty pages 表，以及等於表中最小 RecLSN 的 RedoLSN；若表為空，redo 階段可整個略過。analysis 是最佳化而非必要，OS/2 Extended Edition 的 ARIES 實作就完全沒有 analysis 階段。"
+      },
+      {
+        "h": "redo 階段",
+        "body": "從 RedoLSN 開始往前掃描日誌。一筆可 redo 的 update 或 compensation 記錄，只有在其 PageID 出現在 dirty pages 表中、且其 LSN 大於等於該條目的 RecLSN 時才是候選，否則連 I/O 都不必做就跳過——RecLSN 就是靠這點限制需要讀入的頁面數量。對候選記錄，把頁面 fix 住並加 X latch，比較 page LSN 與日誌記錄的 LSN：若 page LSN 較小就套用更新並把 page LSN 設為該日誌記錄的 LSN；若不小，則把該條目的 RecLSN 前推為 page LSN 加一，因為這代表該頁在 checkpoint 之後確實已寫回磁碟。redo 期間完全不寫日誌，這正是它能大幅平行化的原因：系統可依據 dirty pages 表預先對所有需要的頁面發出非同步讀取，並把日誌記錄依頁面分成多個佇列交給不同行程處理；跨頁面的順序被打亂無妨，只要同一頁面的更新仍依日誌順序重新套用即可。"
+      },
+      {
+        "h": "undo 階段",
+        "body": "undo 階段以單次反向掃描回滾所有 loser：不斷從尚未撤銷完成的 unprepared 交易中挑出 UndoNxtLSN 最大者，處理該筆記錄。此階段不查 dirty pages 表，也不比較 page LSN，因為歷史已經重演過，該更新確定存在於頁面上。撤銷一筆更新時會寫下 CLR，把 CLR 的 LSN 蓋進頁面與 LastLSN，並把該交易的 UndoNxtLSN 設為被撤銷記錄的 PrevLSN；當 PrevLSN 為零就代表該交易已完全撤銷，於是寫下 end 記錄並移除表中條目。掃描途中遇到 CLR，只取用它的 UndoNxtLSN。undo 可以平行化，但由於 UndoNxtLSN 的鏈接關係，單一交易必須完整由同一個行程處理；undo 完成後，系統為 prepared 交易重新取得鎖，並做一次 checkpoint。"
+      },
+      {
+        "h": "重啟期間的 checkpoint 與媒體復原",
+        "body": "ARIES 允許在重啟過程中做 checkpoint，藉此限制「復原途中再次當機」的損失。analysis 之後的 checkpoint 直接記下當時的兩張表；redo 期間，緩衝管理員會把寫出頁面的 RecLSN 更新為「所有日誌記錄都已處理到的那個 LSN」；undo 開始時，重啟用的 dirty pages 表轉為緩衝池的表，清掉已不在緩衝區的頁面，之後就以正常運作方式維護。媒體復原使用 fuzzy image copy：直接從非揮發性儲存複製，可與更新並行進行，因此複本中可能含有未提交資料，並標記上最近一次完整 checkpoint 的 begin-chkpt。媒體復原的 redo 起點，是該實體在該 checkpoint 中髒頁 RecLSN 的最小值與 begin-chkpt LSN 兩者取小；復原時重新載入複本、自該點往前 redo，再撤銷所有動過該實體的進行中交易。由於每個頁面的變更都各自記錄日誌，單一毀損頁面可以只從 image copy 取出並單獨向前 roll forward；DB2 也用同樣的想法修復被異常終止行程弄壞的頁面，這種毀損靠頁首一個在加 latch 更新期間被設為 1 的位元來偵測。"
+      }
+    ],
+    "evidence": [
+      "回滾日誌量有界：一筆被回滾的交易所寫的 CLR 數量，恰好等於它正向處理時寫下的可撤銷日誌記錄數量，且在巢狀回滾與重啟途中反覆當機的情況下依然成立。論文指出，會 undo CLR 的 Encompass 與 DB2，在重啟反覆失敗時最壞情況下日誌量呈指數成長；IMS 與 Schwarz 的操作式日誌方法則呈線性成長。",
+      "由於 CLR 永遠不會被撤銷，它只需要帶 redo 資訊，因此平均而言，回滾一筆交易所消耗的日誌空間只有其正向處理所消耗空間的一半。",
+      "非揮發性儲存的永久空間額外開銷只有每頁一個 LSN，別無其他；相對地，DB2 在使用者把索引葉頁切成 2 到 16 個 minipage 時，必須為每個 minipage 額外維護一個 LSN，導致可存放鍵值的空間被切碎。",
+      "在無競爭的情況下，取得與釋放一個 latch 只需數十個指令，而鎖需要數百個指令；一筆交易同時最多只持有兩到三個 latch、最多兩個頁面 latch；又因為回滾期間完全不取任何鎖，正在回滾的交易絕不可能捲入死結。",
+      "重啟只需要對日誌做一次反向走訪（undo 階段），媒體復原也只需要一次正向走訪；當部分日誌存放在磁帶這類慢速媒體上時，這點格外重要。redo 階段只會讀取 dirty pages 表中、且 RecLSN 不大於日誌記錄 LSN 的那些頁面。",
+      "作者引用的一項 ARIES 模擬研究指出，即使 checkpoint 間隔很長，復原仍然很快；並指出交易的平均回應時間，與「該交易獨自在永不失效系統中執行」的平均耗時之間差距小到可忽略，顯示這套復原方法與細粒度鎖定搭配得相當好。"
+    ],
+    "limits": [
+      "論文自承：重演歷史會把 loser 交易那些馬上就要被撤銷的更新也一併 redo，因此有一部分 redo 工作與頁面弄髒是可證明為多餘的；作者也指出後續研究已在探討如何限制對 loser 重演歷史的範圍。",
+      "論文自承：當某個 loser 交易需要對離線物件做邏輯 undo 時，延後式或選擇式重啟就會失靈，因為受影響的頁面無法預測；對 ARIES/IM 這類高並行索引方法，甚至無法事先判斷頁面導向的 undo 是否足夠，這類交易只能被「停住」、持續持有鎖，等日後再完成回滾。",
+      "論文自承：空間保留問題（讓未提交刪除所釋出的空間不被其他交易佔用）被明確留給另一篇論文處理；此外 undo 的平行度也受限，因為 UndoNxtLSN 鏈接迫使單一交易必須完整由一個行程處理。",
+      "論文自承：全文只處理單一站台的日誌，不涉及訊息的日誌與復原；而巢狀交易模型、shared-disk 資料共享、索引專屬的並行控制，都需要另外的後續論文，並非從 ARIES 直接推導而得。",
+      "後續研究揭露的限制：ARIES 把復原綁定在「原地更新加上 undo 日誌」之上，對於把舊版本保存在資料本身的多版本引擎並不合適。例如 PostgreSQL 採用 ARIES 式的 physiological WAL 與每頁 LSN，卻完全沒有 undo 階段，改以 MVCC 可見性與 vacuum 取代。"
+    ],
+    "legacy": "ARIES 成為關聯式引擎處理當機復原的預設答案；論文本身就列出它在 IBM 的 OS/2 Extended Edition Database Manager、DB2、Workstation Data Save Facility/VM、Starburst 與 QuickSilver，以及威斯康辛大學的 EXODUS 與 Gamma 資料庫機器上的實作。同一團隊後續把它延伸成 ARIES/KVL 與 ARIES/IM（處理 B-tree 的鍵值與索引管理並行控制）以及 ARIES/LHS（處理雜湊式儲存結構），邏輯 undo 的機制在這些場景中真正發揮價值。Microsoft SQL Server 直接實作 ARIES，其 analysis、redo、undo 三個階段連名稱都照用，後來的 constant-time recovery 也建立在同一套結構之上。MySQL 的 InnoDB 承襲了核心機制：每頁一個 LSN、帶 checkpoint LSN 的 write-ahead redo 日誌、fuzzy checkpoint，以及供回滾使用的獨立 undo 資訊。PostgreSQL 則採納了 physiological WAL 與每頁 LSN，卻刻意捨棄 undo 階段，改用 MVCC 與 vacuum，這是這套設計邊界最清楚的證據。論文所創造的詞彙——LSN、page LSN、CLR、RecLSN、dirty pages 表、repeating history、fuzzy checkpoint——如今已是教科書談復原的標準語言；而以日誌為中心的雲端設計，例如把 redo log 直接視為資料庫、只傳日誌記錄而不傳頁面的 Amazon Aurora，也明顯是 ARIES「日誌而非資料頁才是歷史的權威記錄」這一主張的後裔。",
+    "terms": [
+      {
+        "t": "LSN（log sequence number）",
+        "d": "每筆日誌記錄在附加到日誌時被指派的單調遞增識別碼，通常就是該記錄在不斷成長的日誌位址空間中的邏輯位址。它是排序，以及把日誌位置與頁面狀態關聯起來的通用貨幣。"
+      },
+      {
+        "t": "page LSN",
+        "d": "每個資料庫頁面中的一個欄位，存放描述該頁最近一次更新的日誌記錄的 LSN，不論那是一般更新記錄還是 CLR。ARIES 就是靠它與日誌記錄 LSN 的比較，判斷某筆更新是否已反映在頁面上。"
+      },
+      {
+        "t": "CLR（compensation log record，補償日誌記錄）",
+        "d": "用來描述回滾期間所執行更新的日誌記錄。在 ARIES 中 CLR 是 redo-only 且永遠不會被撤銷，因此不需要帶前影像，也永遠不會引發針對自己的補償。"
+      },
+      {
+        "t": "UndoNxtLSN",
+        "d": "只存在於 CLR 中的欄位，內容是該 CLR 所補償記錄的 PrevLSN，也就是該交易下一筆仍待撤銷的記錄位置。日後回滾時沿著它走，就能跳過所有已撤銷的內容。"
+      },
+      {
+        "t": "RecLSN（recovery LSN）",
+        "d": "當一個乾淨頁面首次以修改意圖被 fix 住時，記入 dirty pages 表的值，等於當下的 end-of-log LSN。它標示出該頁面的更新最早可能從日誌的哪個位置開始尚未落到非揮發性儲存上。"
+      },
+      {
+        "t": "Repeating history（重演歷史）",
+        "d": "ARIES 的重啟原則：在任何回滾開始之前，先把所有在頁面上缺席的已記錄更新全部 redo，包含從未提交的交易的更新。這讓資料庫回到失效當下的精確狀態，使 undo 可以無條件進行。"
+      },
+      {
+        "t": "Loser 交易",
+        "d": "系統失效時既未提交、也未進入 two-phase commit 之 in-doubt 狀態的交易。loser 的更新在 redo 階段和其他交易一樣被重做，之後才在 undo 階段被回滾掉。"
+      },
+      {
+        "t": "Nested top action",
+        "d": "交易中的一段動作子序列，一旦完成就不得被撤銷，即使外層交易回滾也一樣，但它本身仍必須具備原子性。ARIES 的實作方式是在序列結尾寫一筆 dummy CLR，其 UndoNxtLSN 指回序列開始之前的位置。"
+      },
+      {
+        "t": "Latch",
+        "d": "類似 semaphore 的輕量原語，用來在讀取或修改頁面期間保證頁面的實體一致性；相對地，鎖保證的是資料的邏輯一致性。latch 持有時間很短，不納入死結偵測器追蹤，且其請求方式被設計成永遠不會參與死結。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "We introduce the paradigm of repeating history to redo all missing updates before performing the rollbacks of the loser transactions during restart after a system failure.",
+        "cite": "摘要"
+      },
+      {
+        "q": "By not repeating history, the page LSN is no longer a true indicator of the current state of the page.",
+        "cite": "§10.1"
+      },
+      {
+        "q": "In brief, ARIES accomplishes the goals that we set out with by logging all updates on a per-page basis, using an LSN on every page for tracking page state, repeating history during restart recovery before undoing the loser transactions, and chaining the CLRs to the predecessors of the log records that they compensated.",
+        "cite": "§13"
+      }
+    ]
+  }
+}

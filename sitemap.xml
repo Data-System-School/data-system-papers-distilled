@@ -46,12 +46,26 @@
   <url><loc>https://datasystem.school/data-system-papers-distilled/zh/papers/spark.html</loc></url>
   <url><loc>https://datasystem.school/data-system-papers-distilled/papers/kafka.html</loc></url>
   <url><loc>https://datasystem.school/data-system-papers-distilled/zh/papers/kafka.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/papers/spanner.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/zh/papers/spanner.html</loc></url>
   <url><loc>https://datasystem.school/data-system-papers-distilled/papers/calvin.html</loc></url>
   <url><loc>https://datasystem.school/data-system-papers-distilled/zh/papers/calvin.html</loc></url>
   <url><loc>https://datasystem.school/data-system-papers-distilled/papers/presto.html</loc></url>
   <url><loc>https://datasystem.school/data-system-papers-distilled/zh/papers/presto.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/papers/rocksdb.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/zh/papers/rocksdb.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/papers/raft.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/zh/papers/raft.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/papers/snowflake.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/zh/papers/snowflake.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/papers/delta-lake.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/zh/papers/delta-lake.html</loc></url>
   <url><loc>https://datasystem.school/data-system-papers-distilled/papers/lakehouse.html</loc></url>
   <url><loc>https://datasystem.school/data-system-papers-distilled/zh/papers/lakehouse.html</loc></url>
   <url><loc>https://datasystem.school/data-system-papers-distilled/papers/duckdb.html</loc></url>
   <url><loc>https://datasystem.school/data-system-papers-distilled/zh/papers/duckdb.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/papers/foundationdb.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/zh/papers/foundationdb.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/papers/flink2.html</loc></url>
+  <url><loc>https://datasystem.school/data-system-papers-distilled/zh/papers/flink2.html</loc></url>
 </urlset>

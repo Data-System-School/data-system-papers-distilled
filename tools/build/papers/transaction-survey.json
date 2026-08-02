@@ -1,0 +1,291 @@
+{
+  "slug": "transaction-survey",
+  "en": {
+    "title": "Eight Transaction Papers by Jim Gray",
+    "authors": "Philip A. Bernstein (Microsoft Research)",
+    "venue": "Book chapter, ACM Turing Award winners' series (Curiosity, Clarity, and Caring); arXiv preprint, October 2023",
+    "oneLiner": "A retrospective walk through eight Jim Gray papers that built the transaction abstraction, from two-phase locking to Paxos Commit.",
+    "tldr": "Philip Bernstein revisits eight of Jim Gray's transaction papers, spanning 1976 to 2006, and shows how the transaction abstraction was assembled piece by piece. The 1976 CACM paper with Eswaran, Lorie and Traiger defined a transaction as a consistency-preserving unit, set serializability as the correctness goal, invented two-phase locking, and named the phantom problem; the companion granularity paper added intention locks and degrees of consistency, which SQL later renamed isolation levels. Later papers formalized logging, recovery and atomic commitment, separated the transaction commit problem from Byzantine agreement, showed that ANSI SQL's SERIALIZABLE level is not actually serializable, quantified why replication does not scale, and finally fused Paxos with two-phase commit into Paxos Commit. Read together, the eight trace the field's arc from \"what does correct concurrency even mean\" to \"how do we commit a distributed transaction without blocking\". Bernstein writes as a participant: he was a coauthor on one of the eight and spent his career following Gray's footsteps.",
+    "context": "Before 1976 it was already understood that concurrent reads and writes on shared data cause trouble. Two programs each adding 1 to a shared variable x, both reading x before either writes it, lose one update; a reader that sees Account 1 before a $100 transfer and Account 2 after it sees a database that never existed. Locking was known to be the remedy, but setting and releasing locks was the application program's job, with little guidance about exactly which locks should be set and when. There was no agreed name for the unit of work that locks were meant to protect, no stated correctness criterion for a concurrent execution, and no proof that any particular locking discipline achieved one. Commercial systems of the era, IBM's IMS/VS and UNIVAC's DMS 1100 among them, each had their own ad hoc locking behavior, which Gray's granularity paper surveys at the end.",
+    "problem": [
+      "Concurrency anomalies such as lost updates and inconsistent reads were well known, but locking was left to the application programmer with little guidance about exactly which locks should be set and when.",
+      "There was no stated correctness criterion for a concurrent execution, so no locking discipline could be proved correct or compared against another.",
+      "Locking every record one by one is prohibitively expensive for a transaction that touches most or all records in a file, yet a coarse file lock and another transaction's fine record locks must still be detected as conflicting.",
+      "Two-phase locking over the records that happen to exist does not stop the phantom problem, where a row inserted by another transaction invalidates a set-retrieval that already completed; predicate locks fix it but checking mutual satisfiability of predicates is in general computationally expensive.",
+      "Full serializability throttles throughput, so weaker isolation is used everywhere, but ANSI SQL-92 defined isolation levels by a list of prohibited phenomena that lets plainly non-serializable executions pass as SERIALIZABLE.",
+      "Replicating a database for availability and disconnected use creates deadlock or reconciliation storms that grow steeply with the number of nodes, while two-phase commit blocks resource managers whenever the transaction manager fails."
+    ],
+    "ideas": [
+      {
+        "name": "The transaction abstraction",
+        "body": "The 1976 CACM paper by Eswaran, Gray, Lorie and Traiger defined a transaction as a sequence of operations over a shared state made of entities, such as the records of a file or the tuples of a relation, and assumed that each transaction preserves the internal consistency of that state. That single definition moved lock placement from the application programmer to the system: once reads and writes are grouped into a named, consistency-preserving unit with a defined beginning and a commit or abort at the end, the system knows what interval a lock must cover. The 1981 paper sharpened the abstraction by likening it to contract law, where two parties make a binding agreement, and by listing its properties as consistency, atomicity and durability, with isolation subsumed under consistency. Commit is precisely the act of giving up the right to discard the updates; abort discards them all. This is the abstraction the rest of the field is built on."
+      },
+      {
+        "name": "Serializability as the correctness goal",
+        "body": "The paper's second contribution was to state what correct concurrency actually means: an interleaved execution is correct if it has the same effect as some serial, non-interleaved execution of the same transactions. The argument for why this is the right criterion is compositional. Each transaction, run alone, preserves the consistency of the state by assumption, so any serial execution of transactions does too; if the real execution is equivalent to some serial one, it inherits the guarantee for free. The programmer therefore never has to reason about interleavings, only about one transaction at a time, and the system is left free to interleave as aggressively as its protocol permits."
+      },
+      {
+        "name": "Isolation levels, and their broken specification",
+        "body": "The granularity paper observed that full two-phase locking is often more isolation than an application needs, and defined a hierarchy of weaker locking protocols called degrees of consistency, distinguished purely by how long read and write locks are held. Nineteen years later the ANSI SQL-92 committee, needing definitions that also admitted non-locking implementations, respecified those levels in terms of three prohibited behaviors: dirty read, non-repeatable read and phantom. The 1995 critique by Berenson, Bernstein, Gray, Melton and the O'Neils showed that this reformulation is not merely inelegant but wrong: prohibiting the three phenomena does not imply serializability. Snapshot isolation, a real and popular protocol, prohibits all three and still admits executions with no equivalent serial order, so the standard's claim that SERIALIZABLE executions are guaranteed to be serializable is false. The lesson generalizes past SQL: defining isolation by a list of anomalies you have thought of leaves out the ones you have not."
+      },
+      {
+        "name": "Compensation and the honest edges of ACID",
+        "body": "The 1981 paper is the field's first honest accounting of what transactions cannot do. It classifies actions rather than entities: unprotected actions need not be undone on abort; real actions, such as an ATM dispensing money, cannot be undone by the computer at all; only protected actions are undone on abort and made durable on commit. Once a transaction has committed, the only way to change its effects is to run another transaction, which this paper appears to be the first to call a compensating transaction. It also compares the two implementation families for atomicity and durability, time-domain addressing (what we now call multiversioning, where each update creates a new timestamped version and a consistent state at time t is the set of versions with the largest timestamp at or before t) against logging with update in place, and it closes by naming three things then beyond the state of the art: nested transactions, long-lived transactions and transactions in programming languages. Those three were the field's agenda for the next 25 years."
+      },
+      {
+        "name": "A formal model of failure and recovery",
+        "body": "The 1980 ICALP paper consolidated the mathematics. It distinguishes three kinds of entity by durability: real entities whose values cannot be changed, such as printed output; stable entities that are changeable and durably stored and so survive restart; and volatile entities that are changeable but lost on restart. It then distinguishes transaction failure, where a transaction loses its state and must be restarted, from system failure, where all volatile entities including every running transaction's internal state are lost. Logging modifications lets a recovery procedure redo logged updates and return the system to its state shortly before the failure, and this paper was among the first, possibly the first, to define formally what conditions a checkpointed state and its redo actions must satisfy for that to be correct. The same paper contributes a performance model showing that a given transaction's deadlock probability is linear in the degree of concurrency, and gives a formal characterization of atomic commitment and of why Lampson and Sturgis's two-phase commit satisfies it."
+      },
+      {
+        "name": "Commit is consensus, but a peculiar kind",
+        "body": "Atomic commitment looks like the Byzantine Generals Problem and is not. Gray's 1986 Asilomar note pinned down four differences: commit requires that all participants make the same decision, not merely all non-faulty ones; a commit protocol tolerates many faults including message loss from a working process, whereas Byzantine agreement needs fewer than N/3 of N processes faulty; a commit protocol never returns an incorrect result while a Byzantine protocol can once that bound is exceeded; and a Byzantine protocol decides within a fixed time bound while a commit protocol provably cannot, because operational processes may simply not know what a failed process decided and unanimity is required. The 2006 paper with Leslie Lamport then took the other half of the relationship seriously: atomic commitment is a consensus problem, so solve it with a consensus algorithm. Paxos Commit's insight is that three-phase commit really contains two consensus rounds, one to reach the commit decision and one to make it survive further failures, and that they collapse into one if you reach consensus on the prepare decision instead of on the commit decision."
+      },
+      {
+        "name": "Replication's quadratic price",
+        "body": "The 1996 paper laid out the four ways to update a replicated database, as the cross product of update-everywhere versus primary-copy with eager versus lazy propagation, and showed that three of them scale badly. Update-everywhere with eager propagation deadlocks whenever two nodes concurrently update the same item, because each transaction's remote write waits on the other's local lock; the governing ratio is propagation delay against the interarrival time of conflicting transactions, so deadlock rate climbs steeply with both conflict rate and degree of replication. Update-everywhere with lazy propagation trades deadlocks for equally frequent manual reconciliation, and works in Lotus Notes only because most Notes updates are commuting timestamped insertions rather than overwrites. Lazy primary-copy converges via Thomas' Write Rule, applying a write only if its timestamp exceeds every timestamp already applied, but still lets a query read a node where a later write has landed and an earlier one has not. Eager primary-copy is the survivor, because writes reach every replica in the primary's order, and it is what today's distributed databases mostly use."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "The three rules of two-phase locking",
+        "body": "A transaction must acquire a lock on each entity before accessing it; it must hold that lock until after it is done accessing the entity; and it must acquire all the locks it needs before it releases any of them. The third rule is the one that does the work: it splits every transaction into a growing phase in which locks are only acquired and a shrinking phase in which they are only released, which is why the protocol is called two-phase. Because no transaction can acquire a lock after releasing one, conflicting transactions can be ordered by the moment each reached its lock point, and that ordering is a serial order the execution is equivalent to. The paper proves this, giving the field its first correctness theorem for a concurrency control protocol."
+      },
+      {
+        "h": "Predicate locks and the hidden read behind a set query",
+        "body": "The canonical counterexample uses an Accounts table [Account#, Location, Balance] and an Assets table [Location, Total], consistent when the balances for a location sum to that location's Total. An audit transaction T1 locks every Accounts row with Location = 'Napa'; T2 then inserts a new Napa account and adds its balance to the Napa Total, commits and releases; T1 then locks the Assets row and finds the sum no longer matches, even though both transactions were two-phase locked. The resolution is that step one contains a hidden operation, namely whatever T1 read to determine which rows are Napa rows: an index entry, or a table scan running to the end-of-table marker. If T1 had locked that data item, T2's insert would have had to update it and would have been blocked, so the anomaly could not occur. The paper's general fix is to lock predicates such as Location = 'Napa', or Boolean combinations like ((Location = 'Napa' or Location = 'Santa Rosa') and Balance < 200), granting a request only if no other transaction holds a mutually satisfiable predicate lock on the same table, which is exact but in general computationally expensive."
+      },
+      {
+        "h": "Multigranularity locking with intention modes",
+        "body": "Lockable entities are organized into a hierarchy such as database, area (a disk volume), file, record, where a lock on an entity implicitly locks all of its descendants. To keep a coarse S or X lock from coexisting with another transaction's X lock on a descendant, the protocol adds intention modes: an IS lock on entity e announces that its owner holds or will hold S locks below e, and an IX lock announces X locks below e. IS is therefore incompatible with X on e, and IX is incompatible with both S and X on e, so a transaction that intends to lock records must first intention-lock the file, and any transaction wanting the whole file is stopped there. SIX combines shared access to the entity itself with the right to set X locks on descendants, which is exactly what a transaction that reads a whole file and updates part of it needs. The paper also handles the case where the hierarchy is a directed acyclic graph rather than a tree, as when a record is reachable both by scanning a file and by an index on one of its fields, including what happens when an update moves a record from one index range to another and threatens a phantom."
+      },
+      {
+        "h": "Degrees 0 through 3 as lock-duration rules",
+        "body": "Degree 0 holds an X lock only while the update is being performed, a short duration lock released before commit; this permits both reading and overwriting dirty data, so an abort by T1 forces a cascading abort of any T2 that read from it, and a T2 that already committed lands in a catch-22 where its updates must be both permanent and undone. Degree 1 makes the X lock long duration, held until after commit, which stops a transaction from overwriting dirty data and removes the tangled bookkeeping of chained uncommitted updates on one entity. Degree 2 adds a short duration S lock before every read, guaranteeing that only committed data is read; it is what we now call Read Committed. Degree 3 promotes that S lock to long duration, at which point the transaction is fully two-phase locked and therefore serializable, modulo the phantom problem; it is what we now call Repeatable Read at the standard's naming and Serializable at Gray's."
+      },
+      {
+        "h": "Snapshot isolation: start timestamps and first-writer-wins",
+        "body": "Each transaction is assigned a start timestamp st when it begins and, if it commits, a commit timestamp ct greater than any previously assigned, which is attached to every version it wrote. A read of an entity returns the version with the largest commit timestamp less than or equal to st, so the transaction sees one frozen snapshot of committed state and is immune to concurrent activity, which is why it avoids dirty reads, non-repeatable reads and phantoms as the standard defines them. At commit the system inspects every entity the transaction wrote and aborts it if any of them was updated by a transaction that committed with a timestamp greater than st, the first-writer-wins rule, which is what prevents ordinary lost-update race conditions. What survives is the write-skew execution: T1 and T2 read both X and Y from the same snapshot, T1 writes X, T2 writes Y, neither wrote what the other wrote, both commit, and no serial order reproduces the outcome because in any serial order one would have read the other's output."
+      },
+      {
+        "h": "Two-tier replication with Tentative Mode",
+        "body": "The 1996 paper's proposed answer to disconnected operation splits nodes into base nodes, which hold the entire database and stay mutually connected, and disconnected nodes, which usually hold only part of the database and connect only occasionally. Every data item has a designated primary copy, which may live on either kind of node. A disconnected node N may run any transaction over data stored at N, but if N lacks the primary copy of something the transaction reads, the transaction runs in Tentative Mode. On reconnection N first discards the versions written by Tentative transactions, since they will be refreshed anyway, then ships its Tentative transactions and the results of its non-Tentative transactions to the base node and accepts the base node's replica updates, all of which are non-Tentative. The base node installs the non-Tentative results, re-runs each Tentative transaction against the primary copies, and where the new output differs from the original it applies an application-specific acceptance test, installing the updates and returning the result if the test passes and a diagnostic message if it does not."
+      },
+      {
+        "h": "Paxos Commit's message flow",
+        "body": "Classical two-phase commit has a transaction manager (TM) and resource managers (RMs): the TM sends Prepare-Request to all RMs, each RM writes the transaction's updates to persistent storage and replies Prepared, and the TM writes its decision to persistent storage and sends Commit, three one-way message delays in the failure-free case. Three-phase commit adds backup TMs and two more delays, because the primary must notify the backups and collect their acknowledgements before telling the RMs. Paxos Commit instead gives each RM its own Paxos instance over a shared set of acceptors: the leader sends Prepare-Request, each RM sends its Prepared straight to the acceptors, each acceptor forwards Prepared to the leader, and when the leader has seen a majority of acceptors report Prepared for every RM the transaction is committed and Commit goes out. That is four message delays, one fewer than three-phase commit, and the majority of acceptors accepting Prepared substitutes for the TM writing the decision to storage while the acceptors themselves play the role of backup TMs. An acceptor participating in every RM's instance can batch, waiting until it has Prepared from all RMs and sending the leader one message; a further optimization has acceptors send Prepared to all RMs so each RM decides commit itself, trading extra messages for one fewer delay."
+      }
+    ],
+    "evidence": [
+      "Eswaran, Gray, Lorie and Traiger proved that any execution in which every transaction obeys the three two-phase locking rules has the same effect as a serial execution of those transactions, the property now called serializability, subject to the phantom caveat that the data item identifying a retrieved set must also be locked.",
+      "The 1980 transaction model shows the probability that a given transaction deadlocks is linearly proportional to the degree of concurrency, so the probability that some transaction deadlocks, and hence the system-wide deadlock rate, is proportional to the square of the degree of concurrency, which is the quantitative argument for capping the multiprogramming level.",
+      "The 1995 critique reports that throughput under degree 2 isolation can be as much as three times that of two-phase locking, a difference that translates directly into hardware cost, and notes that many vendors report most of their users run at Read Committed.",
+      "The same paper's counterexample is fully concrete: T1 and T2 read rows X and Y from a common snapshot, T1 updates X, T2 updates Y, and both commit, producing no dirty read, no non-repeatable read and no phantom, yet no serial order reproduces the result, so the SQL-92 sentence claiming SERIALIZABLE executions are guaranteed to be serializable is false.",
+      "Gray's 1986 comparison bounds both problems: Byzantine agreement provably needs at least four generals to tolerate one traitor and is correct only while fewer than N/3 of N processes are faulty, whereas commit protocols never return an incorrect result but provably cannot bound the time to decide, since operational processes may not know what a failed process decided and unanimity is required.",
+      "Consensus on Transaction Commit counts message delays exactly: failure-free two-phase commit takes three one-way delays, three-phase commit adds two for the primary-to-backup round trip, and Paxos Commit takes four, one fewer than three-phase commit, because RMs send Prepared directly to the acceptors rather than through the primary TM."
+    ],
+    "limits": [
+      "Conceded in the paper: predicate locks, the 1976 answer to phantoms, are exact but impractical, because checking that a requested predicate is not mutually satisfiable with any predicate already locked on the table is in general computationally expensive, which is why the very next paper reaches for multigranularity locking instead.",
+      "Conceded, and still unresolved: two-phase locking's throughput cost pushes everyone to weaker isolation, and weaker isolation is unsound. Bernstein notes it is not easy to construct compelling practical examples of snapshot isolation's non-serializable executions, that some systems therefore ship snapshot isolation with no truly serializable option and their customers appear satisfied, and that a serializable strengthening of snapshot isolation only arrived in 2008 with Cahill, Rohm and Fekete.",
+      "Raised by Bernstein in hindsight: the 1996 replication model assumes every node stores a full copy of the database and executes transactions at a fixed rate, so each node added both generates work for others and adds its own transaction stream, a quadratic effect. Analyzing added replicas without added transactions would give smaller exponents and less alarming formulas, though the scalability conclusions for all four strategies would be unchanged.",
+      "Still open decades later: the 1981 paper's three extensions have not fully landed. Long-lived transactions settled on the notion of workflow but on no specific software abstraction embodying it, and transactional memory, which Gray in 2006 hoped would simplify error handling on multicore machines, has made progress but, Bernstein writes over 15 years later, still has challenging problems remaining.",
+      "Conceded in the paper: Paxos Commit's most aggressive optimization, having each RM send Prepared spontaneously once it has persisted the transaction's updates, is unsafe unless the RM knows the transaction has terminated, because it could still receive a later update after announcing Prepared and after the transaction commits. Two-phase commit and Paxos Commit also both assume non-Byzantine participants that follow the protocol and never lose persisted state."
+    ],
+    "legacy": "Multigranularity locking became standard equipment in essentially every SQL database system, and degrees of consistency were rebadged as ANSI SQL-92's isolation levels, which is how Read Committed and Repeatable Read got their names. The 1995 critique reshaped that standard's reputation and set off a line of work culminating in Cahill, Rohm and Fekete's 2008 serializable snapshot isolation, which PostgreSQL adopted for its SERIALIZABLE level, while Oracle still labels plain snapshot isolation SERIALIZABLE, exactly the confusion the paper predicted. Compensating transactions, introduced in the 1981 paper, became sagas in the hands of Garcia-Molina and Salem and are now the failure model of workflow engines and microservice orchestrators; commit-abort dependencies from the ACTA framework serve the same role for ordering steps within a workflow. Gray's insistence that transactions belong in programming languages produced Barbara Liskov's Argus and, much later, transactional memory. Paxos Commit's process structure, treating each resource manager's transition to prepared as its own consensus instance, is the direct ancestor of MDCC, Replicated Commit, Carousel, TAPIR's inconsistent replication, Ocean Vista and Cornus, and of the Paxos-group two-phase commit that Google Spanner runs in production. Behind all of it, Gray and Reuter's 1993 Transaction Processing: Concepts and Techniques remains the book implementers still open when they build these mechanisms.",
+    "terms": [
+      {
+        "t": "Two-phase locking",
+        "d": "A locking discipline with three rules: lock every entity before accessing it, hold the lock until after access finishes, and acquire all locks before releasing any. Obeying it makes an execution equivalent to some serial execution of the same transactions."
+      },
+      {
+        "t": "Serializability",
+        "d": "The correctness goal that a concurrent execution has the same effect as some non-interleaved serial execution of the same transactions. Because each transaction preserves consistency on its own, a serializable execution preserves it too."
+      },
+      {
+        "t": "Phantom problem",
+        "d": "A row that appears or vanishes between operations of a transaction that retrieves records by field value, breaking serializability even though both transactions are two-phase locked. The fix is to lock the data item the retrieval actually consulted, such as an index entry or the end-of-table marker."
+      },
+      {
+        "t": "Predicate lock",
+        "d": "A lock that names a set of records by a predicate over their field values, such as Location = 'Napa', rather than by their identities. Granting one requires checking that no other transaction holds a mutually satisfiable predicate lock on the same table."
+      },
+      {
+        "t": "Intention lock",
+        "d": "A weak lock (IS or IX) set on a coarse entity to warn others that its owner holds or will hold finer-grained S or X locks on descendants. IS conflicts with X on the same entity, IX conflicts with both S and X, and SIX combines shared access to the entity with the right to X-lock its descendants."
+      },
+      {
+        "t": "Degrees of consistency",
+        "d": "Gray's four-level hierarchy of locking protocols, distinguished by lock duration: degree 0 holds X locks only during the update, degree 1 holds them until commit, degree 2 adds short read locks, and degree 3 adds long read locks and is therefore two-phase locked. These are what SQL later called isolation levels."
+      },
+      {
+        "t": "Compensating transaction",
+        "d": "A transaction run afterwards to change the effects of an already-committed transaction, since committing gives up the right to discard updates. The 1981 paper appears to be the first to introduce the concept, later generalized by sagas."
+      },
+      {
+        "t": "Snapshot isolation",
+        "d": "A multiversion protocol in which a transaction reads the version of each entity with the largest commit timestamp at or before its start timestamp, and at commit aborts if any entity it wrote was updated by a transaction that committed later, the first-writer-wins rule. It prohibits all three ANSI phenomena yet still permits non-serializable executions."
+      },
+      {
+        "t": "Paxos Commit",
+        "d": "An atomic commit protocol in which each resource manager's transition to the prepared state is decided by its own Paxos instance over a set of acceptors that stand in for backup transaction managers. Reaching consensus on prepare rather than on commit merges three-phase commit's two consensus rounds and saves a message delay."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "With his many collaborators, Jim created transactions as one of the foundational abstractions of software.",
+        "cite": "Introduction"
+      },
+      {
+        "q": "This arises because T2 is a phantom row, i.e., it comes and goes like a ghost.",
+        "cite": "Paper #1"
+      },
+      {
+        "q": "The insight in Paxos Commit is that these two consensus rounds can be combined into one by reaching consensus on the prepare decision rather than the commit decision.",
+        "cite": "Paper #8"
+      }
+    ]
+  },
+  "zh": {
+    "title": "Jim Gray 的八篇交易論文（Eight Transaction Papers by Jim Gray）",
+    "authors": "Philip A. Bernstein（Microsoft Research）",
+    "venue": "ACM 圖靈獎得主系列書籍章節（Curiosity, Clarity, and Caring）；arXiv 預印本，2023 年 10 月",
+    "oneLiner": "回顧 Jim Gray 八篇交易論文，串起從 two-phase locking 到 Paxos Commit 的交易抽象建構史。",
+    "tldr": "Philip Bernstein 回顧 Jim Gray 從 1976 到 2006 年的八篇交易論文，說明交易這個抽象是如何被一塊一塊拼起來的。1976 年他與 Eswaran、Lorie、Traiger 合寫的 CACM 論文把交易定義為保持一致性的工作單位，把 serializability 立為正確性目標，發明了 two-phase locking，並指出 phantom 問題；同年的鎖定粒度論文再補上 intention lock 與 degrees of consistency，後者日後被 SQL 改名為隔離等級。之後的論文把日誌與復原機制、atomic commitment 形式化，釐清交易 commit 問題與 Byzantine agreement 的差異，證明 ANSI SQL 的 SERIALIZABLE 其實不保證 serializable，量化了複製為何難以擴展，最後把 Paxos 與 two-phase commit 融合成 Paxos Commit。八篇連起來讀，正好走完這個領域從「並行到底怎樣才算正確」到「分散式交易要怎麼提交才不會卡住」的整段路。Bernstein 是以參與者的身分在寫：八篇之一有他的署名，他的職涯也一路跟著 Gray 的腳步走。",
+    "context": "1976 年之前，大家已經知道對共用資料的並行讀寫會出事。兩支程式各自把共用變數 x 加 1，若兩者都在對方寫入前先讀了 x，其中一次更新就會不見；又或者一筆交易把 100 美元從帳戶 1 轉到帳戶 2，另一筆卻讀到轉帳前的帳戶 1 與轉帳後的帳戶 2，看到一個從未存在過的資料庫狀態。當時已知用鎖可以避免這些狀況，但設鎖與解鎖是應用程式自己的事，系統幾乎沒有告訴程式該鎖哪些東西、又該鎖到什麼時候。既沒有一個公認的名稱來指涉鎖所要保護的工作單位，也沒有對並行執行明確寫下的正確性準則，更沒有任何鎖定規則被證明達成了這個準則。當時的商用系統，例如 IBM 的 IMS/VS 與 UNIVAC 的 DMS 1100，各自有一套臨時拼湊的鎖定行為，Gray 的鎖定粒度論文最後一節正是在整理這些做法。",
+    "problem": [
+      "遺失更新、不一致讀取這類並行異常大家都知道，但鎖的配置全丟給應用程式開發者，系統幾乎沒有指引該鎖哪些資料、鎖多久。",
+      "並行執行沒有一個寫下來的正確性準則，因此任何鎖定規則既無法被證明正確，也無從與其他做法比較。",
+      "當一筆交易要碰檔案中大部分甚至全部的紀錄時，逐筆鎖定的代價高得無法接受；但若改鎖整個檔案，系統又必須有辦法偵測出它與其他交易的細粒度紀錄鎖互相衝突。",
+      "只對「目前存在的紀錄」做 two-phase locking 擋不住 phantom 問題：另一筆交易新插入的列會讓已經完成的集合查詢失效。predicate lock 能解決，但檢查述詞之間是否互相可滿足在一般情況下計算代價極高。",
+      "完整的 serializability 會壓低吞吐量，實務上到處都在用較弱的隔離；但 ANSI SQL-92 是用一份「禁止現象」清單來定義隔離等級，結果讓明顯非 serializable 的執行也能通過 SERIALIZABLE 的檢驗。",
+      "為了可用性與離線使用而複製資料庫，會引發隨節點數急遽上升的死結或人工調解風暴；而 two-phase commit 只要 transaction manager 一掛，所有 resource manager 就跟著卡住。"
+    ],
+    "ideas": [
+      {
+        "name": "交易這個抽象",
+        "body": "1976 年 Eswaran、Gray、Lorie、Traiger 的 CACM 論文把交易定義為一連串作用在共用狀態上的操作，該狀態由「entity」組成，例如檔案的紀錄或關聯的 tuple，並假設每筆交易單獨執行時會保持狀態的內部一致性。這個定義把設鎖的責任從應用程式開發者手上移交給系統：一旦讀寫被歸進一個有明確起點、以 commit 或 abort 收尾的一致性單位，系統就知道一把鎖該覆蓋多長的區間。1981 年的論文進一步把它類比為契約法中兩造締結的具約束力協議，並把交易性質列為 consistency、atomicity、durability，其中 isolation 被歸在 consistency 之下。commit 的意義正是交易放棄了「反悔丟棄更新」的權利，abort 則把更新全部丟掉。整個領域後續的一切，都建立在這個抽象上。"
+      },
+      {
+        "name": "以 serializability 作為正確性目標",
+        "body": "這篇論文的第二項貢獻，是明確說出並行到底怎樣才算正確：交錯執行只要與這些交易的某個序列（非交錯）執行效果相同，就算正確。這個準則之所以是對的，理由是可組合性。依假設，每筆交易單獨跑都會保持狀態一致，所以任何序列執行也一定保持一致；而實際執行若等價於某個序列執行，就免費繼承了這個保證。於是開發者永遠不必去推敲交錯的細節，只需一次思考一筆交易，而系統則可在協定容許的範圍內盡量放手交錯。"
+      },
+      {
+        "name": "隔離等級，以及被寫壞的規格",
+        "body": "鎖定粒度論文注意到完整的 two-phase locking 往往比應用真正需要的隔離還要強，於是定義了一組較弱的鎖定協定階層，稱為 degrees of consistency，彼此的差別純粹在於讀鎖與寫鎖持有多久。十九年後 ANSI SQL-92 委員會因為必須讓非鎖定式實作也能符合規格，改以三種禁止行為來重新定義這些等級：dirty read、non-repeatable read 與 phantom。1995 年 Berenson、Bernstein、Gray、Melton 與 O'Neil 夫婦的批判論文指出，這個改寫不只是不夠優雅，而是錯的：禁掉這三種現象並不蘊含 serializability。snapshot isolation 這個真實而且流行的協定三種現象全都禁掉了，卻仍容許找不到等價序列順序的執行，因此規格中「SERIALIZABLE 等級的並行執行保證是 serializable」這句話為假。這個教訓不限於 SQL：用一張你想得到的異常清單來定義隔離，漏掉的一定是你沒想到的那些。"
+      },
+      {
+        "name": "補償交易與 ACID 誠實的邊界",
+        "body": "1981 年的論文是這個領域第一次誠實交代交易「做不到什麼」。它改以動作而非 entity 來分類：unprotected 動作在 abort 時不需要復原；real 動作，例如 ATM 吐鈔，電腦根本無法復原；只有 protected 動作才是 abort 時被復原、commit 後具持久性的。交易一旦提交，唯一能改變其效果的方式就是再跑一筆交易，這篇論文似乎是最早把它稱為 compensating transaction 的文獻。它同時比較了實作 atomicity 與 durability 的兩大路線：time-domain addressing（也就是今天的多版本，每次更新產生一個帶時間戳的新版本，時刻 t 的一致狀態由每個 entity 中時間戳不大於 t 的最大版本組成）與就地更新加日誌；最後點出三件當時仍超出技術水準的事：nested transaction、long-lived transaction，以及把交易整合進程式語言。這三項成了此後 25 年的研究議程。"
+      },
+      {
+        "name": "失效與復原的形式化模型",
+        "body": "1980 年的 ICALP 論文把數學部分整併起來。它依持久性把 entity 分成三類：real entity，其值無法被改變，例如已列印的輸出；stable entity，可改變且持久儲存，因此能撐過重新啟動；volatile entity，可改變但不持久，重啟即遺失。接著區分兩類失效：transaction failure，交易遺失自身狀態必須重跑；system failure，所有 volatile entity 包括每筆執行中交易的內部狀態全部遺失。把修改狀態的操作寫進日誌，復原程序就能 redo 這些更新，把系統帶回失效前不久的狀態；這篇論文是最早（甚至可能就是第一篇）形式化定義「檢查點狀態與 redo 動作必須滿足哪些條件才算復原正確」的文獻。同一篇還提出一個效能模型，顯示單一交易遇上死結的機率與並行度成線性關係，並形式化刻畫了 atomic commitment 問題，以及 Lampson 與 Sturgis 的 two-phase commit 為何滿足它。"
+      },
+      {
+        "name": "commit 是共識問題，但是特殊的一種",
+        "body": "atomic commitment 看起來像 Byzantine Generals 問題，其實不是。Gray 1986 年在 Asilomar 的短文釘出四點差異：commit 要求所有參與者做出相同決定，而不只是所有非故障者；commit 協定能容忍多種故障，包含未當機行程的訊息遺失，而 Byzantine agreement 需要 N 個行程中故障者少於 N/3；commit 協定永遠不會給出錯誤結果，Byzantine 協定一旦超過該界限就可能給錯；Byzantine 協定能在固定時間界限內給出答案，commit 協定可證明做不到，因為存活的行程可能根本不知道當機行程決定了什麼，而全體一致又是必要條件。2006 年與 Leslie Lamport 的論文則認真面對關係的另一半：既然 atomic commitment 是共識問題，就該用共識演算法來解。Paxos Commit 的洞見是，three-phase commit 其實內含兩輪共識，一輪用來得出 commit 決定，一輪用來讓該決定挺過後續失效；若改成對 prepare 決定達成共識而非對 commit 決定，這兩輪就能合而為一。"
+      },
+      {
+        "name": "複製的平方級代價",
+        "body": "1996 年的論文攤開更新複製資料庫的四種做法，即 update-everywhere 與 primary-copy，各自搭配 eager 或 lazy 傳播，並指出其中三種擴展性都很差。update-everywhere 加 eager 傳播只要兩個節點同時更新同一筆資料就會死結，因為各自交易的遠端寫入都在等對方持有的本地鎖；決定性的比值是傳播延遲對衝突交易到達間隔，因此死結率會隨衝突率與複本數急遽上升。update-everywhere 加 lazy 傳播則把死結換成同樣頻繁的人工調解，它在 Lotus Notes 上行得通，只是因為 Notes 的更新大多是可交換的帶時間戳插入，而非覆寫。lazy primary-copy 靠 Thomas' Write Rule 收斂，只有當寫入的時間戳大於該複本已套用過的所有時間戳時才套用，但仍可能讓查詢讀到一個「較晚的寫入已到、較早的寫入未到」的節點。活下來的是 eager primary-copy，因為寫入會依 primary 的順序抵達每個複本，這也是今天分散式資料庫多半採用的做法。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "two-phase locking 的三條規則",
+        "body": "交易必須在存取每個 entity 之前先取得其鎖；必須持有該鎖直到對該 entity 的存取完成之後；而且必須在釋放任何一把鎖之前取得所有需要的鎖。真正起作用的是第三條：它把每筆交易切成只取鎖的成長階段與只放鎖的收縮階段，協定的「兩階段」之名即由此而來。因為沒有交易能在放掉一把鎖之後再取新鎖，互相衝突的交易就可以依各自抵達 lock point 的時刻排序，而這個順序正是該執行所等價的序列順序。論文證明了這一點，也給了這個領域第一個並行控制協定的正確性定理。"
+      },
+      {
+        "h": "predicate lock 與集合查詢背後的隱藏讀取",
+        "body": "經典反例用了 Accounts 表 [Account#, Location, Balance] 與 Assets 表 [Location, Total]，一致性條件是某地點所有帳戶餘額總和等於該地點的 Total。稽核交易 T1 鎖住所有 Location = 'Napa' 的 Accounts 列；T2 接著插入一筆新的 Napa 帳戶並把餘額加進 Napa 的 Total，提交後釋放鎖；T1 再鎖 Assets 那一列，卻發現總和對不上，儘管兩筆交易都遵守了 two-phase locking。解答是第一步裡藏著一個隱含操作，也就是 T1 用來判定哪些列屬於 Napa 的那個動作：可能是查索引，也可能是掃描整表一路讀到 end-of-table 標記。只要 T1 把那個資料項也鎖住，T2 的插入就非得更新它不可，因而會被擋下，異常也就不會發生。論文的一般解法是鎖住述詞，例如 Location = 'Napa'，或布林組合如 ((Location = 'Napa' 或 Location = 'Santa Rosa') 且 Balance < 200)，只有在同表上沒有其他交易持有與之互相可滿足的 predicate lock 時才准予；這個做法精確，但一般情況下計算代價極高。"
+      },
+      {
+        "h": "多粒度鎖定與 intention 模式",
+        "body": "可鎖定的 entity 被組織成階層，例如資料庫、區域（磁碟卷）、檔案、紀錄，對某層 entity 上鎖即隱含鎖住其所有後代。為了避免粗粒度的 S 或 X 鎖與別的交易在後代上的 X 鎖共存，協定引入 intention 模式：對 entity e 的 IS 鎖宣告持有者在 e 之下持有或將持有 S 鎖，IX 鎖則宣告 e 之下的 X 鎖。因此 e 上的 IS 與 X 不相容，IX 與 S、X 都不相容；想鎖紀錄的交易必須先對檔案上 intention 鎖，而任何想整檔上鎖的交易就在這一層被擋住。SIX 模式把對該 entity 本身的共享存取與對後代設 X 鎖的權利結合起來，正好是「讀完整個檔案、只更新其中一部分」這種交易所需要的。論文也處理階層是有向無環圖而非樹的情形，例如一筆紀錄既能靠掃描檔案取得、也能靠某欄位上的索引取得，並討論更新把紀錄從一個索引區間搬到另一個區間、因而可能製造 phantom 時該怎麼辦。"
+      },
+      {
+        "h": "degree 0 到 3：以鎖的持有時間定義",
+        "body": "degree 0 只在執行更新的當下持有 X 鎖，屬於 short duration lock，提交前就放掉；這同時容許讀取與覆寫 dirty 資料，因此 T1 一旦 abort，讀過它的 T2 必須連帶 abort，而若 T2 已經提交就落入兩難：它的更新照理應永久生效，卻又因為讀到無效資料而該被撤銷。degree 1 把 X 鎖改為 long duration lock，持有到提交之後，阻止交易覆寫 dirty 資料，也免去同一 entity 上一長串未提交更新所需的複雜記帳。degree 2 再要求每次讀取前取得 short duration 的 S 鎖，確保只讀到已提交的資料，就是今天所稱的 Read Committed。degree 3 把該 S 鎖升為 long duration，此時交易完全符合 two-phase locking，因而（撇開 phantom 問題）是 serializable；在標準的命名裡它是 Repeatable Read，在 Gray 的說法裡則是 Serializable。"
+      },
+      {
+        "h": "snapshot isolation：起始時間戳與 first-writer-wins",
+        "body": "每筆交易開始時取得起始時間戳 st，若成功提交則取得大於先前所有已配發值的提交時間戳 ct，並附加到它寫過的每一個版本上。讀取某 entity 時取回提交時間戳不大於 st 之中最大的那個版本，因此交易看到的是一份凍結的已提交狀態快照，完全不受並行活動影響，這也是它能避開標準所定義的 dirty read、non-repeatable read 與 phantom 的原因。提交時系統檢查該交易寫過的每個 entity，只要其中任一個被某個提交時間戳大於 st 的交易更新過就令其 abort，這就是 first-writer-wins 規則，用來擋掉一般的遺失更新競態。真正漏網的是 write skew：T1 與 T2 從同一份快照讀了 X 和 Y，T1 寫 X、T2 寫 Y，誰都沒讀到對方寫的東西，兩者都提交；任何序列順序都重現不了這個結果，因為在序列執行中總有一方會讀到另一方的輸出。"
+      },
+      {
+        "h": "兩層式複製與 Tentative Mode",
+        "body": "1996 年論文針對離線運作提出的方案，把節點分成 base node 與 disconnected node：前者持有完整資料庫並彼此常時連線，後者通常只持有部分資料且僅偶爾連線。每個資料項都有指定的 primary copy，可能落在任一種節點上。disconnected node N 可以執行任何只讀寫 N 上資料的交易，但若該交易讀取的某項資料其 primary copy 不在 N，交易就以 Tentative Mode 執行。重新連線時，N 先丟棄由 Tentative 交易寫下的版本，反正調解後會重新更新；接著把 Tentative 交易與非 Tentative 交易的結果送給 base node，同時接收 base node 送來的複本更新，這些更新一律是非 Tentative 的。base node 收下後先把非 Tentative 的結果寫進自己的本地複本，再對 primary copy 重跑每一筆 Tentative 交易；只要新輸出與原本執行結果不同，就套用一個應用層自訂的驗收測試，通過就安裝更新並把結果回傳給 N，未通過則回傳診斷訊息。"
+      },
+      {
+        "h": "Paxos Commit 的訊息流程",
+        "body": "傳統 two-phase commit 有 transaction manager（TM）與 resource manager（RM）：TM 對所有 RM 送出 Prepare-Request，每個 RM 把交易更新寫入持久儲存後回覆 Prepared，TM 再把決定寫入持久儲存並送出 Commit，無故障情況下共三個單向訊息延遲。three-phase commit 加入備援 TM，又多兩個延遲，因為主 TM 必須先通知備援並收齊確認才能告知 RM。Paxos Commit 改成讓每個 RM 各自擁有一個跑在共用 acceptor 集合上的 Paxos instance：leader 送出 Prepare-Request，每個 RM 把 Prepared 直接送給 acceptor，每個 acceptor 再把 Prepared 轉給 leader；當 leader 對每一個 RM 都收到過半數 acceptor 回報 Prepared，交易即告提交並送出 Commit。這樣只有四個訊息延遲，比 three-phase commit 少一個；而「過半 acceptor 接受了 Prepared」這件事取代了 TM 把決定寫入儲存，acceptor 本身則扮演備援 TM 的角色。由於每個 acceptor 同時參與所有 RM 的 instance，它可以批次處理，等收齊所有 RM 的 Prepared 後只送一個訊息給 leader；另一個最佳化是讓 acceptor 把 Prepared 送給所有 RM，由每個 RM 自行做出提交決定，以較多訊息換取少一個延遲。"
+      }
+    ],
+    "evidence": [
+      "Eswaran、Gray、Lorie 與 Traiger 證明，只要每筆交易都遵守 two-phase locking 的三條規則，整個執行的效果就會與這些交易的某個序列執行相同，也就是今天所稱的 serializability；前提是那個用來界定被取回集合的資料項也必須一併上鎖，否則 phantom 仍會發生。",
+      "1980 年的交易模型顯示，單一交易遇上死結的機率與並行度成線性關係，因此「有某筆交易死結」的機率、也就是系統整體的死結率，與並行度的平方成正比；這正是限制同時執行交易數量的量化理由。",
+      "1995 年的批判論文指出，degree 2 隔離下的吞吐量可以達到 two-phase locking 的三倍，這個差距直接換算成硬體成本；論文同時提到許多廠商回報，大多數使用者實際上都跑在 Read Committed。",
+      "同一篇論文的反例極為具體：T1 與 T2 從同一份快照讀取 X 與 Y 兩列，T1 更新 X、T2 更新 Y，兩者都提交，過程中沒有 dirty read、沒有 non-repeatable read、也沒有 phantom，卻沒有任何序列順序能重現這個結果；因此 SQL-92 中「SERIALIZABLE 等級的執行保證是 serializable」這句話為假。",
+      "Gray 1986 年的比較替兩個問題劃出界線：Byzantine agreement 已被證明至少需要四位將軍才能容忍一位叛徒，且只有在 N 個行程中故障者少於 N/3 時才正確；相對地 commit 協定永遠不會回傳錯誤結果，卻可證明無法為決定時間設下界限，因為存活行程可能無從得知當機行程的決定，而全體一致又是必要條件。",
+      "Consensus on Transaction Commit 精確地數了訊息延遲：無故障的 two-phase commit 需要三個單向延遲，three-phase commit 為了主 TM 與備援之間的往返再加兩個，而 Paxos Commit 只要四個、比 three-phase commit 少一個，原因是 RM 把 Prepared 直接送給 acceptor 而不必先經過主 TM。"
+    ],
+    "limits": [
+      "論文自承：predicate lock 作為 1976 年對 phantom 的解答雖然精確卻不實用，因為要檢查請求的述詞與該表上已被鎖住的任一述詞是否互相可滿足，一般情況下計算代價極高；這正是緊接著的下一篇論文改採多粒度鎖定的原因。",
+      "自承且至今未解：two-phase locking 的吞吐量代價把所有人推向較弱的隔離，而較弱的隔離本身並不健全。Bernstein 指出，要為 snapshot isolation 的非 serializable 執行舉出有說服力的實務例子並不容易，因此有些系統乾脆只提供 snapshot isolation、完全不提供真正 serializable 的選項，客戶似乎也接受；而讓 snapshot isolation 真正 serializable 的做法要到 2008 年 Cahill、Rohm 與 Fekete 的論文才出現。",
+      "Bernstein 事後提出的檢討：1996 年的複製模型假設每個節點都存放完整資料庫並以固定速率執行交易，因此每加一個節點既替其他節點製造工作、也自己再貢獻一串交易，造成平方級效應。若改成「只加複本、不加交易」來分析，指數會小一些、公式也不會那麼嚇人，但四種複製策略的擴展性結論並不會改變。",
+      "數十年後仍未落地：1981 年論文提出的三項延伸尚未真正完成。long-lived transaction 最終收斂到 workflow 這個概念，卻始終沒有一個具體的軟體抽象來承載它；而 Gray 在 2006 年寄望能簡化多核心錯誤處理的 transactional memory，雖有進展，但如 Bernstein 在十五年後所寫，困難的問題依然存在。",
+      "論文自承：Paxos Commit 最激進的最佳化，也就是讓每個 RM 在持久化交易更新後自發送出 Prepared，在 RM 不知道交易已經結束時並不安全，因為它可能在宣告 Prepared、甚至交易提交之後，才收到該交易的下一筆更新。此外 two-phase commit 與 Paxos Commit 都假設參與者不會有 Byzantine 行為，會遵守協定且不遺失已持久化的狀態。"
+    ],
+    "legacy": "多粒度鎖定成了幾乎每一套 SQL 資料庫系統的標準配備，而 degrees of consistency 則被改寫成 ANSI SQL-92 的隔離等級，Read Committed 與 Repeatable Read 的名字就是這樣來的。1995 年的批判論文改寫了該標準的名聲，也開啟了一條研究路線，最終在 2008 年由 Cahill、Rohm 與 Fekete 提出 serializable snapshot isolation，PostgreSQL 便以它實作 SERIALIZABLE 等級；相對地 Oracle 至今仍把純粹的 snapshot isolation 標示為 SERIALIZABLE，正是那篇論文預言的混淆。1981 年提出的 compensating transaction 在 Garcia-Molina 與 Salem 手中成為 sagas，如今是 workflow 引擎與微服務編排器的失效模型；ACTA 框架的 commit-abort dependency 則負責 workflow 內部步驟的順序約束。Gray 堅持交易應該進入程式語言，催生了 Barbara Liskov 的 Argus，以及很久之後的 transactional memory。Paxos Commit 把「每個 resource manager 進入 prepared 狀態」當作獨立共識問題的行程結構，是 MDCC、Replicated Commit、Carousel、TAPIR 的 inconsistent replication、Ocean Vista 與 Cornus 的直系祖先，也是 Google Spanner 在正式環境中以 Paxos 群組承載 two-phase commit 的思路來源。而在這一切背後，Gray 與 Reuter 1993 年的《Transaction Processing: Concepts and Techniques》至今仍是實作者動手打造這些機制時會翻開的那本書。",
+    "terms": [
+      {
+        "t": "Two-phase locking",
+        "d": "一套包含三條規則的鎖定紀律：存取每個 entity 前先取鎖、存取完成後才放鎖、釋放任何一把鎖之前先取得所有需要的鎖。遵守它就能讓執行等價於這些交易的某個序列執行。"
+      },
+      {
+        "t": "Serializability",
+        "d": "並行執行的正確性目標：其效果必須與這些交易的某個非交錯序列執行相同。由於每筆交易單獨執行時就會保持一致性，serializable 的執行自然也保持一致性。"
+      },
+      {
+        "t": "Phantom 問題",
+        "d": "在一筆依欄位值取回紀錄的交易的兩次操作之間，某一列忽然出現或消失，即使雙方都遵守 two-phase locking 仍破壞 serializability。解法是把該次取回真正查詢過的資料項也鎖住，例如索引項目或 end-of-table 標記。"
+      },
+      {
+        "t": "Predicate lock",
+        "d": "以欄位值上的述詞（例如 Location = 'Napa'）而非以識別碼來指涉一組紀錄的鎖。要授予這種鎖，必須先確認同一張表上沒有其他交易持有與之互相可滿足的 predicate lock。"
+      },
+      {
+        "t": "Intention lock",
+        "d": "設在粗粒度 entity 上的弱鎖（IS 或 IX），用來警告其他交易：持有者在其後代上持有或將持有細粒度的 S 或 X 鎖。同一 entity 上 IS 與 X 衝突、IX 與 S 及 X 皆衝突；SIX 則結合了對該 entity 的共享存取與對後代上 X 鎖的權利。"
+      },
+      {
+        "t": "Degrees of consistency",
+        "d": "Gray 提出的四級鎖定協定階層，差別在於鎖的持有時間：degree 0 只在更新期間持有 X 鎖，degree 1 持有到提交，degree 2 再加上短期讀鎖，degree 3 再把讀鎖延長因而符合 two-phase locking。這些就是 SQL 後來所稱的隔離等級。"
+      },
+      {
+        "t": "Compensating transaction",
+        "d": "在某筆交易已經提交之後，另外執行一筆用來改變其效果的交易，因為提交等於放棄了丟棄更新的權利。1981 年的論文似乎是最早引入這個概念的文獻，後來由 sagas 進一步一般化。"
+      },
+      {
+        "t": "Snapshot isolation",
+        "d": "一種多版本協定：交易讀取每個 entity 中提交時間戳不大於自身起始時間戳的最大版本，提交時若它寫過的任一 entity 曾被更晚提交的交易更新過就 abort，此即 first-writer-wins 規則。它禁掉了 ANSI 三種現象，卻仍容許非 serializable 的執行。"
+      },
+      {
+        "t": "Paxos Commit",
+        "d": "一種 atomic commit 協定：每個 resource manager 是否進入 prepared 狀態，交由它自己在一組 acceptor 上執行的 Paxos instance 決定，而這些 acceptor 取代了備援 transaction manager 的角色。改成對 prepare 而非 commit 達成共識，就把 three-phase commit 的兩輪共識併成一輪，省下一個訊息延遲。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "With his many collaborators, Jim created transactions as one of the foundational abstractions of software.",
+        "cite": "Introduction（前言）"
+      },
+      {
+        "q": "This arises because T2 is a phantom row, i.e., it comes and goes like a ghost.",
+        "cite": "第 1 篇論文"
+      },
+      {
+        "q": "The insight in Paxos Commit is that these two consensus rounds can be combined into one by reaching consensus on the prepare decision rather than the commit decision.",
+        "cite": "第 8 篇論文"
+      }
+    ]
+  }
+}

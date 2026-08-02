@@ -1,0 +1,291 @@
+{
+  "slug": "rocksdb",
+  "en": {
+    "title": "Evolution of Development Priorities in Key-value Stores Serving Large-scale Applications: The RocksDB Experience",
+    "authors": "Siying Dong, Andrew Kryczka, Yanqin Jin (Facebook Inc.) and Michael Stumm (University of Toronto)",
+    "venue": "FAST 2021 (19th USENIX Conference on File and Storage Technologies), February 2021",
+    "oneLiner": "Eight years of running RocksDB at Facebook scale, and how that moved its optimization target from write amplification to space to CPU.",
+    "tldr": "RocksDB is an embedded LSM-tree key-value library that Facebook forked from LevelDB in 2012 and now runs under more than 30 internal applications holding hundreds of petabytes. This paper is not a new algorithm but an eight-year field report on which resource actually hurts: the team began by minimizing write amplification to protect flash erase cycles, found from fleet measurement that most deployments were bounded by disk space instead and built Dynamic Leveled Compaction to hold space overhead near 13 percent, and only later turned to CPU and DRAM, not because SSDs outran software but because CPU and memory grew expensive relative to flash. Running one RocksDB instance per shard, with tens or hundreds of instances per host, forced host-wide resource controllers, thread pools, configurable WAL modes and rate-limited file deletion; monthly releases rolled out and rolled back host by host forced both backward and forward on-disk format compatibility. Production also showed that block checksums are not enough: corruption is introduced at the RocksDB level roughly once every three months per 100PB, and 40 percent of the time it has already reached other replicas, which pushed integrity checking up into the MemTable and block cache and down into a handoff checksum given to the storage layer. The paper closes by conceding that three of its own founding beliefs were wrong: that customizability is always good for users, that RocksDB may be blind to CPU bitflips, and that panicking on any I/O error is acceptable.",
+    "context": "Before RocksDB, an application that wanted local persistent storage on a server either embedded something like LevelDB or BerkeleyDB, or pushed its data to a remote storage service. Flash SSDs had just made the second option unattractive: a device serving hundreds of thousands of IOPS moved the bottleneck off storage and onto the network, so keeping data on locally attached flash and embedding the engine inside the application became the natural design. But LevelDB was written for one modest workload; it had a single compaction strategy, options baked directly into code, and no story at all for running dozens of instances on one host. Meanwhile the community consensus around 2011, exemplified by work like SILT, was that write amplification was the number to minimize, since flash program/erase cycles are finite and B-tree engines like InnoDB rewrite an entire 4KB to 16KB page for a change of under 100 bytes. RocksDB started from that consensus, and much of this paper is the story of discovering it was not the right first-order target for most of Facebook's fleet.",
+    "problem": [
+      "Flash SSDs deliver hundreds of thousands of IOPS but tolerate only a limited number of program/erase cycles, so a storage engine that rewrites whole pages for small updates burns through the device's endurance budget.",
+      "Letting every application build its own storage layer is wasteful and dangerous, because even a simple one must checksum against media corruption, stay consistent across crashes, issue durability syscalls in the correct order, and correctly handle every error the file system returns.",
+      "A single engine has to serve workloads with contradictory priorities: databases want balanced reads and writes plus transactions, stream processing and logging are write-heavy, index services are read-heavy with bulk loading, and SSD caches are allowed to simply drop data.",
+      "A distributed service partitions data into shards and gives each shard its own RocksDB instance, so one host ends up running tens or hundreds of instances contending for memory, compaction threads, I/O bandwidth, disk space and file-deletion rate with no global arbiter.",
+      "Continuous deployment ships a new RocksDB release every month and rolls it out and back host by host, so data written by one binary must be readable by both older and newer binaries, including when SSTable files are copied between instances running different versions.",
+      "Checksums that cover only data at rest or data on the wire miss corruption introduced above the file I/O layer, in the MemTable or block cache, where a flush or compaction can make a bitflip permanent and replication can spread it to healthy replicas."
+    ],
+    "ideas": [
+      {
+        "name": "LSM-tree as the flash-native structure",
+        "body": "RocksDB committed to the Log-Structured Merge tree from day one because flash has asymmetric read/write performance and finite erase cycles. Writes are absorbed in memory and turned into large sequential file writes, so the engine never issues the small random in-place page overwrites a B-tree does, which is exactly where InnoDB's write amplification comes from. The same layout is also compact: SSTables are written once, fully packed and immutable, so there is none of the internal page fragmentation B-trees carry, and that non-fragmented layout is what later let the team pivot cleanly to space as the target. The authors keep re-asking whether LSM is still the right structure and keep answering yes, because SSD prices have not fallen enough to make trading flash away for CPU or DRAM worthwhile for most use cases."
+      },
+      {
+        "name": "Compaction style as the workload dial",
+        "body": "Rather than pick one point on the read, write and space triangle, RocksDB exposes the compaction algorithm itself as a configuration choice. Leveled Compaction, inherited and improved from LevelDB, gives exponentially growing levels holding one sorted run each, so reads touch roughly one file per level and space overhead stays small, but write amplification usually lands between 10 and 30. Tiered Compaction, called Universal in RocksDB and similar to what Cassandra and HBase do, merges sorted runs lazily and cuts write amplification to the 4 to 10 range at the cost of many more sorted runs to search on every read. FIFO Compaction simply discards the oldest files once the database hits a size limit, which is nonsense for a database but exactly right for an in-memory cache spilling to SSD that is permitted to lose data. Because the tuning knob is the algorithm and not merely its parameters, one library covers write-heavy logging, balanced databases and cache workloads alike."
+      },
+      {
+        "name": "The moving optimization target",
+        "body": "The central narrative is that the resource worth optimizing changed twice, and each change was driven by fleet measurement rather than by theory. Write amplification came first, following community consensus about protecting erase cycles, and leveled compaction beat B-trees decisively, issuing only 5 percent as many writes per transaction as InnoDB under LinkBench. Measurement then showed that IOPS and flash endurance were mostly idle while disk space was the binding constraint, so space amplification became the target and Dynamic Leveled Compaction was built for it. Only after the easy space wins were harvested did CPU and DRAM matter, and even then the authors reject the popular claim that SSDs have outrun software; their argument is economic, since CPU and memory prices rose relative to SSDs, making CPU reduction a cost lever that enables cheaper hardware configurations rather than a throughput fix."
+      },
+      {
+        "name": "Dynamic Leveled Compaction",
+        "body": "Classic leveled compaction assigns each level a static size target, which means the last level, where nearly all the data lives, can sit far below its configured target while the upper levels accumulate dead data waiting to be merged down. Dynamic Leveled Compaction inverts the calculation: it measures the actual size of the last level and derives every other level's target from it, so the tree always maintains the intended exponential ratio against real data instead of against a configured constant. The effect is that the fraction of the database that is deleted or overwritten data is bounded much more tightly and, crucially, stays stable rather than drifting as the database grows. In a random-write benchmark it holds space overhead near 13 percent where LevelDB-style leveling drifts past 25 percent, and the paper notes leveled worst-case overhead can reach 90 percent while dynamic leveling stays stable."
+      },
+      {
+        "name": "Resource management across instances",
+        "body": "Because a shard is the unit of load balancing and replication and must be copied between nodes atomically, its size is bounded, so a host runs tens or hundreds of RocksDB instances rather than one large one. That turns local tuning into a global problem: write buffers, block cache, compaction threads, compaction I/O bandwidth, total disk usage and file-deletion rate must be capped both per instance and per host, potentially on a per-I/O-device basis. RocksDB's answer is explicit resource controller objects created by the application and passed into several DB objects so multiple instances draw from one shared budget, plus prioritization so the instance that needs a resource most receives it. When instances live in separate processes the problem is much harder because each sees only local information, and the paper offers only two imperfect strategies: configure each instance conservatively and underuse the host, or have instances exchange usage information and adapt."
+      },
+      {
+        "name": "Corruption detection at every layer",
+        "body": "The block checksum inherited from LevelDB only proves that what came back from the file system matches what was handed to it, which leaves everything above the file I/O layer unprotected. Production data shows this matters: corruption originates inside RocksDB roughly once per 100PB per three months, and 40 percent of the time it has already been replicated before anyone notices, at which point discarding the bad replica no longer helps because there may be no correct one left. RocksDB therefore layers four checks: per-key-value checksums that travel with the record through MemTable and block cache, block checksums verified on every read, whole-file checksums recorded in metadata and verified whenever an SSTable is copied for replica building or backup, and handoff checksums passed down so the storage layer verifies at write time. The governing principle is the classic end-to-end argument applied per layer: each layer should catch its own errors as early as possible, because the cost of a corruption grows with how far it travels before detection."
+      },
+      {
+        "name": "User-defined timestamps in the KV interface",
+        "body": "RocksDB already keeps 56-bit internal sequence numbers per key version, but the application cannot set them, cannot ask for a snapshot of a past instant it did not register in advance, and cannot correlate sequence numbers across instances, so cross-shard consistent reads are essentially impossible. Applications work around this by encoding a timestamp into the key, which destroys point lookups because the exact key is no longer known, or into the value, which makes out-of-order writes to the same key and reads of old versions expensive. The proposed fix is to make the timestamp a first-class field attached to the key-value pair, chosen by the application but understood by RocksDB. Keeping it outside the user key means Bloom filters still work on the key and point lookups replace iterators, and each SSTable can record the timestamp range it covers so files that could only contain stale values are excluded before being opened."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "Write path: MemTable, WAL, flush",
+        "body": "A write goes into an in-memory MemTable, implemented as a skiplist so keys stay ordered with O(log n) insert and search, and also into an on-disk write-ahead log. When the MemTable reaches its configured size the engine makes both the MemTable and the WAL immutable, allocates a fresh pair for subsequent writes, flushes the frozen MemTable into a Sorted String Table file on disk, then discards the frozen MemTable and its associated WAL. Each SSTable stores data in sorted order divided into uniformly sized blocks, plus an index block with one entry per block so a lookup inside the file is a binary search. The WAL is not mandatory, which matters because the distributed systems above RocksDB usually maintain their own replication log, for example a Paxos log, and do not need a second one."
+      },
+      {
+        "h": "Leveled compaction and level targets",
+        "body": "Freshly flushed SSTables land in Level-0, where files may have overlapping key ranges because each file is a complete sorted run in its own right. Every level above Level-0 contains exactly one sorted run partitioned across files, so within such a level a given key can live in at most one file. Levels are assigned exponentially increasing size targets; when level L exceeds its target, RocksDB selects some of its SSTables and merges them with the overlapping SSTables in level L+1, dropping deleted and overwritten versions in the process and rewriting the output optimized for reads and space. Compaction I/O consists of bulk sequential reads and writes of entire files and can be parallelized, which is why it suits SSDs; under dynamic leveling the size targets themselves are recomputed from the observed size of the last level rather than fixed."
+      },
+      {
+        "h": "Read path and Bloom filters",
+        "body": "A Get searches all MemTables first, then all Level-0 SSTables since their ranges overlap, then each successively higher level, stopping as soon as the key is found or the last level is exhausted. Within a level a binary search over the index block locates the candidate block, and a per-SSTable Bloom filter eliminates most files that cannot contain the key before any data block is read. Measured under RocksDB 5.9, leveled compaction needs about 0.99 I/Os per Get with Bloom filters and 1.7 without, while tiered needs 3.39 without filters because there are 12 sorted runs to visit. Scans are the weak case: an iterator must position itself in every level and cannot use Bloom filters at all, which is why FIFO compaction shows 967 I/Os per iterator seek against 1.84 for leveled."
+      },
+      {
+        "h": "WAL modes and rate-limited file deletion",
+        "body": "Because replicated systems often already log durably elsewhere, RocksDB offers three WAL behaviours: synchronous writes on every operation, buffered writes that a low-priority background thread periodically pushes to disk so foreground latency is untouched, and no WAL at all. A separate operational hazard is file deletion: on a flash-aware file system such as XFS with realtime discard, deleting a file issues a TRIM, and TRIM makes the SSD firmware update its address mapping, journal that change into the FTL log in flash, and possibly trigger internal garbage collection with considerable data movement. Since a single compaction deletes several input files at once, the resulting TRIM burst surfaces as a foreground I/O latency spike. RocksDB therefore rate-limits file deletion so files are removed gradually instead of simultaneously, keeping the endurance benefit of TRIM without the latency spikes."
+      },
+      {
+        "h": "Resource controllers and thread pools",
+        "body": "Applications create resource controller objects, one or more per resource type, as C++ objects passed into several DB objects so those instances draw from a shared budget; per-instance controllers additionally cap any single instance's appetite, and priorities decide who wins under contention. The controlled resources the paper names are write-buffer and block-cache memory, compaction I/O bandwidth, compaction threads, total disk usage and file-deletion rate, and it notes these limits may need to be maintained per I/O device. A second hard-won rule is never to liberally spawn unpooled long-lived threads: too many threads cause excessive context switching, I/O spikes and extremely difficult debugging, so any work that may sleep or wait on a condition belongs in a thread pool whose size and resource usage can be capped. Cross-process coordination remains unsolved, since a process running one shard has only local information."
+      },
+      {
+        "h": "The four-checksum stack",
+        "body": "Block checksums cover each SSTable block and each WAL fragment, are generated when the data is created, and are verified on every read because their scope is small, so anything corrupted at or below the file system is caught before it reaches the client. File checksums, added in 2020, cover a whole SSTable, are recorded in the database metadata's file entry, and are re-validated whenever the file travels for replica building or backup, catching corruption introduced by the transfer path itself. Handoff checksums are computed on data about to be written and passed down with it so the layer below verifies at write time; local file systems rarely support such a write API, though specialized stacks like Oracle ASM do and a remote storage service can hook it into its internal ECC, and RocksDB can combine existing WAL fragment checksums to compute the handoff value cheaply. Per-key-value checksums, still being implemented when the paper was written, travel with each record through MemTable and block cache and are checked at flush and compaction, closing the gap above the file I/O layer."
+      },
+      {
+        "h": "Versions: sequence numbers, snapshots, timestamps",
+        "body": "Internally every client write increments a 56-bit sequence number, so multiple versions of the same key coexist in the LSM tree distinguished by that number, and compaction is what eventually removes versions nobody can observe. An application may take a Snapshot, after which RocksDB guarantees every key-value pair existing at that moment persists until the snapshot is explicitly released, but snapshots must be taken in advance, there is no API to name a past point in time, and they are scoped to a single instance, so nothing coordinates versions across shards. The user-defined timestamp extension adds an application-chosen timestamp as metadata attached to the pair rather than concatenated into the key or buried in the value. Because the user key stays intact, a point lookup with a Bloom filter still works instead of an iterator, and SSTable properties can record the timestamp range covered so files that could only contain stale values are excluded from the read."
+      }
+    ],
+    "evidence": [
+      "Under RocksDB 5.9 with direct I/O and a block cache sized at 10 percent of the fully compacted database, leveled compaction shows write amplification 16.07 with 9.5 percent average space overhead, tiered with 12 sorted runs shows 4.8 with 45.5 percent average overhead, and FIFO shows 2.14 but needs 528 I/Os per Get without a filter (Table 3).",
+      "In a random-write micro-benchmark at a constant 2MB/s write rate, Dynamic Leveled Compaction holds space overhead between 11.8 and 12.7 percent from 200 million to 1 billion keys, while LevelDB-style leveling ranges from 12.2 up to 25.6 percent; the text adds that leveled worst-case overhead can reach 90 percent (Table 4).",
+      "Replacing InnoDB with RocksDB reduced the space footprint of UDB, one of Facebook's main databases, to 50 percent, and under LinkBench on MySQL RocksDB issues only 5 percent as many writes per transaction as InnoDB.",
+      "A survey of 42 production ZippyDB and MyRocks deployments measured over one month found most workloads space-constrained rather than CPU- or endurance-constrained: the representative cache workload runs at 78 percent space utilization and 74 percent flash endurance but only 3 percent CPU, while stream processing runs at 48 percent space and 11 percent CPU (Table 2, Fig. 3).",
+      "Comparing primary against secondary indexes in MyRocks tables shows corruption is introduced at the RocksDB level about once every three months per 100PB of data, and in 40 percent of those cases it had already propagated to other replicas; separately, one storage-system bug in network failure handling produced roughly 17 checksum mismatches per petabyte of physical data transferred.",
+      "The user-defined timestamp API beats the baseline of encoding the timestamp inside the key by 1.2x on fill_seq plus read_random and by 2.0x on fill_random plus read_while_writing in DB_bench (Table 6), while 39 sampled ZippyDB deployments used over 25 distinct configurations, 14 of them differing in compaction settings alone (Table 5)."
+    ],
+    "limits": [
+      "The paper concedes that its early bet on maximal customizability backfired: there are now far too many options, their effects are too difficult to understand, the optimal setting depends on the workload above the embedding system and not just the system itself, and third parties shipping MySQL or ZippyDB have neither the knowledge nor the appetite to tune RocksDB.",
+      "The authors explicitly retract two safety assumptions they once held, that RocksDB could be blind to CPU and memory bitflips and that panicking on any I/O error was acceptable; per-key-value checksums and retriable-error recovery were both retrofits, and by their own admission WAL files still lack whole-file checksums while local file systems still cannot accept handoff checksums.",
+      "The paper concedes that pursuing automatic adaptivity while retaining full explicit configurability, and holding both backward and at least one year of forward on-disk compatibility, imposes significant and permanent code-maintenance overhead, which they accept as the price of one consolidated engine.",
+      "The proposed user-defined timestamp is admitted to be a mixed blessing: the API is more complicated and perhaps prone to misuse, the database consumes more disk space than storing no timestamp, and the data becomes less portable to other key-value systems.",
+      "Because RocksDB is deliberately a single-node library, replication, backup, consistent update ordering and cross-shard versions are all pushed onto the application, and the authors report users still demanding lower write amplification than RocksDB can provide; their answer, key-value separation in the style of WiscKey, was only being added as BlobDB at publication, and later forks such as CockroachDB's Pebble and Speedb suggest not everyone was satisfied with the trade-offs as shipped."
+    ],
+    "legacy": "RocksDB became the default answer to the question of where a distributed system keeps its bytes on a single node. MySQL got MyRocks, whose halving of UDB's footprint is the paper's headline space result; Facebook's ZippyDB, LogDevice, Dragon and Rockset were built on top of it; CockroachDB, TiDB's TiKV, MongoDB and Rocksandra adopted it as a pluggable engine; and Apache Flink, Kafka Streams and Samza all use it as their local state backend, which is why an LSM-tree now sits underneath most stream-processing checkpoints. The compaction vocabulary this paper codifies, leveled versus tiered versus FIFO plus dynamic level sizing, became the frame in which later LSM research argues, and RocksDB is the baseline that PebblesDB, SlimDB, Monkey, WiscKey and their successors measure themselves against. Not everyone kept the original: CockroachDB replaced RocksDB with Pebble, a Go engine that keeps the file format and much of the design but sheds the configuration surface this paper complains about, and Speedb forked RocksDB outright, both of which are the configuration-sprawl limitation playing out in public. The failure-handling section has aged into standard practice, with per-record and whole-file checksums now expected of any engine whose files get shipped between replicas. Most influentially, the empirical finding that space, not IOPS or flash endurance, binds the majority of SSD deployments redirected a research community that had spent a decade minimizing write amplification, and it helped legitimize the industrial experience report as a first-class FAST and OSDI contribution.",
+    "terms": [
+      {
+        "t": "LSM-tree (Log-Structured Merge tree)",
+        "d": "The layered structure RocksDB uses: an in-memory buffer plus a sequence of levels of immutable sorted files, where new data enters at the top and migrates downward by merging. It converts random updates into large sequential file writes at the cost of consulting several levels per lookup."
+      },
+      {
+        "t": "MemTable",
+        "d": "The in-memory write buffer, implemented as a skiplist so keys stay ordered with O(log n) insert and search. When it reaches its configured size it is made immutable, flushed to an SSTable, and discarded together with its write-ahead log."
+      },
+      {
+        "t": "SSTable (Sorted String Table)",
+        "d": "An immutable on-disk file holding keys in sorted order, divided into uniformly sized blocks, with an index block carrying one entry per data block and usually a Bloom filter. Every level of the LSM-tree is built out of these files."
+      },
+      {
+        "t": "Write amplification",
+        "d": "In this paper, total SSTable file writes divided by the number of MemTable bytes flushed, with WAL writes excluded. It matters because flash tolerates only a limited number of program/erase cycles, and the SSD itself adds a further 1.1x to 3x on top of whatever the software generates."
+      },
+      {
+        "t": "Space amplification",
+        "d": "The extra space a database occupies beyond what its live data would need if fully compacted, reported here as a space overhead percentage. It became RocksDB's main optimization target once fleet measurement showed disk space, not IOPS or endurance, was the binding constraint."
+      },
+      {
+        "t": "Leveled, Tiered and FIFO compaction",
+        "d": "The three compaction styles RocksDB offers: leveled keeps one sorted run per level with exponentially growing size targets, tiered (called Universal here, as in Cassandra and HBase) merges sorted runs lazily to cut write amplification, and FIFO simply drops the oldest files at a size limit for cache workloads."
+      },
+      {
+        "t": "Dynamic Leveled Compaction",
+        "d": "A variant of leveled compaction in which each level's size target is derived from the measured actual size of the last level instead of being set statically by configuration. It keeps space overhead near 13 percent and, more importantly, keeps it stable as the database grows."
+      },
+      {
+        "t": "Handoff checksum",
+        "d": "A checksum computed on data about to be written and passed down along with the data, so the layer below verifies it at write time rather than waiting until read time. RocksDB wants this for WAL appends, but local file systems rarely offer such a write API."
+      },
+      {
+        "t": "User-defined timestamp",
+        "d": "An application-chosen version tag stored as metadata attached to a key-value pair, distinct from RocksDB's internal 56-bit sequence number and kept outside both key and value. It preserves point lookups and Bloom filter usefulness while enabling point-in-time reads and cross-shard consistent versions."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "We describe how and why RocksDB's resource optimization target migrated from write amplification, to space amplification, to CPU utilization.",
+        "cite": "Abstract"
+      },
+      {
+        "q": "Second, we find that any server with a high-end CPU has more than enough compute power to saturate one high-end SSD. RocksDB has never had an issue making full use of SSD performance in our environment.",
+        "cite": "§3 CPU utilization"
+      },
+      {
+        "q": "Based on our measurements, corruptions are introduced at the RocksDB level roughly once every three months for each 100PB of data. Worse, in 40% of those cases, the corruption had already propagated to other replicas.",
+        "cite": "§5 Frequency of silent corruptions"
+      }
+    ]
+  },
+  "zh": {
+    "title": "Evolution of Development Priorities in Key-value Stores Serving Large-scale Applications: The RocksDB Experience（服務大規模應用的鍵值儲存系統，其開發優先順序的演變：RocksDB 的經驗）",
+    "authors": "Siying Dong、Andrew Kryczka、Yanqin Jin（Facebook Inc.）與 Michael Stumm（多倫多大學）",
+    "venue": "FAST 2021（第 19 屆 USENIX Conference on File and Storage Technologies），2021 年 2 月",
+    "oneLiner": "RocksDB 在 Facebook 規模下運行八年的實戰報告：最佳化目標如何從寫入放大轉到空間放大，再轉到 CPU。",
+    "tldr": "RocksDB 是 Facebook 在 2012 年從 LevelDB 分支出來的嵌入式 LSM-tree 鍵值函式庫，如今支撐公司內超過 30 個應用、合計數百 PB 的生產資料。這篇論文提出的不是新演算法，而是一份八年份的現場報告，回答的是「到底哪個資源真的會痛」：團隊一開始為了省 flash 抹除次數而全力壓低寫入放大，後來從整個機隊的量測發現真正的瓶頸是磁碟空間，於是做出 Dynamic Leveled Compaction 把空間額外開銷壓在 13% 上下；要到很後面 CPU 與 DRAM 才被排進來，而且理由不是 SSD 跑贏了軟體，而是 CPU 與記憶體相對 flash 變貴了。因為每個分片配一個 RocksDB 實例，一台主機上會同時跑數十甚至數百個實例，逼出了跨實例的資源控制器、執行緒池、可切換的 WAL 模式與檔案刪除限速；而每月一次、逐台上線又可逐台回滾的發版節奏，則逼出了磁碟格式必須同時向後與向前相容。生產環境也證明只有 block checksum 遠遠不夠：以 RocksDB 這一層為源頭的資料損毀，大約每 100PB 每三個月就發生一次，而且其中 40% 在被發現之前就已經傳到其他複本，於是完整性檢查往上延伸進 MemTable 與 block cache，往下延伸成交給儲存層驗證的 handoff checksum。論文最後老實承認，自己當年三個信念是錯的：可設定性愈多對使用者愈好、RocksDB 可以無視 CPU 的 bit flip、以及遇到任何 I/O 錯誤就直接停擺是可以接受的。",
+    "context": "在 RocksDB 之前，伺服器上想做本機持久化儲存的應用，不是嵌入 LevelDB、BerkeleyDB 這類函式庫，就是把資料丟給遠端儲存服務。flash SSD 的普及讓後者變得沒有吸引力：一顆能提供數十萬 IOPS 的裝置，把瓶頸從儲存裝置推到了網路，於是把資料放在本機 flash、把引擎直接嵌進應用行程，成了自然的架構選擇。但 LevelDB 當初只為一種相當單純的工作負載而寫：只有一種 compaction 策略、參數選項直接寫死在程式碼裡，對於一台主機上同時跑幾十個實例更是完全沒有答案。同一時期（約 2011 年）社群的共識，以 SILT 這類研究為代表，是「寫入放大」才是該壓的數字，因為 flash 的 program/erase 次數有限，而像 InnoDB 這種 B-tree 引擎為了改動不到 100 bytes 的內容，就得重寫整個 4KB 到 16KB 的頁面。RocksDB 正是從這個共識出發的，而這篇論文有很大一部分，就是在講他們如何發現：對 Facebook 大多數機隊而言，那並不是第一順位的正確目標。",
+    "problem": [
+      "flash SSD 能提供數十萬 IOPS，但 program/erase 次數有限，所以只要引擎為了少量更新就重寫整個頁面，就會很快吃掉裝置的壽命預算。",
+      "讓每個應用自己蓋一套儲存層既浪費又危險：就算是最簡單的實作，也得用 checksum 防媒體損毀、保證當機後資料一致、以正確順序發出保證持久化的系統呼叫，並且正確處理檔案系統回傳的每一種錯誤。",
+      "同一個引擎必須服務優先順序互相衝突的工作負載：資料庫要讀寫均衡還要交易，串流處理與日誌佇列是寫入密集，索引服務是讀取密集且需要大量批次載入，而 SSD 快取甚至可以直接把資料丟掉。",
+      "分散式服務把資料切成分片，每個分片配一個 RocksDB 實例，於是單一主機上會跑數十到數百個實例，彼此爭搶記憶體、compaction 執行緒、I/O 頻寬、磁碟空間與檔案刪除速率，卻沒有任何全域仲裁者。",
+      "持續交付讓 RocksDB 每個月發一次新版，而且是逐台上線、出事就逐台回滾，所以某個版本寫下的磁碟資料，必須同時被更舊與更新的執行檔讀懂，包括 SSTable 檔案在不同版本的實例之間互相複製的情境。",
+      "只保護靜態資料與傳輸中資料的 checksum，抓不到發生在檔案 I/O 層之上的損毀，例如 MemTable 或 block cache 裡的 bit flip；這種錯誤會被 flush 或 compaction 寫成永久狀態，再經由複製散播到原本健康的複本上。"
+    ],
+    "ideas": [
+      {
+        "name": "LSM-tree 作為貼合 flash 的資料結構",
+        "body": "RocksDB 從第一天就押注在 Log-Structured Merge tree 上，理由是 flash 的讀寫效能不對稱、抹除次數又有限。寫入先被記憶體吸收，再轉成大塊的循序檔案寫出，引擎因此永遠不會像 B-tree 那樣發出小筆、隨機、就地覆寫的頁面寫入，而那正是 InnoDB 寫入放大的來源。同樣的版面配置也很省空間：SSTable 一次寫成、塞得滿滿的而且不可變，沒有 B-tree 那種頁面內部碎裂，這種不碎裂的佈局，正是後來團隊能乾淨俐落地把目標轉向空間的前提。作者說他們一再重問 LSM-tree 是否仍然合適，答案一再是肯定的：SSD 的價格還沒便宜到讓大多數場景值得用 CPU 或 DRAM 去換 flash 用量。"
+      },
+      {
+        "name": "把 compaction 演算法本身當成調節旋鈕",
+        "body": "RocksDB 不在讀取、寫入、空間這個三角上替使用者選定一個點，而是直接把 compaction 演算法本身開放成設定。Leveled Compaction 承襲並改良自 LevelDB，各層容量呈指數成長、每層只有一個 sorted run，所以讀取大致每層只碰一個檔案、空間額外開銷也小，但寫入放大通常落在 10 到 30 之間。Tiered Compaction（在 RocksDB 裡叫 Universal，做法近似 Cassandra 與 HBase）採取懶惰合併，把寫入放大壓到 4 到 10，代價是每次讀取要掃過更多 sorted run。FIFO Compaction 則是資料庫一超過容量上限就直接丟掉最舊的檔案，對資料庫來說荒謬，但對「本來就允許掉資料」的 SSD 快取剛剛好。因為可調的是演算法而不只是參數，同一套函式庫才能同時服務寫入密集的日誌、均衡的資料庫與快取三種場景。"
+      },
+      {
+        "name": "會移動的最佳化目標",
+        "body": "全文的主線是：值得最佳化的資源改變了兩次，而每一次改變都是被機隊量測推動的，不是被理論推動的。第一個是寫入放大，跟隨社群保護抹除次數的共識，而 leveled compaction 在這點上完勝 B-tree，在 MySQL 上跑 LinkBench 時每筆交易發出的寫入量只有 InnoDB 的 5%。接著量測顯示 IOPS 與 flash 壽命其實大多閒置，真正卡住的是磁碟空間，於是空間放大成為目標，Dynamic Leveled Compaction 也因此誕生。要等到空間這邊容易摘的果實都摘完了，CPU 與 DRAM 才進場；而且作者明確反對「SSD 已經快到軟體追不上」這種流行說法，他們的理由是經濟性的：CPU 與記憶體相對 SSD 變貴了，所以降低 CPU 開銷是一根降低成本、換取更划算硬體配置的槓桿，而不是拿來救吞吐量。"
+      },
+      {
+        "name": "Dynamic Leveled Compaction",
+        "body": "傳統 leveled compaction 給每一層一個靜態的容量目標，結果是：幾乎所有資料都住的最後一層，實際大小可能遠低於設定值，而上面幾層卻塞滿了等著被合併下去的死資料。Dynamic Leveled Compaction 把算式反過來：先量測最後一層的實際大小，再由它推導出其他每一層的目標，於是整棵樹永遠是對著真實資料維持預期的指數比例，而不是對著一個設定常數。效果是資料庫中屬於已刪除、已覆寫的那部分被壓得更緊，而且更關鍵的是它會保持穩定，不會隨資料庫成長而漂移。在隨機寫入的 benchmark 中，它把空間額外開銷穩在 13% 左右，而 LevelDB 式的 leveled 會漂到 25% 以上；論文並指出 leveled 最壞情況可高達 90%，dynamic leveling 則始終穩定。"
+      },
+      {
+        "name": "跨實例的資源管理",
+        "body": "因為分片是負載平衡與複製的單位，而且複製時必須整份原子搬移，所以分片大小必然有上限；一台主機於是跑數十到數百個 RocksDB 實例，而不是一個大實例。這讓原本是本機調校的問題變成全域問題：write buffer 與 block cache 的記憶體、compaction 執行緒、compaction 的 I/O 頻寬、總磁碟用量與檔案刪除速率，都必須同時做「每實例」與「每主機」的上限管理，甚至可能要細到每個 I/O 裝置。RocksDB 的做法是把資源控制器做成明確的 C++ 物件，由應用建立後傳給多個 DB 物件，讓數個實例共用同一份預算；同時支援優先順序，讓最需要某資源的實例拿得到。當實例分散在不同行程時問題更難，因為每個行程只看得到自己的局部資訊，論文也只能給兩種都不完美的策略：要嘛每個實例都配置得保守一點、放棄壓榨主機資源，要嘛讓實例之間互相交換用量資訊再各自調整。"
+      },
+      {
+        "name": "每一層都要抓資料損毀",
+        "body": "從 LevelDB 繼承來的 block checksum，只能證明「檔案系統還回來的東西，跟當初交下去的一樣」，檔案 I/O 層以上的一切完全沒有保護。生產數據顯示這件事很重要：以 RocksDB 為源頭的損毀大約每 100PB 每三個月出現一次，而且有 40% 在被察覺之前就已經複製出去了；到那個時候，丟掉壞複本已經沒用，因為可能根本沒有正確的複本可用。RocksDB 因此疊了四層檢查：隨著紀錄一路穿過 MemTable 與 block cache 的 per-key-value checksum、每次讀取都驗的 block checksum、記在中繼資料裡、只要 SSTable 被複製去建複本或備份就重驗的整檔 checksum，以及往下交給儲存層、在寫入當下就驗證的 handoff checksum。背後的原則就是經典的 end-to-end 論證逐層套用：每一層都要盡早抓出自己這層的錯誤，因為損毀傳得愈遠，代價愈大。"
+      },
+      {
+        "name": "在鍵值介面上加入使用者自訂時間戳",
+        "body": "RocksDB 內部本來就用 56 位元的 sequence number 區分同一個 key 的不同版本，但應用無法指定它、無法要求一個「事先沒登記過的過去時點」的快照，也無法讓不同實例的 sequence number 互相對應，所以跨分片的一致性讀取基本上做不到。應用的變通做法不外乎兩種：把時間戳編進 key 裡，這會毀掉 point lookup，因為完整的 key 已經無法事先得知；或編進 value 裡，這會讓同一個 key 的亂序寫入與讀取舊版本都變貴。論文提出的解法，是把時間戳升格成掛在鍵值對上的一等公民欄位，由應用決定內容、但由 RocksDB 理解其語意。因為使用者的 key 保持完整，Bloom filter 依然對 key 有效、point lookup 可以取代 iterator，而且每個 SSTable 可以在屬性中記錄自己涵蓋的時間戳範圍，讓只可能含有過期版本的檔案在被打開之前就被排除。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "寫入路徑：MemTable、WAL 與 flush",
+        "body": "一筆寫入會同時進入記憶體中的 MemTable（以 skiplist 實作，維持有序並提供 O(log n) 的插入與搜尋）以及磁碟上的 write-ahead log。當 MemTable 達到設定大小，引擎會把該 MemTable 與 WAL 一起改為不可變、配置一組新的給後續寫入、把凍結的 MemTable flush 成磁碟上的 Sorted String Table 檔案，然後丟棄凍結的 MemTable 與其對應的 WAL。每個 SSTable 內部依序存放資料、切成大小一致的 block，另有一個索引 block、每個資料 block 一筆索引項，因此檔案內的查找就是一次二分搜尋。WAL 並非必要，這點很重要，因為 RocksDB 上層的分散式系統通常自己就有複製日誌（例如 Paxos log），不需要第二份。"
+      },
+      {
+        "h": "Leveled compaction 與各層容量目標",
+        "body": "剛 flush 出來的 SSTable 落在 Level-0，該層的檔案之間 key 範圍可以重疊，因為每個檔案本身就是一個完整的 sorted run。Level-0 以上的每一層都只含一個 sorted run，被切分到多個檔案上，所以在這些層裡，一個 key 至多只會出現在一個檔案中。各層被指派指數成長的容量目標；當第 L 層超出目標時，RocksDB 會挑出它的一些 SSTable，與第 L+1 層中 key 範圍重疊的 SSTable 合併，過程中順手丟掉被刪除與被覆寫的版本，並把輸出寫成利於讀取與省空間的形式。compaction 的 I/O 全是整檔的大量循序讀寫、而且可以平行化，這正是它適合 SSD 的原因；在 dynamic leveling 之下，各層的容量目標本身也不再固定，而是由實際觀測到的最後一層大小重新推算。"
+      },
+      {
+        "h": "讀取路徑與 Bloom filter",
+        "body": "一次 Get 會先搜尋所有 MemTable，接著因為範圍重疊而必須掃過所有 Level-0 的 SSTable，然後逐層往上，直到找到 key 或確認最後一層也沒有為止。在每一層內，先用索引 block 做二分搜尋定位候選 block，而每個 SSTable 各自的 Bloom filter 會在任何資料 block 被讀出之前，先排除掉絕大多數不可能含有該 key 的檔案。在 RocksDB 5.9 上量到的效果是：leveled 有 Bloom filter 時每次 Get 約 0.99 次 I/O、沒有時 1.7 次；tiered 沒有 filter 時要 3.39 次，因為有 12 個 sorted run 要走訪。掃描是弱點：iterator 必須在每一層都定位一次，而且完全無法利用 Bloom filter，這就是為什麼 FIFO 的每次 iterator seek 要 967 次 I/O，而 leveled 只要 1.84 次。"
+      },
+      {
+        "h": "WAL 模式與檔案刪除限速",
+        "body": "既然上層的複製系統往往已經自己做了持久化日誌，RocksDB 就提供三種 WAL 行為：每次操作都同步寫、緩衝寫（由低優先權的背景執行緒定期刷到磁碟，因此不影響前景延遲），以及完全不寫 WAL。另一個實務陷阱是檔案刪除：在 XFS 開啟 realtime discard 這類感知 flash 的檔案系統上，刪檔會發出 TRIM，而 TRIM 會讓 SSD 韌體更新位址對映、把這個變更寫進 flash 中的 FTL 日誌，並可能觸發內部垃圾回收與大量資料搬移。由於一次 compaction 就會同時刪掉好幾個輸入檔案，這一波 TRIM 就表現為前景 I/O 的延遲尖峰。RocksDB 因此替檔案刪除加上限速，讓檔案逐步移除而非同時移除，既保留 TRIM 對壽命與效能的好處，又避開延遲尖峰。"
+      },
+      {
+        "h": "資源控制器與執行緒池",
+        "body": "應用會為每種資源建立一個或多個資源控制器物件（C++ 物件），把同一個物件傳進多個 DB 物件，讓這些實例共用同一份預算；另外還有每實例的控制器，限制單一實例的胃口，並以優先順序決定爭搶時誰勝出。論文點名的受控資源包括 write buffer 與 block cache 的記憶體、compaction 的 I/O 頻寬、compaction 執行緒、總磁碟用量與檔案刪除速率，並指出這些上限可能得依每個 I/O 裝置分別維護。第二條血淚守則是：絕不要隨手開一堆不受池管理又長命的執行緒。執行緒太多會造成過度的 context switch、I/O 尖峰，並讓除錯變得極度困難，所以任何可能睡眠或等待條件的工作，都該交給大小與資源用量可封頂的執行緒池。跨行程的協調則仍未解決，因為單一行程只看得到自己那個分片的局部資訊。"
+      },
+      {
+        "h": "四種 checksum 疊成的防線",
+        "body": "block checksum 覆蓋每個 SSTable block 與每個 WAL fragment，在資料產生時生成，且因為範圍小而在每次讀取時都驗證，於是任何在檔案系統或更底層被弄壞的資料，都能在送到客戶端之前被攔下。file checksum 在 2020 年加入，覆蓋整個 SSTable，記錄在資料庫中繼資料的檔案項目裡，只要檔案為了建立複本或備份而被搬運就重新驗證，因此能抓到搬運路徑本身造成的損毀。handoff checksum 則是對「即將寫出的資料」先算好、隨資料一起往下傳，由下層在寫入當下驗證；本機檔案系統很少提供這種寫入 API，Oracle ASM 這類專門的堆疊有，而遠端儲存服務則可以把它接到自己內部的 ECC 上，RocksDB 還能用 checksum 合併技巧，從既有的 WAL fragment checksum 便宜地算出 handoff 值。per-key-value checksum 在論文寫作時仍在實作中，它隨每筆紀錄穿過 MemTable 與 block cache，並在 flush 與 compaction 時查驗，補上檔案 I/O 層之上的缺口。"
+      },
+      {
+        "h": "版本：sequence number、snapshot 與時間戳",
+        "body": "內部每一筆客戶端寫入都會遞增一個 56 位元的 sequence number，因此同一個 key 的多個版本可以並存於 LSM-tree 中、靠這個號碼區分，而 compaction 就是最終回收「沒有人看得到的版本」的機制。應用可以取得一個 Snapshot，之後 RocksDB 保證當下存在的所有鍵值對都會保留到快照被明確釋放為止；但快照必須事先取得、沒有 API 可以指定過去的時點，而且作用範圍只限單一實例，所以跨分片之間沒有任何東西在協調版本。使用者自訂時間戳這個擴充，是把應用選定的時間戳當成掛在鍵值對上的中繼資料，而不是串接進 key、也不是塞進 value。因為使用者的 key 保持完整，可以用帶 Bloom filter 的 point lookup 取代 iterator，而 SSTable 的屬性也能記下它涵蓋的時間戳範圍，讓只可能含有過期值的檔案在這次讀取中直接被排除。"
+      }
+    ],
+    "evidence": [
+      "在 RocksDB 5.9、使用 direct I/O、block cache 設為完全 compact 後資料庫大小 10% 的條件下，leveled 的寫入放大為 16.07、平均空間額外開銷 9.5%；tiered（12 個 sorted run）為 4.8、平均額外開銷 45.5%；FIFO 只有 2.14，但沒有 filter 時每次 Get 需要 528 次 I/O（表 3）。",
+      "在固定 2MB/s 寫入速率的隨機寫入微基準中，從 2 億到 10 億筆 key，Dynamic Leveled Compaction 的空間額外開銷始終落在 11.8% 到 12.7% 之間，而 LevelDB 式的 leveled 則從 12.2% 一路到 25.6%；內文並補充 leveled 最壞情況可達 90%（表 4）。",
+      "把 InnoDB 換成 RocksDB 之後，Facebook 主要資料庫之一 UDB 的空間佔用降到原本的 50%；而在 MySQL 上跑 LinkBench 時，RocksDB 每筆交易發出的寫入量只有 InnoDB 的 5%。",
+      "對 42 個生產環境的 ZippyDB 與 MyRocks 部署做了為期一個月的量測，發現多數工作負載卡在空間，而非 CPU 或 flash 壽命：具代表性的快取負載空間使用率 78%、flash 壽命消耗 74%，CPU 卻只有 3%；串流處理則是空間 48%、CPU 11%（表 2、圖 3）。",
+      "以 MyRocks 資料表中主索引與次索引的比對來估算，以 RocksDB 這一層為源頭的損毀大約每 100PB 每三個月出現一次，其中 40% 在被發現前已傳播到其他複本；另有一個底層儲存系統處理網路失效的臭蟲，讓每 PB 實體資料傳輸出現約 17 次 checksum 不符。",
+      "在 DB_bench 上，使用者自訂時間戳 API 相對於「把時間戳編進 key」這個基準，在 fill_seq 加 read_random 上有 1.2 倍吞吐量增益，在 fill_random 加 read_while_writing 上達 2.0 倍（表 6）；另一方面，抽樣的 39 個 ZippyDB 部署共用了超過 25 種不同設定，光是 compaction 相關就有 14 種（表 5）。"
+    ],
+    "limits": [
+      "論文自承早年押注「極致可設定性」的策略反噬了自己：選項多到不合理、效果難以理解，而且最佳設定不只取決於嵌入 RocksDB 的那套系統，還取決於它上層應用產生的工作負載；至於把 MySQL 或 ZippyDB 包進產品出貨的第三方，既沒有調校 RocksDB 的知識，也沒有調校的意願。",
+      "作者明確收回兩個當年的安全假設：RocksDB 可以無視 CPU 與記憶體的 bit flip，以及遇到任何 I/O 錯誤就停擺是可以接受的。per-key-value checksum 與可重試錯誤的自動復原都是事後補上的；而且依他們自己的說法，WAL 檔案至今仍沒有整檔 checksum，本機檔案系統也仍然無法接受 handoff checksum。",
+      "論文承認：一邊追求自動適應、一邊保留完整的顯式設定能力，再加上要維持向後相容與至少一年的向前相容，會帶來可觀且永久的程式碼維護成本；他們把這視為「只維護一套統一儲存引擎」所必須付的代價。",
+      "作者也承認使用者自訂時間戳是把雙面刃：API 變得更複雜、也可能較容易誤用，資料庫會比不存時間戳時佔用更多磁碟空間，而且資料對其他鍵值系統的可攜性變差。",
+      "由於 RocksDB 刻意只做單節點函式庫，複製、備份、一致的更新順序與跨分片版本全都被推給應用自己處理；作者並提到使用者仍不斷要求比 RocksDB 更低的寫入放大，而他們的答案——WiscKey 那一路的鍵值分離——在論文發表時還只是以 BlobDB 之名逐步加入。後見之明的部分是：CockroachDB 的 Pebble 與 Speedb 這類後來的分支，說明並非所有人都滿意出貨版本的取捨。"
+    ],
+    "legacy": "「分散式系統在單一節點上把位元組放在哪裡」這個問題，RocksDB 成了預設答案。MySQL 有了 MyRocks，論文中 UDB 空間腰斬的成績就是它的招牌；Facebook 的 ZippyDB、LogDevice、Dragon 與 Rockset 都建在它之上；CockroachDB、TiDB 的 TiKV、MongoDB 與 Rocksandra 把它當成可插拔的儲存引擎；而 Apache Flink、Kafka Stream 與 Samza 都以它作為本機狀態後端，這也是為什麼今天大多數串流處理的 checkpoint 底下坐著一棵 LSM-tree。這篇論文整理出的 compaction 詞彙——leveled 對 tiered 對 FIFO，再加上動態層級容量——成了後續 LSM 研究爭論時共用的框架，而 RocksDB 本身則是 PebblesDB、SlimDB、Monkey、WiscKey 及其後繼者用來對照的基準線。也不是所有人都留在原版：CockroachDB 用 Pebble 取代了 RocksDB，那是一套以 Go 寫成、保留檔案格式與大部分設計、但刻意甩掉本文所抱怨的設定面的引擎；Speedb 則直接把 RocksDB 分支出去——兩者都是「設定過度膨脹」這個侷限在公開場合上演的結果。失效處理那一節則已經沉澱為業界標準做法：任何會把檔案在複本之間搬運的引擎，如今都被期待要有逐筆紀錄與整檔的 checksum。影響最深的一點是，「多數 SSD 部署卡住的是空間，不是 IOPS 也不是 flash 壽命」這個實測結論，扭轉了一個花了十年在壓低寫入放大的研究社群的方向，也讓工業界的經驗報告在 FAST 與 OSDI 這種場合取得了一等公民的地位。",
+    "terms": [
+      {
+        "t": "LSM-tree（Log-Structured Merge tree）",
+        "d": "RocksDB 採用的分層結構：一個記憶體緩衝區，加上一連串由不可變有序檔案組成的層級，新資料從頂端進入、靠合併逐層往下遷移。它把隨機更新轉換成大塊的循序檔案寫入，代價是每次查找可能得走訪多層。"
+      },
+      {
+        "t": "MemTable",
+        "d": "記憶體中的寫入緩衝區，以 skiplist 實作，讓 key 保持有序並提供 O(log n) 的插入與搜尋。當它達到設定大小就改為不可變、flush 成 SSTable，然後連同對應的 write-ahead log 一起丟棄。"
+      },
+      {
+        "t": "SSTable（Sorted String Table）",
+        "d": "磁碟上不可變的檔案，內部依 key 排序、切成大小一致的 block，並帶有一個索引 block（每個資料 block 一筆索引項）與通常會有的 Bloom filter。LSM-tree 的每一層都是由這種檔案組成。"
+      },
+      {
+        "t": "寫入放大（write amplification）",
+        "d": "本文的定義是：SSTable 檔案寫出的總位元組數，除以 MemTable flush 出去的位元組數，且不計 WAL 的寫入。它之所以重要，是因為 flash 的 program/erase 次數有限；而且在軟體產生的放大之上，SSD 自己還會再乘上 1.1 到 3 倍。"
+      },
+      {
+        "t": "空間放大（space amplification）",
+        "d": "資料庫實際佔用的空間，超出「完全 compact 後有效資料所需空間」的部分，本文以空間額外開銷的百分比呈現。當機隊量測顯示真正的瓶頸是磁碟空間而非 IOPS 或壽命之後，它就成了 RocksDB 的主要最佳化目標。"
+      },
+      {
+        "t": "Leveled、Tiered 與 FIFO compaction",
+        "d": "RocksDB 提供的三種 compaction 風格：leveled 每層維持一個 sorted run，各層容量目標呈指數成長；tiered（此處稱 Universal，做法近似 Cassandra 與 HBase）採懶惰合併以壓低寫入放大；FIFO 則在超過容量上限時直接刪掉最舊的檔案，專門服務快取類負載。"
+      },
+      {
+        "t": "Dynamic Leveled Compaction",
+        "d": "leveled compaction 的一種變體：每層的容量目標不再由設定靜態指定，而是由實際量測到的最後一層大小推導出來。它把空間額外開銷維持在 13% 上下，更重要的是隨著資料庫成長依然穩定。"
+      },
+      {
+        "t": "Handoff checksum（交遞校驗和）",
+        "d": "對即將寫出的資料先算好 checksum，並隨資料一起往下傳，讓下層在寫入當下就驗證，而不是等到讀取時才發現。RocksDB 想用它保護 WAL 的追加寫入，但本機檔案系統很少提供這種寫入 API。"
+      },
+      {
+        "t": "使用者自訂時間戳（user-defined timestamp）",
+        "d": "由應用選定、以中繼資料形式掛在鍵值對上的版本標記，與 RocksDB 內部的 56 位元 sequence number 不同，而且既不放進 key 也不放進 value。它保住了 point lookup 與 Bloom filter 的效用，同時讓時點讀取與跨分片一致版本成為可能。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "We describe how and why RocksDB's resource optimization target migrated from write amplification, to space amplification, to CPU utilization.",
+        "cite": "摘要"
+      },
+      {
+        "q": "Second, we find that any server with a high-end CPU has more than enough compute power to saturate one high-end SSD. RocksDB has never had an issue making full use of SSD performance in our environment.",
+        "cite": "§3 CPU utilization（CPU 使用率）"
+      },
+      {
+        "q": "Based on our measurements, corruptions are introduced at the RocksDB level roughly once every three months for each 100PB of data. Worse, in 40% of those cases, the corruption had already propagated to other replicas.",
+        "cite": "§5 Frequency of silent corruptions（無聲損毀的發生頻率）"
+      }
+    ]
+  }
+}

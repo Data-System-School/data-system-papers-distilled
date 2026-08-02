@@ -1,0 +1,291 @@
+{
+  "slug": "cap",
+  "en": {
+    "title": "Perspectives on the CAP Theorem",
+    "authors": "Seth Gilbert (National University of Singapore) and Nancy A. Lynch (Massachusetts Institute of Technology)",
+    "venue": "IEEE Computer 45(2), 2012",
+    "oneLiner": "The definitive restatement of CAP: not pick two of three, but the impossibility of safety plus liveness on an unreliable network.",
+    "tldr": "Twelve years after Eric Brewer conjectured a fundamental trade-off between consistency, availability and partition tolerance, the two researchers who turned that conjecture into a theorem revisit what it actually says. They state it precisely: in a network subject to communication failures, no web service can implement an atomic read/write shared memory that also guarantees a response to every request. The proof is a short indistinguishability argument — isolate one server from the rest, hide its acknowledged write, and the surviving server must either answer without knowing or never answer at all. The paper's main move is to argue that CAP is not a special law of web services but one instance of the oldest result in distributed computing, the impossibility of guaranteeing safety and liveness together in an unreliable system, and it connects CAP to FLP, partial synchrony, failure detectors and k-set agreement. The last third catalogues how real systems escape: Chubby buys consistency with best-effort availability, Akamai buys availability with best-effort consistency, and TACT, PNUTS and Craigslist-style segmentation deliberately give up a little of both.",
+    "context": "In 2000 Eric Brewer floated CAP as a conjecture in a keynote, with no formal model behind it; Gilbert and Lynch supplied the model and the proof in SIGACT News in 2002. Over the following decade CAP escaped the theory community and became the founding slogan of the NoSQL movement — consistency, availability, partition tolerance, pick any two — printed on conference slides and vendor comparison charts. That reading was actively misleading, because partition tolerance is not a property a designer selects, it is a description of the network the system is deployed on, and consistency in the theorem means one narrow thing, atomicity of a single read/write register, rather than whatever a given product calls consistency. Meanwhile practitioners were shipping systems that appeared to sit between the corners, or outside them entirely, with no vocabulary for what they had built. This paper is the original authors coming back to clean that up and to place the result inside the theory it actually belongs to.",
+    "problem": [
+      "Consistency has no single meaning across services: a service that returns the constant pi to 100 decimal places needs no coordination among servers at all and falls outside CAP entirely, while other services need transactional semantics that a sequential specification cannot even express.",
+      "Availability in the theorem is only the requirement that every request eventually receive a response, yet in practice a response that is sufficiently late is just as bad as a response that never occurs, so the formal property is far weaker than what users actually demand.",
+      "Partition tolerance is a statement about the underlying system rather than about the algorithm: communication among servers is unreliable, messages may be delayed and sometimes lost forever, and servers may split into groups that cannot communicate — a condition imposed on the designer, not chosen by them.",
+      "A server on one side of a partition cannot distinguish a previous write of one value that was acknowledged on the other side from a previous write of a different value, so it must either eventually return a response and risk returning the wrong one, or never return a response at all.",
+      "Under asynchrony there is no a priori bound on message delivery time, so the same indistinguishability arises in executions where no message is ever actually lost, which kills the appealing design of being consistent in normal operation and degrading only when partitions occur.",
+      "Once a designer must sacrifice something, there is no established vocabulary for the middle ground: how stale data may be, which data, which operations, and what composite guarantee a segmented system actually provides — the paper calls the last of these an open question."
+    ],
+    "ideas": [
+      {
+        "name": "A precise statement of CAP",
+        "body": "The paper pins down all three words before proving anything. Consistency is atomicity of a service defined by a sequential specification, made concrete as a single emulated read/write register: for every operation there is a single instant between the request and the response at which the operation appears to occur, as if all operations ran on one centralized server. Availability is only that every request eventually receives a response — deliberately the weakest useful form, because even that is enough to create problems. Partition tolerance is not a guarantee the algorithm offers but a description of the environment: messages may be delayed and sometimes lost forever. With those three fixed, the theorem collapses to one sentence: in a network subject to communication failures, no web service can implement an atomic read/write shared memory that guarantees a response to every request."
+      },
+      {
+        "name": "The indistinguishability proof",
+        "body": "The proof needs no machinery beyond a single execution. Split the servers into two disjoint sets, one containing only p1 and the other containing p2 through pn, and drop every message from p1 to p2. A client now reads from p2. Whether p1 previously acknowledged a write of v1 or a write of v2, p2 sees exactly the same thing, so no amount of waiting can separate the two worlds. It works because correctness of the response depends on information that is, by construction, unreachable — the only remaining choices are to guess or to hang, which is precisely losing consistency or losing availability."
+      },
+      {
+        "name": "Asynchrony subsumes partitions",
+        "body": "The sharpest observation in the paper is that the same argument runs in executions where nothing is lost. If communication is asynchronous, meaning processes have no a priori bound on how long delivery takes, a sufficiently delayed message is operationally identical to a lost one. A server that must eventually respond will eventually decide the system is partitioned and answer, and it may answer incorrectly even though no partition ever existed. The consequence is a design pattern being ruled out, not merely a theorem being generalized: you cannot build a system that is consistent whenever the network is healthy and returns bad answers only during genuine partitions, because the system cannot tell which regime it is in."
+      },
+      {
+        "name": "CAP as safety versus liveness",
+        "body": "This is the paper's reframing and its main contribution over the 2002 proof. A safety property says nothing bad ever happens and must hold at every point of every execution; consistency is a textbook safety property, since it claims every response is correct with respect to prior operations. A liveness property says that eventually something good happens and constrains no instant in time; availability is a textbook liveness property. CAP therefore reads: no protocol implementing an atomic read/write register can guarantee both safety and liveness in a system prone to partitions — and partitions are only one flavour of unreliability, alongside crash failures, message loss and Byzantine behaviour. Seen this way CAP stops being a web-services curiosity and becomes one member of a family of impossibility results that includes FLP and the k-set agreement lower bounds."
+      },
+      {
+        "name": "Consensus is strictly harder than a register",
+        "body": "The paper is careful about how CAP relates to FLP rather than conflating them. Consensus requires agreement and validity, which are safety properties, plus termination, which is liveness; achieving agreement is provably harder than implementing an atomic read/write register. Because the register is the weaker object, CAP immediately implies that consensus is unachievable in a system subject to partitions. The implication does not run backwards, and the paper says so in a footnote: FLP assumes no partitions at all, only that one unknown process may crash, so neither result implies the other. That matters practically, because most deployed systems replicate a log and therefore look more like consensus than like a single register."
+      },
+      {
+        "name": "Synchrony is the dial that buys both back",
+        "body": "If safety and liveness are jointly impossible under asynchrony, the natural question is how much network timing you need to recover them, and the paper surveys the answers. A fully synchronous network — synchronized clocks, a fixed and known delivery bound, a fixed and known step rate — lets consensus be solved for any number of crash failures. The interesting regime is Dwork, Lynch and Stockmeyer's eventual synchrony, where the network may misbehave arbitrarily as long as it eventually stabilizes for long enough, which is the model essentially every production consensus implementation is built for. Failure detectors give an equivalent account: the weakest oracle sufficient for consensus is Omega, which is essentially a leader election service — which is why every practical protocol has a master or primary at its heart."
+      },
+      {
+        "name": "Consistency is a continuum, not a switch",
+        "body": "Rather than treating consistency as present or absent, the paper points at the line of work that quantifies it. In k-set agreement processes may output up to k distinct values, so 1-set agreement is exactly consensus and n-set agreement is trivial, and the Godel Prize work of Borowsky, Gafni, Herlihy, Saks, Shavit and Zaharoglou showed k-set agreement is solvable if and only if there are at most k-1 crash failures. That is a dial: k measures exactly how much disagreement you must buy to keep liveness under k-1 failures. The engineering counterpart is Yu and Vahdat's continuous consistency and its conit unit, which lets an application state numerically how stale it will tolerate — and change that number at runtime."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "The system model",
+        "body": "The service is a fixed set of servers p1 through pn, possibly spread over geographically distant data centers, plus an arbitrary set of clients that issue requests and expect responses. Correctness is given by a sequential specification: a hypothetical single centralized server holds the state, processes requests in order, and emits responses. The service under analysis is the simplest object that still requires coordination, a read/write atomic shared memory exposing one emulated register. The paper explicitly scopes out trivial services that need no coordination, and notes that weakly consistent and transactional services face the same trade-offs but are not analyzed here."
+      },
+      {
+        "h": "Constructing the counterexample execution",
+        "body": "Partition the servers into the disjoint sets containing p1 alone and containing p2 through pn, and let every message from p1 to p2 be lost forever. Consider two executions: in one a client wrote v1 at p1 and received an ok; in the other it wrote v2 at p1 and received an ok. In both, a client subsequently issues a read at p2. Because p2's entire local view — its state and every message it has received — is identical in the two executions, any decision procedure at p2 behaves identically in both, so it cannot return v1 in one and v2 in the other. Availability forces a response, atomicity forbids the stale one, and the two requirements collide."
+      },
+      {
+        "h": "Extending the argument to asynchrony",
+        "body": "Now remove the partition and keep the network merely asynchronous, with no known bound on delivery time. Delay the message from p1 to p2 long enough that p2's availability obligation fires first. To satisfy availability, p2 must respond before it can rule out an unseen write, so it returns a value that may be stale even though every message will eventually arrive. The practical reading is that no implementable predicate distinguishes slow from disconnected, so a system cannot condition its correctness on whether a partition is currently happening."
+      },
+      {
+        "h": "Design point one: consistency with best-effort availability",
+        "body": "Guarantee correctness regardless of network behaviour and then engineer availability as hard as possible, which is the right choice when servers sit in one data center where partitions are rare. Chubby is the paper's worked example: a small-file filesystem used across Google's infrastructure for metadata sharing, coarse-grained locking and, increasingly, naming in place of DNS. Its core is a primary-backup distributed database whose replicas keep synchronized logs via Paxos, so it operates as long as no more than half the servers fail and makes progress whenever the network is reliable; if the servers are partitioned, the service goes unavailable by design. The availability engineering is in the fast path — read-only requests are prioritized and the replicated state machine protocol is modified so they incur no additional network traffic — and users are told to expect occasional delays during primary changes rather than treat them as errors."
+      },
+      {
+        "h": "Design point two: availability with best-effort consistency",
+        "body": "When users demand a response in all situations and the service spans a wide area rather than one data center, the achievable availability of a strongly consistent design degrades fast, so consistency is what gets sacrificed. Content delivery as pioneered by Akamai is the canonical case: images and video are cached on servers in data centers throughout the world and each user is served from a nearby cache, so proximity delivers both speed and resilience to connectivity problems. The cost is that an updated page takes time to propagate to every cache, and there is no guarantee that two users reading at the same instant see the same bytes. The trade is right here precisely because the workload tolerates it — a slightly out-of-date page usually causes little harm, while a slow page loses the user, and the geographic dispersal of users leaves no other option."
+      },
+      {
+        "h": "Tuning the trade-off numerically",
+        "body": "Between the two corners sits explicit, quantified staleness: it may be acceptable for content to be one hour out of date but not one day, and as long as connectivity has been good within that window the system can be both fresh enough and available. Yu and Vahdat's continuous consistency theory and the TACT toolkit implement this, letting a replicated application specify its desired consistency in conits, a unit of continuous consistency. The threshold can be adjusted while the application runs: an airline reservation system can rely on stale seat counts while the plane is mostly empty and demand progressively tighter consistency as it fills, so it never overbooks. Note what this buys and costs — the system guarantees neither strong consistency nor availability, but it survives far more network disruption before it has to break either one."
+      },
+      {
+        "h": "Segmenting the system into differently-guaranteed parts",
+        "body": "The most common real design splits a service into components that each pick their own trade-off, so the whole guarantees neither property while each part gets exactly what it needs. The paper enumerates five axes: data partitioning, where a shopping cart and product inventory may be stale but checkout, billing and shipping records must be strongly consistent; operation partitioning, where reads stay available and writes may block during a partition, as PNUTS does with different guarantees for different read and write types; functional partitioning, where one application uses Chubby for locks, DNS for naming and a CDN for content; user partitioning, where Craigslist splits east and west coast data centers so that most users hit a locally consistent, locally available copy; and hierarchical partitioning, which applies these repeatedly so availability improves toward the leaves and consistency weakens toward the root. A footnote flags the trap: if every read returns a response and every write is consistent, then a single crashed server makes the system unresponsive for all writes."
+      }
+    ],
+    "evidence": [
+      "The central theorem is proved, not measured: in a network subject to communication failures, no web service can implement an atomic read/write shared memory that guarantees a response to every request. The assumptions are exactly a sequential specification with atomic operations, availability as eventual response, and links that may delay or permanently drop messages.",
+      "The stronger corollary is that the same failure occurs with no message loss at all: under asynchrony, where processes have no a priori bound on delivery time, there exist partition-free executions in which an available server returns an inconsistent answer, so consistency cannot be guaranteed even in the absence of partitions.",
+      "FLP is cited as the neighbouring result under strictly weaker faults: with no partitions and a single unknown crash failure, consensus is impossible, and for every protocol guaranteeing agreement and validity there exists a failure-free execution in which the algorithm never terminates.",
+      "The synchrony bounds are quantitative. Consensus in a fully synchronous system requires f+1 rounds when up to f servers may crash; for eventual synchrony, Dutta and Guerraoui proved at least f+2 rounds of synchrony are necessary and Alistarh et al. proved f+2 rounds are also sufficient.",
+      "Fault tolerance depends sharply on the timing model: a synchronous system solves consensus for any number of crash failures, an asynchronous system cannot solve it with even one, and an eventually synchronous system solves it only when fewer than n/2 of the n servers crash — at n/2 or more, a partitioning argument like CAP's restores impossibility.",
+      "The consistency continuum has tight bounds too: k-set agreement, which permits up to k distinct outputs, is solvable if and only if at most k-1 processes crash, and in a synchronous system with t failures exactly floor(t/k)+1 rounds are necessary and sufficient."
+    ],
+    "limits": [
+      "The paper concedes its scope is narrow by choice. It analyzes only simple services with sequential specifications and atomic operations, on the grounds of simplicity; trivial services are excluded outright, and services with transactional or non-sequential semantics are asserted to face the same trade-offs without being analyzed.",
+      "The paper concedes that availability as defined is weaker than what anyone actually wants — it requires only an eventual response, while noting that in real systems a response that is sufficiently late is just as bad as one that never comes. The theorem therefore says nothing about latency, which is the axis most production designs are actually tuning.",
+      "The paper concedes that the segmentation strategies it recommends have no clean formal characterization: it is not always clear what guarantees a segmented system provides, since this depends on the application and the particular partitioning, and it states that understanding these schemes better remains an open question.",
+      "The paper concedes that CAP's failure model does not cover the threats that were growing at the time of writing: a denial-of-service attack cannot simply be modelled as a network partition, malicious server compromise needs a different account of the trade-off, and wireless networks exhibit unpredictable message loss and highly variable latency rather than the semi-stable partitions that motivated CAP.",
+      "Later work pushed further on the same gap. Brewer's own retrospective in the same 2012 venue argued the two-of-three framing is misleading and that partitions are rare enough that the real design question is what to do during and after one, while Abadi's PACELC added the else-latency axis that CAP is silent about — the trade-off between consistency and latency that a replicated system pays even when the network is perfectly healthy."
+    ],
+    "legacy": "The 2002 Gilbert and Lynch proof gave the NoSQL era its licence to abandon strong consistency, and this 2012 retrospective is the correction: it replaced the two-of-three slogan with the safety-versus-liveness framing that is now the standard way the result is taught. The two branches it describes are visible in the systems that followed — Dynamo, Cassandra and Riak took best-effort consistency with quorums, hinted handoff and eventually CRDTs, while Chubby, ZooKeeper, etcd, Spanner and CockroachDB took guaranteed consistency with Paxos or Raft and accepted unavailability of a minority partition. Its section on eventual synchrony is the model those consensus systems actually assume, and its observation that the weakest failure detector Omega is essentially leader election is exactly what a Raft term leader or a Multi-Paxos distinguished proposer implements. The segmentation catalogue turned out to be the most predictive part: per-operation and per-request consistency choices are now standard product surface, appearing as DynamoDB's eventually consistent versus strongly consistent reads, Cassandra's per-query consistency levels, Cosmos DB's five named consistency levels, and PNUTS' own per-record timeline consistency. The quantified middle ground it surveyed through conits and k-set agreement continued into CRDTs, the CALM theorem and coordination-avoidance work, all asking the same question of how much consistency survives without coordination. Published alongside Brewer's CAP Twelve Years Later and Abadi's PACELC, it marks the moment the field stopped arguing about which two letters to pick and started designing partition-recovery behaviour instead.",
+    "terms": [
+      {
+        "t": "Consistency",
+        "d": "In this paper, atomicity of a service whose semantics are given by a sequential specification: every response is correct with respect to prior operations, as if a single centralized server had processed all requests in order. It is a safety property, and it is not the C of ACID."
+      },
+      {
+        "t": "Availability",
+        "d": "The requirement that each request eventually receives a response, with no bound on how long that takes. It is a liveness property, and the paper notes it is deliberately weaker than practical requirements, since a sufficiently late response is as useless as none."
+      },
+      {
+        "t": "Partition tolerance",
+        "d": "Not a guarantee the service provides but a property of the environment it runs in: communication among servers is unreliable, messages may be delayed and sometimes lost forever, and servers may split into groups that cannot communicate with each other."
+      },
+      {
+        "t": "Safety property",
+        "d": "A property stating that nothing bad ever happens, which must hold at every point of every execution. Consistency requirements are almost always safety properties, as are the agreement and validity conditions of consensus."
+      },
+      {
+        "t": "Liveness property",
+        "d": "A property stating that eventually something good happens; it constrains no single instant, only what must occur if an execution runs long enough. Availability and the termination condition of consensus are the paper's examples."
+      },
+      {
+        "t": "Atomic (sequential specification)",
+        "d": "A service is atomic if for every operation there is a single instant between its request and its response at which the operation appears to occur. The sequential specification is the reference definition against which that instant is judged: one centralized server, one request at a time."
+      },
+      {
+        "t": "Eventual synchrony",
+        "d": "Dwork, Lynch and Stockmeyer's partial-synchrony model in which the network may alternate between synchronous and asynchronous periods, but eventually stabilizes and stays synchronous long enough to solve consensus. The paper notes most practical consensus implementations target this model."
+      },
+      {
+        "t": "Failure detector Omega",
+        "d": "The weakest oracle sufficient to solve consensus in an asynchronous crash-prone system, established by Chandra, Hadzilacos and Toueg. It essentially encapsulates a leader election service, which is why real protocols centre on a master or primary."
+      },
+      {
+        "t": "k-set agreement",
+        "d": "A relaxation of consensus in which processes may collectively output up to k distinct values, with validity and termination unchanged. 1-set agreement is consensus and n-set agreement is trivial; k-set agreement is solvable exactly when at most k-1 processes crash."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "In a network subject to communication failures, it is impossible for any web service to implement an atomic read/write shared memory that guarantees a response to every request.",
+        "cite": "§2"
+      },
+      {
+        "q": "Thus it is even impossible to guarantee consistency when there are no partitions, and return a bad (inconsistent) answer only when partitions occur.",
+        "cite": "§2"
+      },
+      {
+        "q": "The CAP Theorem, in this light, is simply one example of the fundamental fact that you cannot achieve both safety and liveness in an unreliable distributed system.",
+        "cite": "§1"
+      }
+    ]
+  },
+  "zh": {
+    "title": "Perspectives on the CAP Theorem",
+    "authors": "Seth Gilbert（新加坡國立大學）與 Nancy A. Lynch（麻省理工學院）",
+    "venue": "IEEE Computer 45(2), 2012",
+    "oneLiner": "CAP 的權威重述：重點不是三選二，而是不可靠網路上安全性與存活性無法兼得的不可能性。",
+    "tldr": "在 Eric Brewer 提出一致性、可用性、分割容錯三者之間存在根本取捨的十二年後，當年把這個猜想證成定理的兩位研究者回頭釐清它究竟說了什麼。他們給出精確敘述：在會發生通訊故障的網路中，沒有任何 web service 能同時實作 atomic read/write shared memory 並保證每個請求都得到回應。證明只是一段簡短的不可區分性論證——把一台伺服器隔離出來，遮住它已經回覆 ok 的那次寫入，另一側的伺服器就只能在猜測與永不回應之間二選一。本文最關鍵的一步，是主張 CAP 並非 web service 專屬的特殊定律，而是分散式運算中最古老結論的一個實例：在不可靠系統中無法同時保證安全性與存活性；並據此把 CAP 接回 FLP、部分同步、failure detector 與 k-set agreement 的脈絡。最後三分之一則整理真實系統如何脫身：Chubby 以盡力而為的可用性換取一致性，Akamai 以盡力而為的一致性換取可用性，而 TACT、PNUTS 與 Craigslist 式的切分則刻意兩邊各讓一點。",
+    "context": "2000 年 Eric Brewer 在一場 keynote 中把 CAP 當成猜想拋出，背後並沒有形式化模型；Gilbert 與 Lynch 在 2002 年的 SIGACT News 上補上了模型與證明。接下來十年，CAP 溢出理論圈，成為 NoSQL 運動的開場口號——一致性、可用性、分割容錯，三選二——印在研討會投影片與廠商比較表上。這種讀法其實相當誤導：分割容錯不是設計者可以挑選的性質，而是對系統所處網路的描述；而定理中的一致性只指一件很窄的事，也就是單一 read/write register 的 atomicity，並不是各家產品自稱的那個一致性。與此同時，工程師交付的系統往往落在三個角落之間、甚至完全在外，卻沒有詞彙可以描述自己到底做了什麼。這篇論文，就是原作者回頭把這些收拾乾淨，並把結果放回它真正所屬的理論脈絡中。",
+    "problem": [
+      "一致性在不同服務上根本沒有單一定義：一個只需回傳圓周率小數點後 100 位的服務完全不需要伺服器之間協調，本來就不在 CAP 的討論範圍；而另一些服務需要的交易語意，連 sequential specification 都無法表達。",
+      "定理中的可用性只要求每個請求「最終」會收到回應，但實務上一個拖得夠久的回應，跟永遠不回應一樣糟，所以這個形式化性質遠比使用者真正要求的來得弱。",
+      "分割容錯談的是底層系統而非演算法：伺服器之間的通訊並不可靠，訊息可能被延遲、有時永久遺失，伺服器也可能被切成彼此無法通訊的群組——這是強加在設計者身上的條件，不是他挑來的選項。",
+      "位於網路分割一側的伺服器，無法區分另一側先前完成並回覆 ok 的那次寫入到底寫的是哪個值，因此它只能在「最終回應但可能答錯」與「永遠不回應」之間擇一。",
+      "在非同步（asynchronous）模型下，訊息送達時間沒有任何先驗上界，於是同樣的不可區分情境會出現在完全沒有訊息遺失的執行中——這直接扼殺了「平時保持一致、只在網路分割時降級」這個誘人的設計。",
+      "一旦必須犧牲某一邊，中間地帶卻沒有既有詞彙可用：資料可以多舊、哪些資料、哪些操作，以及一個被切分的系統整體究竟提供什麼保證——最後這一點論文自己稱之為未解問題。"
+    ],
+    "ideas": [
+      {
+        "name": "把 CAP 敘述精確化",
+        "body": "論文在證明任何東西之前，先把三個詞釘死。一致性是指以 sequential specification 定義的服務具備 atomicity，並具體化成單一模擬出來的 read/write register：對每個操作而言，在請求與回應之間存在某個瞬間，該操作看起來就在那一刻發生，彷彿所有操作都跑在一台集中式伺服器上。可用性只要求每個請求最終會收到回應——刻意取最弱的形式，因為光是這樣就足以造成問題。分割容錯不是演算法提供的保證，而是對環境的描述：訊息可能被延遲、有時永久遺失。三者固定之後，定理就縮成一句話：在會發生通訊故障的網路中，沒有任何 web service 能實作出保證每個請求都有回應的 atomic read/write shared memory。"
+      },
+      {
+        "name": "不可區分性證明",
+        "body": "整個證明只需要建構單一條執行序列，不需要任何額外機制。把伺服器切成兩個互斥集合，一邊只有 p1，另一邊是 p2 到 pn，並讓 p1 送往 p2 的每則訊息都遺失。此時客戶端向 p2 發出讀取。不論 p1 先前確認的是寫入 v1 還是寫入 v2，p2 看到的一切完全相同，因此再怎麼等待都無法分辨這兩個世界。它之所以成立，是因為回應是否正確取決於一項在建構上就無法抵達的資訊；剩下的選項只有猜或卡住，而這正好就是放棄一致性或放棄可用性。"
+      },
+      {
+        "name": "非同步涵蓋了網路分割",
+        "body": "本文最銳利的觀察是：同一套論證在沒有任何訊息遺失的執行中同樣成立。若通訊是非同步的，也就是行程對送達時間沒有先驗上界，那麼一則延遲夠久的訊息在操作上就等同於遺失。一台必須最終回應的伺服器，終究會判定系統已經分割而給出答案，於是即使從頭到尾都沒有真正的網路分割，它仍可能答錯。這裡被排除的不只是一條定理的推廣，而是一整套設計模式：你無法打造一個「網路健康時保持一致、只在真正分割時給出壞答案」的系統，因為系統根本分不出自己正處於哪一種情況。"
+      },
+      {
+        "name": "CAP 即安全性對存活性",
+        "body": "這是本文相對 2002 年證明最主要的重新詮釋。安全性（safety）性質說的是壞事永遠不會發生，必須在每條執行的每個時點都成立；一致性是教科書等級的安全性性質，因為它主張每個回應相對於先前操作都是正確的。存活性（liveness）性質說的是好事終究會發生，對任何單一時點不做限制；可用性正是教科書等級的存活性性質。於是 CAP 可以改讀成：在可能發生網路分割的系統中，任何實作 atomic read/write register 的協定都無法同時保證安全性與存活性——而網路分割只是不可靠的其中一種樣貌，旁邊還有 crash failure、訊息遺失與 Byzantine 行為。這樣看，CAP 不再是 web service 的奇聞，而是與 FLP、k-set agreement 下界並列的同一族不可能性結果。"
+      },
+      {
+        "name": "共識嚴格難於 register",
+        "body": "論文謹慎處理 CAP 與 FLP 的關係，而不是把兩者混為一談。共識要求 agreement 與 validity（安全性）以及 termination（存活性）；而達成 agreement 已被證明比實作 atomic read/write register 更難。既然 register 是較弱的物件，CAP 就直接推得：在可能發生網路分割的系統中無法達成共識。反方向並不成立，論文在註腳中明講：FLP 完全不假設網路分割，只假設有一個身分未知的行程可能當機，因此兩個結果誰也推不出誰。這一點在實務上很重要，因為今日大多數部署中的系統都在複寫 log，本質上更像共識而非單一 register。"
+      },
+      {
+        "name": "同步性是把兩者買回來的旋鈕",
+        "body": "既然非同步下安全性與存活性無法兼得，自然要問需要多少網路時序保證才能救回來，論文為此整理了既有答案。完全同步的網路——時脈同步、送達時間有固定且已知的上界、每個行程以固定且已知的速率前進——可以在任意多台當機下解出共識。真正有趣的是 Dwork、Lynch 與 Stockmeyer 的最終同步（eventual synchrony）：網路可以任意亂一陣子，只要最終穩定下來並維持夠久即可，而這幾乎就是所有生產級共識實作所預設的模型。Failure detector 給出等價的說法：足以解出共識的最弱 oracle 是 Omega，而 Omega 本質上就是一個 leader 選舉服務——這正是為什麼實務協定的核心永遠有個 master 或 primary。"
+      },
+      {
+        "name": "一致性是連續光譜而非開關",
+        "body": "論文不把一致性當成有或無，而是指向那條把它量化的研究線。在 k-set agreement 中，各行程最多可以輸出 k 個相異值，因此 1-set agreement 就是共識、n-set agreement 則是瑣碎的；Borowsky、Gafni、Herlihy、Saks、Shavit 與 Zaharoglou 獲頒 Gödel Prize 的成果證明，k-set agreement 可解的充分必要條件是最多 k-1 台當機。這就是一個旋鈕：k 精確衡量了在 k-1 個故障下維持存活性所必須付出的分歧量。工程上的對應則是 Yu 與 Vahdat 的 continuous consistency 與其 conit 單位，讓應用程式能用數值指定自己容忍多舊的資料——而且可以在執行期改這個數字。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "系統模型",
+        "body": "服務由固定的一組伺服器 p1 到 pn 組成，可能散布在地理上相距遙遠的資料中心，外加一組任意的客戶端負責發出請求並等待回應。正確性由 sequential specification 給定：想像有一台集中式伺服器持有狀態，依序處理請求並產生回應。被分析的服務是「仍然需要協調」的最簡物件，也就是提供單一模擬 register 的 read/write atomic shared memory。論文明確把不需要任何協調的瑣碎服務排除在外，並指出弱一致性服務與交易式服務面臨同樣的取捨，只是本文不加分析。"
+      },
+      {
+        "h": "建構反例執行",
+        "body": "把伺服器切成兩個互斥集合，一邊只有 p1，另一邊是 p2 到 pn，並讓 p1 送往 p2 的所有訊息永久遺失。考慮兩條執行：其一是客戶端在 p1 寫入 v1 並收到 ok，其二是寫入 v2 並收到 ok。兩條執行中，客戶端隨後都向 p2 發出讀取。由於 p2 的整個本地視角——它的狀態與它收到的每一則訊息——在兩條執行中完全相同，任何在 p2 上執行的決策程序在兩者中的行為也必然相同，因此不可能一邊回 v1、一邊回 v2。可用性逼它給出回應，atomicity 又禁止它給出過時值，兩項要求正面相撞。"
+      },
+      {
+        "h": "把論證推廣到非同步",
+        "body": "現在拿掉網路分割，只保留非同步，也就是送達時間沒有已知上界。把 p1 送往 p2 的訊息延遲得夠久，久到 p2 的可用性義務先到期。為了滿足可用性，p2 必須在還無法排除未見寫入的情況下先行回應，於是即使每則訊息終究都會抵達，它回的仍可能是過時值。實務上的解讀是：沒有任何可實作的判準能區分「慢」與「斷線」，因此系統無法把自身的正確性條件掛在「現在是否正在發生網路分割」之上。"
+      },
+      {
+        "h": "設計取向一：一致性搭配盡力而為的可用性",
+        "body": "不論網路如何都保證正確性，再盡全力把可用性做到最好；當伺服器都在同一座資料中心、網路分割罕見時，這是正確選擇。論文以 Chubby 為範例：它是一套針對小檔案最佳化的簡易檔案系統，在 Google 基礎設施中被廣泛用於共享 metadata、提供粗粒度鎖，而且越來越常取代 DNS 擔任命名服務。其核心是 primary-backup 式的分散式資料庫，各複本以 Paxos 維持同步的 log，因此只要故障伺服器不超過半數就能運作，網路可靠時就保證有進展；一旦伺服器之間被分割，服務就依設計變成不可用。可用性的工程功夫全下在快速路徑上——唯讀請求被優先處理，且 replicated state machine 協定經過修改，使這類請求不必產生額外網路流量——同時也教育使用者把 primary 切換造成的偶發延遲視為正常而非錯誤。"
+      },
+      {
+        "h": "設計取向二：可用性搭配盡力而為的一致性",
+        "body": "當使用者要求在任何情況下都必須有回應，而服務又橫跨廣域而非單一資料中心時，強一致設計所能達到的可用性會急速惡化，於是被犧牲的就換成一致性。Akamai 開創的內容遞送是經典案例：影像與影片被快取在全球各地資料中心的伺服器上，每個使用者由鄰近快取服務，靠地理鄰近性同時換到速度與對連線問題的韌性。代價是網頁更新後需要時間才能傳播到所有快取節點，而且無法保證同一時刻讀取的兩位使用者看到相同內容。這筆交易在這裡剛好划算——稍微過時的頁面通常無害，慢一拍的頁面卻會流失使用者，而使用者在地理上分散這件事也讓其他選項並不存在。"
+      },
+      {
+        "h": "以數值調校取捨",
+        "body": "兩個角落之間還有一塊地帶，就是把過時程度明確量化：內容舊一小時可以接受、舊一天則不行，只要這段時間內連線狀況良好，系統就能同時夠新且可用。Yu 與 Vahdat 的 continuous consistency 理論與 TACT 工具箱正是這個做法的實作，讓複寫應用以 conit（continuous consistency 的單位）指定期望的一致性程度。這個門檻還能在應用執行中動態調整：機位大多還空著時，訂位系統可以放心依賴稍舊的資料；隨著座位逐漸賣出，它就要求越來越精確的資料以避免超賣。要注意這筆交易的兩面——這樣的系統既不保證強一致性也不保證可用性，但它能在被迫犧牲任一邊之前，撐過大得多的網路擾動。"
+      },
+      {
+        "h": "把系統切分成各自不同保證的部分",
+        "body": "實務上最常見的設計，是把服務切成多個各自選擇取捨的元件，於是整體既不保證一致性也不保證可用性，但每一部分都恰好得到它需要的東西。論文列出五種切分軸：資料切分，購物車與商品庫存可以略為過時，但結帳、帳務與出貨紀錄必須強一致；操作切分，讀取維持高可用而寫入在網路分割時可能無法回應，Yahoo 的 PNUTS 就對不同類型的讀寫給出不同保證；功能切分，同一個應用可以用 Chubby 管鎖、用 DNS 做命名、再用另一個子服務做內容遞送；使用者切分，Craigslist 把伺服器分成美東與美西兩座資料中心，讓多數使用者打到在地既一致又可用的副本；階層式切分則把上述手法反覆套用，越靠近葉節點可用性越好、越靠近根節點一致性越弱。註腳點出一個陷阱：若每個讀取都必定回應、每個寫入都必須一致，那麼只要有一台伺服器當機，所有寫入操作就必然變成無回應。"
+      }
+    ],
+    "evidence": [
+      "核心定理是證明出來的，不是量測出來的：在會發生通訊故障的網路中，沒有任何 web service 能實作出保證每個請求都有回應的 atomic read/write shared memory。其假設恰好是：以 sequential specification 定義且操作具 atomicity、可用性定義為最終回應、以及連線可能延遲或永久丟棄訊息。",
+      "更強的推論是同樣的失敗在完全沒有訊息遺失時也會發生：在非同步模型下，行程對送達時間沒有先驗上界，於是存在完全沒有網路分割的執行，其中一台維持可用的伺服器回出不一致的答案——因此即使沒有網路分割，一致性同樣無法保證。",
+      "論文引用 FLP 作為故障模型更弱的鄰近結果：在完全沒有網路分割、僅有一個身分未知的行程可能當機的系統中，共識不可解；而且對任何保證 agreement 與 validity 的協定，都存在一條完全無故障、演算法卻永不終止的執行。",
+      "同步性的界限是量化的。在完全同步的系統中，若最多 f 台伺服器可能當機，共識需要 f+1 輪；在最終同步模型下，Dutta 與 Guerraoui 證明至少需要 f+2 輪的同步視窗，Alistarh 等人則證明 f+2 輪也已足夠。",
+      "容錯能力隨時序模型劇烈變化：同步系統可在任意多台當機下解出共識，非同步系統連一台當機都無法解，而最終同步系統只有在 n 台伺服器中當機數少於 n/2 時才可解——一旦達到或超過 n/2，一個與 CAP 類似的分割論證就讓不可能性重新成立。",
+      "一致性光譜同樣有緊界：允許最多 k 個相異輸出的 k-set agreement，可解的充分必要條件是最多 k-1 個行程當機；而在有 t 個故障的同步系統中，恰好需要且足夠 floor(t/k)+1 輪。"
+    ],
+    "limits": [
+      "論文自承範圍是刻意收窄的。它以簡化為由，只分析具 sequential specification 且操作為 atomic 的簡單服務；瑣碎服務直接排除在外，而具交易語意或無法以 sequential specification 描述的服務，則只被宣稱面臨同樣取捨，未加分析。",
+      "論文自承其可用性定義弱於任何人真正想要的：它只要求最終有回應，同時又指出實務上拖得夠久的回應跟永遠不回應一樣糟。因此定理對延遲隻字未提，而延遲恰恰是生產環境設計真正在調的那條軸。",
+      "論文自承它所建議的切分策略缺乏乾淨的形式化刻畫：切分後的系統究竟提供什麼保證往往並不清楚，因為這取決於個別應用與具體的切分方式，並明言更深入理解這類切分方案仍是未解問題。",
+      "論文自承 CAP 的故障模型涵蓋不了當時正在成長的威脅：denial-of-service 攻擊無法單純被建模成網路分割，伺服器遭惡意入侵需要另一套對取捨的理解，而無線網路呈現的是不可預測的訊息遺失與變動極大的延遲，而非當初催生 CAP 的那種每幾分鐘變動一次的半穩定分割。",
+      "後續研究則沿著同一個缺口繼續推進。Brewer 本人在同年同一刊物上的回顧文章主張三選二的框架具誤導性，且網路分割其實罕見到讓真正的設計問題變成「分割期間與分割之後該怎麼辦」；Abadi 的 PACELC 則補上了 CAP 完全沒談的 else-latency 軸——即使網路完全健康，複寫系統仍要在一致性與延遲之間付出代價。"
+    ],
+    "legacy": "2002 年 Gilbert 與 Lynch 的證明，等於給了 NoSQL 世代放棄強一致性的正當性，而這篇 2012 年的回顧則是那道更正：它用安全性對存活性的框架取代三選二的口號，而這正是今日教學這個結果的標準方式。它描述的兩條分支在後續系統中清晰可見——Dynamo、Cassandra 與 Riak 走盡力而為的一致性，配上 quorum、hinted handoff 乃至後來的 CRDT；Chubby、ZooKeeper、etcd、Spanner 與 CockroachDB 則走保證一致性，用 Paxos 或 Raft，並接受少數側分割時不可用。文中的最終同步一節，就是這些共識系統實際假設的模型；而「最弱 failure detector Omega 本質上就是 leader 選舉」這個觀察，正是 Raft 的 term leader 或 Multi-Paxos 的 distinguished proposer 在做的事。事後看來最具預測力的是切分那一節：以操作或以請求為單位選擇一致性，如今已是標準的產品介面，體現在 DynamoDB 的最終一致與強一致讀取、Cassandra 的每查詢一致性層級、Cosmos DB 的五種具名一致性層級，以及 PNUTS 自己的 per-record timeline consistency。它透過 conit 與 k-set agreement 所整理的量化中間地帶，後來延續成 CRDT、CALM 定理與 coordination avoidance 等研究，追問的都是同一個問題：不做協調到底還能留下多少一致性。它與 Brewer 的 CAP Twelve Years Later 及 Abadi 的 PACELC 幾乎同時問世，標記了整個領域停止爭論該挑哪兩個字母、轉而認真設計分割復原行為的那個時刻。",
+    "terms": [
+      {
+        "t": "Consistency（一致性）",
+        "d": "在本文中指語意由 sequential specification 給定的服務具備 atomicity：每個回應相對於先前的操作都是正確的，彷彿所有請求都由一台集中式伺服器依序處理。它是一個安全性性質，並不是 ACID 裡的那個 C。"
+      },
+      {
+        "t": "Availability（可用性）",
+        "d": "要求每個請求最終都會收到回應，且對耗時不設任何上界。它是一個存活性性質；論文也指出這刻意比實務需求更弱，因為拖得夠久的回應跟沒有回應一樣沒用。"
+      },
+      {
+        "t": "Partition tolerance（分割容錯）",
+        "d": "不是服務提供的保證，而是它所處環境的性質：伺服器之間的通訊不可靠，訊息可能被延遲、有時永久遺失，伺服器也可能被切成彼此無法通訊的群組。"
+      },
+      {
+        "t": "Safety property（安全性性質）",
+        "d": "宣稱壞事永遠不會發生的性質，必須在每條執行的每個時點都成立。一致性要求幾乎都是安全性性質，共識中的 agreement 與 validity 條件亦然。"
+      },
+      {
+        "t": "Liveness property（存活性性質）",
+        "d": "宣稱好事終究會發生的性質；它不限制任何單一時點，只規定執行持續得夠久之後必然出現什麼。可用性與共識的 termination 條件就是論文舉的例子。"
+      },
+      {
+        "t": "Atomic（sequential specification）",
+        "d": "若對每個操作而言，在其請求與回應之間存在某個瞬間、該操作看起來就在那一刻發生，這個服務就是 atomic 的。sequential specification 則是用來判斷那個瞬間的參照定義：一台集中式伺服器，一次處理一個請求。"
+      },
+      {
+        "t": "Eventual synchrony（最終同步）",
+        "d": "Dwork、Lynch 與 Stockmeyer 的部分同步模型：網路可以在同步與非同步期間之間交替，但最終會穩定下來並維持同步夠久，久到足以解出共識。論文指出大多數實務共識實作都以這個模型為目標。"
+      },
+      {
+        "t": "Failure detector Omega",
+        "d": "由 Chandra、Hadzilacos 與 Toueg 確立，是在非同步且可能當機的系統中足以解出共識的最弱 oracle。它本質上封裝了一個 leader 選舉服務，這也是為什麼真實協定都以 master 或 primary 為核心。"
+      },
+      {
+        "t": "k-set agreement",
+        "d": "共識的鬆弛版本：各行程整體最多可以輸出 k 個相異值，validity 與 termination 條件不變。1-set agreement 就是共識，n-set agreement 則是瑣碎的；k-set agreement 可解的充分必要條件是最多 k-1 個行程當機。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "In a network subject to communication failures, it is impossible for any web service to implement an atomic read/write shared memory that guarantees a response to every request.",
+        "cite": "§2"
+      },
+      {
+        "q": "Thus it is even impossible to guarantee consistency when there are no partitions, and return a bad (inconsistent) answer only when partitions occur.",
+        "cite": "§2"
+      },
+      {
+        "q": "The CAP Theorem, in this light, is simply one example of the fundamental fact that you cannot achieve both safety and liveness in an unreliable distributed system.",
+        "cite": "§1"
+      }
+    ]
+  }
+}

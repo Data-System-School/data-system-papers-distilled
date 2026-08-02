@@ -1,0 +1,291 @@
+{
+  "slug": "gfs",
+  "en": {
+    "title": "The Google File System",
+    "authors": "Sanjay Ghemawat, Howard Gobioff, and Shun-Tak Leung (Google)",
+    "venue": "SOSP 2003",
+    "oneLiner": "A cluster file system that makes commodity failure routine, files enormous, and concurrent append a first-class atomic operation.",
+    "tldr": "GFS stores multi-gigabyte files as fixed 64 MB chunks replicated three times across hundreds of commodity Linux machines, with a single master holding all metadata in memory and chunkservers moving all file data directly to clients. The master never touches file data: it hands out chunk handles and locations, and grants a 60-second lease that makes one replica the primary, and that primary alone picks the serial order in which every replica applies each mutation. On top of this GFS adds record append, which writes a record at least once atomically at an offset GFS chooses, so hundreds of producers can append to one shared file without a distributed lock manager. The price is a deliberately relaxed consistency model, in which concurrent writes leave regions consistent but undefined and appends may leave padding and duplicates, absorbed by applications through checkpointing and self-validating records. Production clusters of 342 and 227 chunkservers held 55 TB and 155 TB while the master carried only 48 MB and 60 MB of metadata and fielded 200 to 500 operations per second.",
+    "context": "The reference points before GFS were AFS, xFS, Frangipani, GPFS and Lustre: systems that cached aggressively at clients, or removed the central server in favour of distributed algorithms for consistency and management, or chased POSIX compliance. They assumed machines were mostly reliable, files were mostly small, and mutation meant overwriting bytes at some offset, so redundancy meant RAID and correctness meant cache coherence. Google's actual workload violated all of those at once: multi-TB datasets made of billions of web documents, thousands of cheap disks that failed constantly enough that silent corruption was a weekly event, and writers that essentially only appended. Client caching was close to worthless because jobs streamed through data sets far larger than any cache, and a POSIX-compliant interface would have cost complexity to solve problems Google did not have. GFS was written by teams that controlled both the file system and every application on top of it, which made co-design a legitimate option rather than a cheat.",
+    "problem": [
+      "Component failures are the norm rather than the exception: across hundreds or thousands of commodity machines, application bugs, operating system bugs, human error, and failures of disks, memory, connectors, networking and power supplies guarantee that something is broken at any moment and that some of it will never recover.",
+      "Files are huge by traditional standards, with multi-GB files the common case and fast-growing data sets of many TB comprising billions of objects, so inherited assumptions about I/O operation size and block size no longer hold and managing billions of KB-sized files would be unwieldy even if it worked.",
+      "Almost all mutation is appending rather than overwriting, and files once written are read only and usually sequentially, so random-write optimization is wasted effort and caching data blocks at the client loses its appeal.",
+      "Hundreds of producers, running one per machine, need to append concurrently to a single file used as a producer-consumer queue or a many-way merge target, and doing that with ordinary offset-specified writes would force clients into complicated and expensive synchronization such as a distributed lock manager.",
+      "High sustained bandwidth to bulk-processing jobs matters more than low latency on any individual read or write, which inverts the optimization target that conventional file systems were built around.",
+      "A single centralized master is the simplest way to make placement and replication decisions from global knowledge, but it becomes a bottleneck unless its involvement in ordinary reads and writes is aggressively minimized."
+    ],
+    "ideas": [
+      {
+        "name": "Single master, metadata only",
+        "body": "GFS keeps exactly one master owning the namespace, the file-to-chunk mapping and replica locations, all resident in memory, while every byte of file data flows directly between clients and chunkservers. Centralization works because the master's per-operation job is tiny, returning a chunk handle and replica locations that the client then caches, so the master saw only 200 to 500 operations per second on real clusters. It works economically because the master keeps under 64 bytes of metadata per 64 MB chunk and a similar amount per file with prefix compression, so hundreds of TB of storage need only tens of MB of master memory. And it pays off in capability: one master with global knowledge can make sophisticated chunk placement, re-replication and rebalancing decisions that a decentralized metadata scheme would have to coordinate expensively."
+      },
+      {
+        "name": "64 MB chunks with lazy allocation",
+        "body": "Files are cut into fixed 64 MB chunks, orders of magnitude larger than a conventional file system block, each stored as an ordinary Linux file that is extended only as needed. The size shrinks three costs at once: client-master round trips, because one lookup covers 64 MB of sequential I/O; connection overhead, because a client can hold one persistent TCP connection to a chunkserver across many operations on the same chunk; and master memory, because metadata scales with chunk count rather than byte count. Lazy space allocation defuses the obvious objection, internal fragmentation, by never materializing space a chunk has not used. The residual cost is hot spots on small single-chunk files, which the paper hit when a batch-queue executable stored as one chunk was launched on hundreds of machines simultaneously."
+      },
+      {
+        "name": "Leases that delegate mutation order",
+        "body": "Rather than sequencing every write itself, the master grants a chunk lease to one replica, the primary, and that primary assigns consecutive serial numbers to all mutations it receives, possibly from multiple clients. Every replica applies mutations in that serial-number order, so replicas converge on the same content without the master being in the write path at all. The global mutation order is therefore lease-grant order chosen by the master, refined within a lease by serial numbers assigned by the primary, a two-level ordering that needs no consensus protocol among replicas. Leases have an initial 60-second timeout and are extended by piggybacking on HeartBeat messages that were already being exchanged, so even a master that has lost contact with a primary can safely grant a new lease once the old one expires."
+      },
+      {
+        "name": "Data flow decoupled from control flow",
+        "body": "The write protocol separates the expensive part, moving bytes, from the cheap part, deciding order. Clients push data to all replicas before contacting the primary, so the data path can be scheduled purely on network topology while control goes wherever the lease happens to sit. Data travels in a linear pipelined chain rather than a tree, each machine forwarding to the closest machine that has not yet received it and beginning to forward before it has finished receiving, so every machine devotes its full outbound bandwidth to one recipient. The ideal transfer time becomes B/T + RL rather than R times B/T, which is what makes three-way replication affordable on 100 Mbps commodity networking."
+      },
+      {
+        "name": "Atomic record append",
+        "body": "Record append inverts the usual write interface: the client supplies only the data and GFS picks the offset, guaranteeing the record lands as one continuous sequence of bytes at least once and returning where it went. This removes the reason concurrent appenders would need a distributed lock manager, because nobody has to agree on the current end of file when the primary is the only party that ever assigns offsets. Because the guarantee is at-least-once rather than exactly-once, a failed append is simply retried, and the padding or duplicate records left behind become the application's problem rather than a distributed transaction. The payoff is that hundreds of producers on different machines write one shared file at a throughput bounded only by the chunkservers holding the last chunk, essentially independent of the number of writers."
+      },
+      {
+        "name": "Relaxed consistency, co-designed with applications",
+        "body": "GFS calls a file region consistent if all clients always see the same data regardless of which replica they read, and defined if it is consistent and clients additionally see what the mutation wrote in its entirety. Serial successful writes leave regions defined; concurrent successful writes leave them consistent but undefined, because every replica applied the same order yet the result mingles fragments from several mutations; a failed mutation leaves the region inconsistent and therefore undefined. This weaker contract is exactly what lets the master stay out of the data path and lets record append avoid consensus. The paper argues it is affordable only because the applications were co-designed: they append rather than overwrite, checkpoint so readers process only a prefix known to be defined, and embed checksums and unique identifiers so padding and duplicates can be filtered in shared library code."
+      },
+      {
+        "name": "Failure treated as routine, not exceptional",
+        "body": "Because a cluster of thousands of disks always has something broken, GFS builds detection and repair into steady-state operation rather than into exception paths. Chunkservers checksum their own data in 64 KB blocks and verify before returning anything, so corruption never propagates between machines, and idle-time scanning catches rot in chunks nobody reads. The master continuously re-replicates under-goal chunks according to a priority function, rebalances replicas across racks and disk-utilization levels, and reclaims orphaned chunks and deleted files during regular background namespace scans. Servers restore state and start in seconds and are routinely terminated by killing the process, so the recovery path is the normal path and stays exercised."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "Read path: one master round trip, then cached",
+        "body": "The client converts an application byte offset into a chunk index using the fixed 64 MB chunk size, then sends the master the file name and chunk index. The master replies with the chunk handle and the locations of its replicas, and the client caches this keyed by file name and chunk index with a limited timeout. The client then reads directly from the closest replica, specifying chunk handle and byte range, and further reads of the same chunk require no master interaction until the cache entry expires or the file is reopened. In practice the client asks for several chunks at once and the master volunteers information for chunks immediately following those requested, sidestepping future round trips at practically no extra cost."
+      },
+      {
+        "h": "Write path: seven steps around a lease",
+        "body": "The client asks the master which chunkserver holds the current lease and where the other replicas are; if no one holds a lease, the master grants one. The client pushes the bytes to all replicas in any order, and only once every replica acknowledges receipt does it send a write request to the primary, which assigns consecutive serial numbers to all mutations it is receiving, possibly from multiple clients, and applies them locally in that order. The primary forwards the request to each secondary, each applies it in the same serial-number order, the secondaries acknowledge, and the primary replies to the client, reporting any error from any replica. On error the write may have succeeded at the primary and an arbitrary subset of secondaries, leaving the region inconsistent, so client code retries steps three through seven a few times before falling back to restarting the whole write; a write that straddles a chunk boundary is split into several such operations and may interleave with other clients, which is precisely how a region ends up consistent but undefined."
+      },
+      {
+        "h": "Data flow: linear pipelined chain",
+        "body": "Control flows from client to primary to secondaries, but data is pushed linearly along a carefully picked chain of chunkservers so each machine's full outbound bandwidth serves one recipient rather than being divided among several. Each machine forwards to the closest machine in the network topology that has not yet received the data, with distances estimated from IP addresses because Google's topology is simple enough to allow it, which keeps traffic off congested inter-switch links. Chunkservers buffer arriving data in an internal LRU buffer cache until it is used or aged out, and begin forwarding as soon as they receive anything rather than waiting for the whole transfer, which pipelines the pushes over full-duplex TCP so sending does not reduce the receive rate. The ideal elapsed time to move B bytes to R replicas is B/T + RL; with T around 100 Mbps and L far below 1 ms, 1 MB reaches all replicas in roughly 80 ms."
+      },
+      {
+        "h": "Record append at the primary",
+        "body": "The client pushes the record to all replicas of the file's last chunk and then sends its request to the primary, which follows the normal control flow with a little extra logic. The primary checks whether appending would push the chunk past the 64 MB maximum; if so it pads its own replica to the maximum size, tells the secondaries to pad too, and tells the client to retry on the next chunk, which is why a record is restricted to at most one quarter of the chunk size to bound worst-case fragmentation. Otherwise the primary appends at its own offset, instructs every secondary to write at that exact offset, and replies success. If any replica fails, the client retries, so replicas may end up holding duplicates or partial records and are explicitly not guaranteed bytewise identical; the only guarantee is that a successful reply implies the data was written at the same offset on all replicas of some chunk, from which it follows that every future record gets a higher offset or a different chunk even if a different replica later becomes primary."
+      },
+      {
+        "h": "Master metadata: memory, operation log, checkpoint",
+        "body": "The master keeps namespaces, the file-to-chunk mapping, and each chunk's replica locations entirely in memory, which makes master operations fast and makes periodic full scans of its own state cheap enough to drive garbage collection, re-replication and rebalancing. Only namespaces and the file-to-chunk mapping are persistent: they are appended to an operation log on local disk and replicated to remote machines, and no client operation returns until its log record has been flushed both locally and remotely, with records batched to amortize the cost. Replica locations are deliberately not persisted; the master polls every chunkserver at startup and after joins, and keeps current via HeartBeat, because a chunkserver has the final word on what its own disks hold and disks can lose chunks spontaneously. When the log grows past a threshold, the master checkpoints its state into a compact B-tree-like form that maps directly into memory without parsing, built in a separate thread against a new log file so incoming mutations are not delayed, taking about a minute for a few million files; recovery loads the last complete checkpoint and replays only the log records after it, skipping incomplete checkpoints."
+      },
+      {
+        "h": "Namespace locking and copy-on-write snapshot",
+        "body": "GFS has no per-directory data structure and no hard or symbolic links; the namespace is logically a lookup table from full pathname to metadata, prefix-compressed in memory, with a read-write lock per node allocated lazily and freed when unused. An operation on /d1/d2/.../dn/leaf takes read locks on every prefix directory name and a read or write lock on the full leaf name, so many file creations in one directory run concurrently, each taking only a read lock on the directory name, while a snapshot of that directory takes a write lock on it and therefore serializes against them. Locks are acquired in a total order, first by level in the namespace tree and lexicographically within a level, which prevents deadlock. Snapshot first revokes outstanding leases on the covered chunks so any later write must revisit the master, then logs the operation and duplicates the source metadata so the snapshot files point at the same chunks; the first write to a shared chunk C makes the master notice a reference count above one, create C' on the same chunkservers so the copy is local rather than crossing the network, and grant a lease on C' as if nothing unusual happened."
+      },
+      {
+        "h": "Failure handling: versions, cloning, checksums, garbage",
+        "body": "Every chunk carries a version number that the master increments and records persistently, along with the up-to-date replicas, before any client is told about a new lease; a chunkserver that was down reports a stale version on restart, its replica is then treated as not existing when the master answers client requests, and it is removed in regular garbage collection. When available replicas fall below the goal, the master prioritizes cloning by how far the chunk is from its goal, whether it belongs to a live rather than a recently deleted file, and whether it is blocking client progress, while limiting active clone operations cluster-wide and per chunkserver and throttling each clone's read bandwidth. Each chunkserver independently verifies its own data with a 32-bit checksum per 64 KB block, kept in memory and logged persistently, checked before returning data to anyone and updated incrementally for appends, with mismatches returning an error to the requestor, reported to the master, which clones a good replica and then orders the bad one deleted; idle chunkservers scan inactive chunks so cold corruption cannot fool the master into counting a dead replica. Deletion is lazy: the file is renamed to a hidden name carrying a deletion timestamp and is only purged after three days by default, after which orphaned chunks are found in a namespace scan and each chunkserver learns via HeartBeat which of the chunks it reported are no longer known to the master."
+      }
+    ],
+    "evidence": [
+      "On a test cluster of one master, two master replicas, 16 chunkservers and 16 clients (dual 1.4 GHz PIII, 2 GB RAM, 100 Mbps NICs, a 1 Gbps inter-switch link), aggregate read rate reached 94 MB/s for 16 clients reading random 4 MB regions from a 320 GB file set, about 75% of the 125 MB/s network limit, while a single client got 10 MB/s, 80% of its 12.5 MB/s per-client limit.",
+      "Aggregate write rate reached 35 MB/s for 16 clients each writing 1 GB in 1 MB writes to distinct files, about half the 67 MB/s limit imposed by writing every byte to 3 of the 16 chunkservers; a single client managed only 6.3 MB/s, which the authors attribute to their network stack interacting poorly with the replica push pipeline.",
+      "Record append to a single shared file started at 6.0 MB/s for one client and fell only to 4.8 MB/s at 16 clients, because throughput is limited by the network bandwidth of the chunkservers holding the file's last chunk rather than by the number of appenders.",
+      "Two production clusters ran 342 and 227 chunkservers with 55 TB and 155 TB used (about 18 TB and 52 TB of unique data at three-way replication) across 992k and 1550k chunks, yet master metadata was only 48 MB and 60 MB, roughly 100 bytes per file, confirming that master memory does not limit system capacity in practice.",
+      "Master load on those clusters was 200 to 500 operations per second and was not a bottleneck, with FindLocation accounting for 64.3% and 65.8% of master requests; cluster A sustained a 580 MB/s read rate for the preceding week against a network configuration capable of 750 MB/s.",
+      "Killing a chunkserver in cluster B holding 15,000 chunks and 600 GB restored full replication in 23.2 minutes at an effective rate of 440 MB/s, under a default cap of 91 concurrent clonings at 6.25 MB/s each; a simultaneous double failure of two chunkservers with roughly 16,000 chunks and 660 GB each left 266 chunks at a single replica, all cloned back to at least two replicas within 2 minutes."
+    ],
+    "limits": [
+      "Conceded by the paper: the single master bounds total capacity by how much metadata fits in its memory, one master process performs all mutations and background work, and a restarted master is hobbled for typically 30 to 60 seconds until it has fetched chunk location information from every chunkserver; shadow masters only serve reads and lag the primary, so metadata such as directory contents can be briefly stale.",
+      "Conceded by the paper: the consistency model is genuinely weak. Concurrent successful writes leave regions consistent but undefined, failed mutations leave them inconsistent, record append may insert padding and duplicate records, and GFS explicitly does not guarantee that replicas are bytewise identical, so applications must write self-validating, self-identifying records and filter duplicates themselves.",
+      "Conceded by the paper: single-client write throughput is roughly half the theoretical limit because of the network stack, and 64 MB chunks turn small hot files into hot spots, as happened when a batch-queue executable stored as a single-chunk file was started on hundreds of machines at once and had to be patched with a higher replication factor and staggered start times.",
+      "Conceded by the paper: three-way replication consumes more raw storage than xFS or Swift, with parity and erasure codes still only under exploration; lazy garbage collection delays reclaiming space, which frustrates users tuning usage when storage is tight; and there is no POSIX API, no client caching, and no hard or symbolic links.",
+      "Exposed by later work: as Google shifted toward latency-sensitive and interactive workloads, the single master and 64 MB chunk became the scaling ceiling, and its successor Colossus replaced the master with a sharded Bigtable-backed metadata service and swapped replication for Reed-Solomon erasure coding; HDFS inherited the identical single-NameNode bottleneck and required Federation and quorum-journal high availability to work around it, while multi-writer record append proved unpopular enough that HDFS never adopted it."
+    ],
+    "legacy": "GFS became the storage floor of Google's entire data stack: MapReduce read and wrote its inputs and outputs as GFS files, and Bigtable stored its SSTables and commit logs in GFS, so the append-only, at-least-once substrate shaped both of those papers. Outside Google, Hadoop's HDFS is a near-direct reimplementation, taking the single metadata server with in-memory namespace plus edit log and checkpoint, large blocks (64 MB, later 128 MB) replicated three times, the client write pipeline down a chain of storage nodes, and per-block checksums with background verification. Colossus, GFS's in-house successor, kept the chunk-and-lease shape but replaced the single master with a sharded metadata service stored in Bigtable and replaced three-way replication with Reed-Solomon erasure coding, precisely the direction section 5.1.2 named as future work. The structural pattern GFS established, splitting metadata from bulk data, keeping metadata small enough to sit in memory, letting clients talk to storage nodes directly, and treating repair as a routine background job, is now standard in QFS, Ceph, Windows Azure Storage and essentially every cloud object store. Record append was the most contentious inheritance: HDFS never adopted multi-writer append, and the many-producer queue GFS served with it moved instead to dedicated log systems like Kafka, while GFS's relaxed consistency became the canonical teaching example of trading semantics for throughput.",
+    "terms": [
+      {
+        "t": "Chunk",
+        "d": "A fixed-size 64 MB piece of a file, stored as a plain Linux file on a chunkserver and extended only as needed by lazy allocation. Each chunk is replicated on multiple chunkservers, three times by default, with different levels settable per region of the namespace."
+      },
+      {
+        "t": "Chunk handle",
+        "d": "The immutable, globally unique 64-bit identifier the master assigns to a chunk at creation time. Clients and chunkservers name data by handle plus byte range rather than by pathname, which is why data traffic never needs the master."
+      },
+      {
+        "t": "Lease and primary",
+        "d": "A grant from the master to one replica of a chunk, with an initial 60-second timeout extendable via HeartBeat piggybacking, that makes that replica the primary. The primary picks the serial order for all mutations to the chunk, and every other replica follows it."
+      },
+      {
+        "t": "Record append",
+        "d": "A mutation in which the client supplies only the data and GFS appends it atomically at least once at an offset of its own choosing, then returns that offset. It is restricted to at most one quarter of the maximum chunk size so worst-case padding stays acceptable."
+      },
+      {
+        "t": "Consistent region",
+        "d": "A file region where all clients always see the same data regardless of which replica they read from. Concurrent successful writes produce a consistent region without producing a defined one, because all replicas applied the same order but the result mingles fragments."
+      },
+      {
+        "t": "Defined region",
+        "d": "A consistent region in which clients additionally see what a mutation wrote in its entirety. Serial successful writes produce defined regions, as does the region occupied by a successful record append, and applications rely on checkpoints to know which prefix is defined."
+      },
+      {
+        "t": "Operation log",
+        "d": "The master's only persistent record of metadata, flushed to local disk and to remote replicas before any change becomes visible to clients. It doubles as a logical time line that defines a total order over concurrent metadata operations, and files and chunks are identified eternally by their creation times in it."
+      },
+      {
+        "t": "Chunk version number",
+        "d": "A per-chunk counter the master increments and records persistently on every new lease grant, before telling any client. A chunkserver that missed mutations while down reports a lower version on restart, so its replica is treated as nonexistent when the master answers clients and is garbage collected."
+      },
+      {
+        "t": "Shadow master",
+        "d": "A read-only master replica that applies the same growing operation log as the primary and typically lags it by fractions of a second. It preserves metadata read availability while the primary is down; file contents are never stale because they come from chunkservers, only metadata can be."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "First, component failures are the norm rather than the exception.",
+        "cite": "§1"
+      },
+      {
+        "q": "Thus, the global mutation order is defined first by the lease grant order chosen by the master, and within a lease by the serial numbers assigned by the primary.",
+        "cite": "§3.1"
+      },
+      {
+        "q": "GFS does not guarantee that all replicas are bytewise identical. It only guarantees that the data is written at least once as an atomic unit.",
+        "cite": "§3.3"
+      }
+    ]
+  },
+  "zh": {
+    "title": "The Google File System",
+    "authors": "Sanjay Ghemawat、Howard Gobioff、Shun-Tak Leung（Google）",
+    "venue": "SOSP 2003",
+    "oneLiner": "一套把商用硬體故障視為常態、檔案視為巨大、並把並行 append 當成一級原子操作的叢集檔案系統。",
+    "tldr": "GFS 把數 GB 的大檔案切成固定 64 MB 的 chunk，預設在數百台商用 Linux 機器上存三份複本，由單一 master 把所有 metadata 放在記憶體中，而所有檔案資料則由 chunkserver 直接送給用戶端。master 完全不碰檔案資料：它只負責發出 chunk handle 與複本位置，並把一份 60 秒的 lease 授予某個複本使其成為 primary，再由該 primary 獨自決定所有複本套用變更的序列順序。在此之上 GFS 加了 record append，由 GFS 自行挑選位移、保證記錄至少被原子地寫入一次，讓數百個 producer 不必經過分散式鎖管理器就能往同一個檔案追加。代價是刻意放寬的一致性模型：並行寫入留下的區域是 consistent 但 undefined，append 之間可能夾帶 padding 與重複記錄，這些都由應用層以 checkpoint 與可自我驗證的記錄格式吸收。實際生產叢集分別有 342 與 227 台 chunkserver、用掉 55 TB 與 155 TB 磁碟，而 master 的 metadata 只有 48 MB 與 60 MB，每秒只需處理 200 到 500 個操作。",
+    "context": "GFS 之前的參照系是 AFS、xFS、Frangipani、GPFS 與 Lustre：這些系統要嘛在用戶端大量快取，要嘛拿掉中央伺服器改用分散式演算法來維護一致性與管理，要嘛追求 POSIX 相容。它們預設機器大致可靠、檔案大致不大、而所謂變更就是在某個位移覆寫位元組，於是冗餘等於 RAID、正確性等於快取一致性。Google 真實的工作負載一次違反了以上全部：資料集動輒數 TB、由數十億份網頁文件組成；數千顆便宜磁碟故障頻繁到連無聲的資料毀損都成了每週例行事件；而寫入端幾乎只做 append。用戶端快取幾乎沒有價值，因為工作是串流掃過遠大於任何快取的資料集；而 POSIX 相容介面要付出的複雜度，解的是 Google 根本沒有的問題。GFS 由同時掌握檔案系統與其上所有應用的團隊寫成，這讓「協同設計 API 與應用」成為正當選項，而不是取巧。",
+    "problem": [
+      "元件故障是常態而非例外：在數百甚至數千台商用機器上，應用程式錯誤、作業系統錯誤、人為疏失，加上磁碟、記憶體、接頭、網路與電源供應的故障，幾乎保證任何時刻都有東西壞掉，而且其中一部分永遠無法復原。",
+      "以傳統標準來看檔案極為巨大：數 GB 的檔案是常態，快速成長的資料集動輒數 TB、由數十億個物件構成，因此關於 I/O 操作大小與區塊大小的既有假設全部失效，而管理數十億個 KB 級小檔案就算做得到也極不實際。",
+      "幾乎所有變更都是追加而非覆寫，檔案一旦寫完就只被讀取、而且多半是循序讀取，因此針對隨機寫入做最佳化是白費力氣，在用戶端快取資料區塊也失去了吸引力。",
+      "數百個 producer（每台機器一個）需要並行追加到同一個檔案，這些檔案被當成 producer-consumer 佇列或多路合併的目標；若用一般指定位移的寫入來做，用戶端就得付出複雜又昂貴的同步成本，例如引入分散式鎖管理器。",
+      "對批次處理工作而言，持續的高吞吐量遠比單次讀寫的低延遲重要，這與傳統檔案系統長年最佳化的目標正好相反。",
+      "單一中央 master 是憑全域知識做放置與複寫決策最簡單的辦法，但若不把它從一般讀寫路徑中積極排除，它必然成為瓶頸。"
+    ],
+    "ideas": [
+      {
+        "name": "單一 master、只管 metadata",
+        "body": "GFS 只有一個 master，掌管命名空間、檔案到 chunk 的對應以及複本位置，全部常駐記憶體；而所有檔案資料的位元組都在用戶端與 chunkserver 之間直接流動。集中化之所以可行，是因為 master 每次操作要做的事極少，只回傳 chunk handle 與複本位置，而且用戶端會把答案快取起來，所以實測叢集上 master 每秒只承受 200 到 500 個操作。它在成本上也划算：每個 64 MB 的 chunk 只佔不到 64 bytes 的 metadata，檔名再用前綴壓縮，因此數百 TB 的儲存量只需要數十 MB 的 master 記憶體。更重要的是能力上的回報：擁有全域視野的單一 master 能做出精細的 chunk 放置、重新複寫與再平衡決策，而去中心化的 metadata 方案得付出昂貴的協調成本才能達成同樣的事。"
+      },
+      {
+        "name": "64 MB chunk 搭配延遲配置",
+        "body": "檔案被切成固定 64 MB 的 chunk，比傳統檔案系統的區塊大上好幾個數量級，每個複本就是一個普通的 Linux 檔案，需要多少才長多少。這個尺寸同時壓低三種成本：用戶端與 master 的往返次數，因為一次查詢就涵蓋 64 MB 的循序 I/O；連線開銷，因為用戶端可以對同一個 chunk 的多次操作維持一條長期的 TCP 連線；以及 master 記憶體，因為 metadata 隨 chunk 數量而非位元組數成長。延遲空間配置化解了最明顯的質疑，也就是內部碎片，因為沒用到的空間根本不會被實際配置出來。剩下的代價是小檔案的熱點問題：論文自己就踩到過，一個可執行檔被存成單一 chunk 的檔案，然後同時在數百台機器上啟動。"
+      },
+      {
+        "name": "用 lease 下放變更順序",
+        "body": "master 並不親自排序每一次寫入，而是把某個 chunk 的 lease 授予其中一個複本，也就是 primary；由這個 primary 對它收到的所有變更（可能來自多個用戶端）指派連續的序號。所有複本都依這個序號順序套用變更，因此複本會收斂到相同內容，而 master 完全不在寫入路徑上。全域變更順序因此由兩層構成：master 選擇的 lease 授予順序，加上同一份 lease 之內由 primary 指派的序號；這樣的兩層排序不需要複本之間跑任何共識協定。lease 初始逾時為 60 秒，續約請求搭便車在本來就會交換的 HeartBeat 訊息上；即使 master 與 primary 失聯，只要舊 lease 過期，它就能安全地把新 lease 授予另一個複本。"
+      },
+      {
+        "name": "資料流與控制流解耦",
+        "body": "寫入協定把昂貴的部分（搬位元組）和便宜的部分（決定順序）拆開。用戶端先把資料推送給所有複本，之後才聯絡 primary，因此資料路徑可以純粹依網路拓撲來排程，而控制路徑則跟著 lease 所在的位置走。資料沿著一條線性的鏈路以管線方式傳遞而非以樹狀散開，每台機器都轉送給拓撲上最近、尚未收到資料的那台機器，而且一收到就立刻開始轉送，不等整批收完，如此每台機器的全部對外頻寬都只服務一個接收者。理想傳輸時間因而是 B/T + RL，而不是 R 倍的 B/T，這正是三份複本能在 100 Mbps 的商用網路上負擔得起的原因。"
+      },
+      {
+        "name": "原子的 record append",
+        "body": "record append 反轉了一般的寫入介面：用戶端只提供資料，由 GFS 決定位移，並保證該記錄至少一次以一段連續位元組的形式落地，然後把位移回傳給用戶端。這消除了並行追加者需要分散式鎖管理器的理由，因為沒有人需要對「目前的檔尾在哪」達成共識，指派位移的永遠只有 primary 一方。由於保證是 at-least-once 而非 exactly-once，失敗的 append 直接重試即可，留下的 padding 或重複記錄變成應用層的問題，而不是一筆分散式交易。回報是數百個分散在不同機器上的 producer 可以共寫同一個檔案，吞吐量只受存放最後一個 chunk 的那些 chunkserver 的網路頻寬限制，基本上與寫入者數量無關。"
+      },
+      {
+        "name": "與應用協同設計的寬鬆一致性",
+        "body": "GFS 把一個檔案區域稱為 consistent，若所有用戶端不論讀哪個複本都永遠看到相同資料；稱為 defined，若它是 consistent 而且用戶端能完整看到某次變更所寫入的內容。序列化的成功寫入會產生 defined 區域；並行的成功寫入只會是 consistent 但 undefined，因為所有複本雖然套用了相同順序，結果卻混雜了多次變更的片段；失敗的變更則讓區域變成 inconsistent，因而也是 undefined。這份較弱的契約正是 master 得以退出資料路徑、record append 得以免除共識的原因。論文主張這只有在應用被協同設計的前提下才划算：應用只追加不覆寫、以 checkpoint 讓讀者只處理已知為 defined 的前綴、並在記錄中嵌入 checksum 與唯一識別碼，讓共用函式庫能濾掉 padding 與重複。"
+      },
+      {
+        "name": "把故障當日常而非例外",
+        "body": "因為數千顆磁碟的叢集永遠有東西壞著，GFS 把偵測與修復做進穩態運作裡，而不是塞進例外處理路徑。chunkserver 以 64 KB 區塊為單位對自己的資料做 checksum，回傳任何資料前先驗證，所以毀損不會在機器之間擴散；閒置時掃描非活躍 chunk，連沒人讀的冷資料腐化也抓得到。master 依優先順序持續重新複寫低於目標份數的 chunk、跨機架與磁碟使用率再平衡複本，並在例行的背景命名空間掃描中回收孤兒 chunk 與已刪除的檔案。伺服器不論如何終止都能在數秒內恢復狀態並啟動，日常關機就是直接殺掉行程，於是復原路徑就是正常路徑，永遠處於被驗證的狀態。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "讀取路徑：一次 master 往返，之後全靠快取",
+        "body": "用戶端依固定的 64 MB chunk 大小，把應用指定的位元組位移換算成檔案內的 chunk index，然後把檔名與 chunk index 送給 master。master 回覆對應的 chunk handle 與各複本位置，用戶端以（檔名, chunk index）為 key 把它快取起來，並帶一個有限的逾時。接著用戶端直接向最近的複本發出請求，內容只有 chunk handle 與 chunk 內的位元組範圍；在快取失效或檔案重新開啟之前，對同一個 chunk 的後續讀取完全不需要再找 master。實務上用戶端會一次要求多個 chunk，master 也會順帶附上緊接在後的 chunk 資訊，幾乎不增加成本就省下未來多次往返。"
+      },
+      {
+        "h": "寫入路徑：環繞 lease 的七個步驟",
+        "body": "用戶端先問 master 哪台 chunkserver 持有該 chunk 的 lease、其他複本在哪；若無人持有，master 就挑一個複本授予。用戶端可用任意順序把位元組推送到所有複本，等到每個複本都確認收到後，才向 primary 送出寫入請求；primary 對它收到的所有變更（可能來自多個用戶端）指派連續序號，並依序套用到自己的本地狀態。primary 把請求轉發給每個 secondary，各自依相同序號順序套用，secondary 回覆完成，primary 再回覆用戶端，並把任何複本上發生的錯誤一併回報。發生錯誤時，寫入可能已在 primary 與任意子集的 secondary 上成功，該區域因而處於 inconsistent 狀態，所以用戶端程式碼會先重試步驟三到七數次，再退回從頭重寫；跨越 chunk 邊界的大寫入會被拆成多個這樣的操作，可能與其他用戶端交錯，這正是區域最後變成 consistent 但 undefined 的成因。"
+      },
+      {
+        "h": "資料流：線性管線鏈路",
+        "body": "控制流從用戶端到 primary 再到各 secondary，但資料是沿著一條精心挑選的 chunkserver 鏈路線性推送，讓每台機器的全部對外頻寬服務單一接收者，而不是分給多個對象。每台機器把資料轉送給網路拓撲上最近、尚未收到的那台機器；由於 Google 的拓撲夠單純，距離可以直接由 IP 位址準確估算，這樣就能盡量避開壅塞的跨交換器連線。chunkserver 把收到的資料先放進內部 LRU 緩衝快取，直到被用掉或被淘汰；而且一收到就立刻開始轉送，不等整批傳完，於是推送在全雙工 TCP 上形成管線，送出資料並不會降低接收速率。把 B 位元組送到 R 個複本的理想耗時是 B/T + RL；當 T 約為 100 Mbps、L 遠低於 1 ms 時，1 MB 大約 80 ms 就能送達所有複本。"
+      },
+      {
+        "h": "primary 上的 record append 邏輯",
+        "body": "用戶端先把記錄推送到該檔案最後一個 chunk 的所有複本，再向 primary 送出請求，其餘流程沿用一般寫入的控制流，只在 primary 多加一點邏輯。primary 檢查追加後是否會超過 64 MB 的 chunk 上限；若會，就把自己的複本填補（pad）到上限、要求各 secondary 同樣填補，並回覆用戶端請改到下一個 chunk 重試——這也是為何單筆記錄被限制在 chunk 上限的四分之一以內，好把最壞情況的碎片控制在可接受範圍。若記錄放得下（常見情形），primary 就在自己的位移追加，指示每個 secondary 在完全相同的位移寫入，最後回覆成功。任一複本失敗時用戶端會重試，因此各複本可能留下重複或不完整的記錄，GFS 明白表示不保證複本逐位元組相同；唯一的保證是：一旦回報成功，該資料必定已在某個 chunk 的所有複本的同一位移上寫入，由此也推得日後任何記錄都會取得更高的位移或落到不同的 chunk，即使之後換了別的複本當 primary 也一樣。"
+      },
+      {
+        "h": "master 的 metadata：記憶體、operation log 與 checkpoint",
+        "body": "master 把命名空間、檔案到 chunk 的對應，以及每個 chunk 的複本位置全部放在記憶體，這讓 master 操作很快，也讓它便宜到可以定期完整掃描自身狀態，藉此驅動垃圾回收、重新複寫與再平衡。只有前兩者是持久化的：它們以附加方式寫進本機磁碟上的 operation log 並複寫到遠端機器，任何用戶端操作都要等對應的日誌記錄在本地與遠端都刷到磁碟後才回覆，並會批次多筆記錄一起刷以攤提成本。複本位置刻意不持久化；master 在啟動時以及 chunkserver 加入時輪詢每台 chunkserver，之後靠 HeartBeat 維持最新，因為 chunkserver 對自己磁碟上有哪些 chunk 才有最終決定權，而磁碟可能讓 chunk 憑空消失。當日誌超過一定大小，master 就把狀態做成緊湊的類 B-tree checkpoint，可直接映射進記憶體而不需額外解析；它在另一條執行緒中對新的日誌檔建立，因此不會延遲進行中的變更，幾百萬個檔案的叢集約一分鐘可完成。復原時只需載入最後一份完整 checkpoint 並重播其後的日誌，不完整的 checkpoint 會被偵測並跳過。"
+      },
+      {
+        "h": "命名空間鎖與 copy-on-write 快照",
+        "body": "GFS 沒有每個目錄的資料結構，也不支援硬連結或符號連結；命名空間邏輯上是一張從完整路徑名到 metadata 的查找表，在記憶體中以前綴壓縮存放，每個節點配一把讀寫鎖，且採延遲配置、用完即釋放。對 /d1/d2/.../dn/leaf 的操作會對每一層前綴目錄名取讀鎖，並對完整的 leaf 名稱取讀鎖或寫鎖；因此同一目錄下的多個檔案建立可以並行進行（各自只對目錄名取讀鎖），而對該目錄做快照則會取得寫鎖，因而與它們正確序列化。鎖的取得遵循一個全序：先依命名空間樹的層級，同層再依字典序，藉此避免死結。快照會先撤銷被涵蓋 chunk 上尚未到期的 lease，使後續任何寫入都必須回頭找 master，接著把操作寫入日誌並複製來源的 metadata，讓快照檔案指向同一批 chunk；第一次要寫入共享 chunk C 時，master 發現參照計數大於一，就在同一批 chunkserver 上建立 C'，讓資料在本機複製而不必過網路（磁碟速度約為 100 Mb 乙太網路的三倍），再對 C' 授予 lease，用戶端渾然不覺剛剛發生過複製。"
+      },
+      {
+        "h": "故障處理：版本號、複製、checksum 與垃圾回收",
+        "body": "每個 chunk 都帶一個版本號，master 在每次授予新 lease 時遞增它，並在通知任何用戶端之前，與最新的那些複本一起持久化記錄下來；曾經離線的 chunkserver 重啟後回報較舊的版本，其複本就會在 master 回應用戶端請求時被當成不存在，並在例行垃圾回收時移除。當可用複本數低於目標值，master 依三項因素排定複製優先序：距離目標份數多遠、是否屬於仍存活（而非剛刪除）的檔案、以及是否正阻塞用戶端進度；同時限制全叢集與單台 chunkserver 的同時複製數量，並節流每次複製的讀取頻寬。每台 chunkserver 以 64 KB 區塊搭配 32 bit checksum 獨立驗證自己的資料，checksum 存在記憶體並持久化記錄，回傳任何資料前先驗證，append 時則以增量方式更新；不符時回傳錯誤給請求方並通報 master，由 master 從良好複本複製一份新的，再指示壞掉那台刪除自己的複本。閒置時 chunkserver 會掃描非活躍 chunk，避免冷資料的毀損騙過 master、讓它誤以為複本數足夠。刪除是延遲的：檔案先被改名成帶刪除時間戳的隱藏名稱，預設三天後才真正清除；之後在命名空間掃描中找出孤兒 chunk，各 chunkserver 再透過 HeartBeat 得知自己回報的哪些 chunk 已不在 master 的 metadata 中。"
+      }
+    ],
+    "evidence": [
+      "在一個由 1 台 master、2 台 master 複本、16 台 chunkserver 與 16 個用戶端組成的測試叢集上（雙 1.4 GHz PIII、2 GB 記憶體、100 Mbps 網卡、兩台交換器間 1 Gbps 連線），16 個用戶端從 320 GB 檔案集隨機讀取 4 MB 區段時，整體讀取速率達 94 MB/s，約為 125 MB/s 網路上限的 75%；單一用戶端則為 10 MB/s，是其 12.5 MB/s 單機上限的 80%。",
+      "16 個用戶端各以 1 MB 為單位寫入 1 GB 到各自的新檔案時，整體寫入速率達 35 MB/s，約為理論上限 67 MB/s 的一半；該上限來自每個位元組都必須寫到 16 台 chunkserver 中的 3 台。單一用戶端只有 6.3 MB/s，作者歸因於自家網路堆疊與複本推送管線配合不佳。",
+      "對單一共享檔案做 record append，一個用戶端時為 6.0 MB/s，到 16 個用戶端時也只降到 4.8 MB/s，因為吞吐量受限於存放檔案最後一個 chunk 的那些 chunkserver 的網路頻寬，而非追加者的數量。",
+      "兩個生產叢集分別有 342 與 227 台 chunkserver，已用 55 TB 與 155 TB 磁碟（以三份複本計，約相當於 18 TB 與 52 TB 的實際檔案資料），共 992k 與 1550k 個 chunk；但 master 的 metadata 只有 48 MB 與 60 MB，平均每個檔案約 100 bytes，印證了 master 記憶體在實務上不會限制系統容量。",
+      "這兩個叢集的 master 負載為每秒 200 到 500 個操作，並未成為瓶頸，其中 FindLocation 佔 master 請求的 64.3% 與 65.8%；叢集 A 在前一週持續維持 580 MB/s 的讀取速率，而其網路配置可支撐 750 MB/s。",
+      "在叢集 B 上殺掉一台持有 15,000 個 chunk、600 GB 資料的 chunkserver，在預設限制（最多 91 個同時複製、每個複製最多 6.25 MB/s）下，23.2 分鐘內全部恢復到目標複本數，等效複寫速率 440 MB/s；另一次同時殺掉兩台各約 16,000 個 chunk、660 GB 的 chunkserver，使 266 個 chunk 只剩單一複本，這些 chunk 以較高優先序在 2 分鐘內全部恢復到至少兩份複本。"
+    ],
+    "limits": [
+      "論文自承：單一 master 使系統總容量受限於其記憶體能裝下多少 metadata，且所有變更與背景工作都由一個 master 行程執行；重啟後的 master 通常還要 30 到 60 秒才能從所有 chunkserver 取回 chunk 位置資訊，這段期間功能受限。shadow master 只提供讀取且會落後 primary，因此目錄內容之類的 metadata 可能短暫過時。",
+      "論文自承：一致性模型確實很弱。並行的成功寫入留下 consistent 但 undefined 的區域，失敗的變更留下 inconsistent 區域，record append 可能插入 padding 與重複記錄，而 GFS 明確不保證複本逐位元組相同；因此應用必須自行寫出可自我驗證、自帶識別碼的記錄，並自行過濾重複。",
+      "論文自承：單一用戶端的寫入吞吐量只有理論上限的一半左右，肇因於網路堆疊；而 64 MB 的 chunk 會把小而熱門的檔案變成熱點——當初一個可執行檔被存成單一 chunk 的檔案並同時在數百台機器上啟動，就必須用更高的複本數與錯開啟動時間來補救。",
+      "論文自承：三份複本比 xFS 或 Swift 消耗更多原始儲存空間，而 parity 與 erasure code 當時仍只在探索階段；延遲式垃圾回收會拖慢空間回收，讓儲存吃緊時想微調用量的使用者相當困擾；此外它沒有 POSIX API、沒有用戶端快取，也不支援硬連結或符號連結。",
+      "後續發展揭露的限制：當 Google 轉向對延遲敏感的互動式工作負載，單一 master 與 64 MB chunk 成了擴展天花板，後繼系統 Colossus 以存放在 Bigtable 上的分片式 metadata 服務取代單一 master，並以 Reed-Solomon erasure coding 取代三份複本；HDFS 繼承了完全相同的單一 NameNode 瓶頸，必須靠 Federation 與 quorum journal 高可用機制繞開，而多寫入者的 record append 則不受歡迎到 HDFS 始終未曾採用。"
+    ],
+    "legacy": "GFS 成了 Google 整個資料堆疊的儲存地基：MapReduce 以 GFS 檔案讀寫輸入與輸出，Bigtable 把 SSTable 與 commit log 存在 GFS 上，因此這個 append-only、at-least-once 的底層同時形塑了那兩篇論文。在 Google 之外，Hadoop 的 HDFS 幾乎是直接的再實作：單一 metadata 伺服器把命名空間放在記憶體並搭配 edit log 與 checkpoint、大區塊（64 MB，後來 128 MB）存三份複本、用戶端沿著儲存節點鏈路的寫入管線，以及帶背景驗證的區塊 checksum。GFS 的自家後繼者 Colossus 保留了 chunk 與 lease 的骨架，但把單一 master 換成存放在 Bigtable 上的分片式 metadata 服務，並用 Reed-Solomon erasure coding 取代三份複本，正是論文 5.1.2 節點名的未來方向。GFS 確立的結構樣式——把 metadata 與大量資料分離、讓 metadata 小到能塞進記憶體、讓用戶端直接與儲存節點對話、把修復當成例行背景工作——如今在 QFS、Ceph、Windows Azure Storage 以及幾乎所有雲端物件儲存中都是標準做法。最具爭議的遺產是 record append：HDFS 始終沒有採用多寫入者追加，GFS 用它服務的多 producer 佇列後來轉由 Kafka 之類的專門日誌系統承接，而 GFS 的寬鬆一致性也成了「以語意換吞吐量」最經典的教學案例。",
+    "terms": [
+      {
+        "t": "Chunk",
+        "d": "檔案被切出的固定 64 MB 片段，在 chunkserver 上就是一個普通的 Linux 檔案，並採延遲配置、需要多少才長多少。每個 chunk 會複寫到多台 chunkserver，預設三份，且可針對命名空間的不同區域設定不同的複寫層級。"
+      },
+      {
+        "t": "Chunk handle",
+        "d": "master 在建立 chunk 時指派的 64 bit 全域唯一且不可變識別碼。用戶端與 chunkserver 以 handle 加位元組範圍來指名資料，而不是用路徑名，這正是資料流量完全不需要經過 master 的原因。"
+      },
+      {
+        "t": "Lease 與 primary",
+        "d": "master 授予某個 chunk 複本的一份租約，初始逾時 60 秒，可搭 HeartBeat 續約，被授予者即成為 primary。primary 為該 chunk 的所有變更挑選序列順序，其餘複本一律照此順序套用。"
+      },
+      {
+        "t": "Record append",
+        "d": "一種變更操作：用戶端只提供資料，由 GFS 自行選擇位移，保證至少一次原子地追加，並把該位移回傳給用戶端。單筆記錄被限制在 chunk 上限的四分之一以內，好把最壞情況的碎片維持在可接受範圍。"
+      },
+      {
+        "t": "Consistent 區域",
+        "d": "所有用戶端不論從哪個複本讀取，都永遠看到相同資料的檔案區域。並行的成功寫入會產生 consistent 但非 defined 的區域，因為所有複本雖套用了相同順序，結果仍混雜了多次變更的片段。"
+      },
+      {
+        "t": "Defined 區域",
+        "d": "在 consistent 之上，用戶端還能完整看到某次變更所寫入內容的區域。序列化的成功寫入會產生 defined 區域，成功的 record append 所佔的區段也是；應用則靠 checkpoint 得知哪一段前綴屬於 defined。"
+      },
+      {
+        "t": "Operation log",
+        "d": "master 唯一持久化的 metadata 記錄，任何變更在本地與遠端都刷到磁碟之前都不會對用戶端可見。它同時是一條邏輯時間線，為並行的 metadata 操作定義全序；檔案與 chunk 也永久以其建立時的邏輯時間來識別。"
+      },
+      {
+        "t": "Chunk 版本號",
+        "d": "每個 chunk 一個的計數器，master 在每次授予新 lease 時遞增並持久化，且發生在通知任何用戶端之前。曾離線而漏掉變更的 chunkserver 重啟後會回報較低的版本，其複本在 master 回應用戶端時被視為不存在，並在垃圾回收時清除。"
+      },
+      {
+        "t": "Shadow master",
+        "d": "唯讀的 master 複本，套用與 primary 相同的成長中 operation log，通常只落後不到一秒。它在 primary 停擺時維持 metadata 的讀取可用性；由於檔案內容是從 chunkserver 讀的，過時的只可能是 metadata，不會是檔案內容。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "第一，元件故障是常態而非例外。",
+        "cite": "§1"
+      },
+      {
+        "q": "因此，全域變更順序首先由 master 選擇的 lease 授予順序決定，並在同一份 lease 之內由 primary 指派的序號決定。",
+        "cite": "§3.1"
+      },
+      {
+        "q": "GFS 並不保證所有複本逐位元組相同，它只保證資料至少被以一個原子單位寫入一次。",
+        "cite": "§3.3"
+      }
+    ]
+  }
+}

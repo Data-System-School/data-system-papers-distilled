@@ -1,0 +1,291 @@
+{
+  "slug": "flink2",
+  "en": {
+    "title": "Disaggregated State Management in Apache Flink 2.0",
+    "authors": "Yuan Mei, Zhaoqian Lan, Lei Huang, Yanfei Lei, et al. (Alibaba Group; Boston University; KTH Royal Institute of Technology)",
+    "venue": "PVLDB 18(12), 2025 (VLDB 2025)",
+    "oneLiner": "Flink 2.0 makes remote storage the primary home of streaming state, hiding its latency with asynchronous, out-of-order record execution.",
+    "tldr": "Flink 1.x kept working state in an embedded RocksDB on the task manager's local disk, which in containerized cloud deployments forces a job to buy CPU cores just to buy disk space: at a threshold of 20 GB of state per core, 35% of the jobs in Alibaba's logistics business are disk-bound rather than CPU-bound. Flink 2.0 inverts the hierarchy so that a remote distributed file system (HDFS, OSS, S3) becomes the primary store and local memory and disk become a cache, via ForSt, an LSM-tree state store whose files are streamed continuously to the DFS through a Unified File System layer that emulates hard links using logical-to-physical mappings and reference counts. Because the working directory and the checkpoint directory now live in the same file system, checkpointing collapses into creating links and registering them with the Job Manager, and recovery or rescaling needs no data transfer at all. To pay for the resulting jump in state read latency (68 microseconds on local NVMe versus 23 milliseconds on OSS), the runtime splits each record into a non-state transformation, an asynchronous state access, and a post-state callback, and an Asynchronous Execution Controller permits only one in-flight computation per key so that per-key FIFO order, exactly-once checkpoints, and watermark completeness all survive out-of-order execution. On a 290 GB replica of the production logistics job, every checkpoint finishes within 3 seconds against 19.7% exceeding 30 seconds in Flink 1.20, scale-out is 49 times faster, and the job runs on 8 compute units instead of 16, halving its cost.",
+    "context": "Flink was built in the Map-Reduce era, when the same machines held both computation and state, and its state management still reflected that: keyed state is pre-partitioned into key-groups, each stream task owns its partitions under single-writer semantics, and an embedded backend - RocksDB on the local disk, or a Java-heap map - serves every read and write synchronously on the task's main thread. Checkpoints are an asynchronous two-phase commit driven by markers that the Job Manager injects into the sources: once markers align, the backend takes a synchronous local copy and then uploads it to an external DFS, while the Job Manager tracks the resulting file references for recovery. By the mid-2020s the deployment picture had changed completely - containerized jobs on Kubernetes, cloud compute units sold as fixed bundles of CPU, memory and disk, cheap object storage, and far fatter intra-datacenter networks. The workloads grew into that world too: Alibaba's Flink infrastructure absorbed an inbound flow of over 4.4 billion TPS during the 2024 Double 11 shopping event, and a single logistics job that keeps 60 days of orders and shipping updates carries hundreds of gigabytes to terabytes of state. The local disk under each container had quietly become the thing that decided how many machines you rented and how long a restart took.",
+    "problem": [
+      "Cloud compute units bundle CPU with a fixed local disk - one core with 20 GB in Alibaba Cloud's Realtime Computation Service, one core with 50 GB for an AWS Kinesis Processing Unit - so a job whose state outgrows the disk must rent extra cores it does not need, and at a threshold of 20 GB of state per core, 35% of the jobs in Alibaba's logistics business are disk-bound.",
+      "Checkpointing in Flink 1.x copies local state tables to temporary local storage in a synchronous phase and then uploads them to the DFS in an asynchronous phase, so its duration scales with state size: with an average incremental checkpoint of 1.89 GB, over 19.7% of checkpoints exceeded 30 seconds and more than 1.5% exceeded 50 seconds.",
+      "Recovery and rescaling are pause-and-restart operations in which every worker must download its state partition from the checkpoint and rebuild a local RocksDB instance, which takes over three minutes for a 290 GB job and can take hours for cluster-scale recovery or migration during a Double 11 peak.",
+      "Background state backend work interferes with the foreground query: compaction and checkpoint uploads produce periodic spikes in CPU, disk and network consumption that persist in Flink 1.20 even when the backend operations run asynchronously, forcing operators to reserve resources in advance for the spikes.",
+      "Simply moving state to remote storage makes reads two orders of magnitude slower - 68 microseconds on local NVMe and 199 microseconds on an ESSD PL1 disk, against 1.5 milliseconds on HDFS and 23 milliseconds on OSS - and Flink 1.x executes each record as a single atomic blocking operation on the main thread, so remote reads would sit directly on the critical path and leave I/O bandwidth idle.",
+      "Any redesign must not break the three guarantees users depend on - per-key FIFO processing order, exactly-once state commits between consecutive checkpoint markers, and low-watermark completeness - nor force existing applications through a disruptive migration."
+    ],
+    "ideas": [
+      {
+        "name": "DFS as primary state storage",
+        "body": "Flink 2.0 inverts Flink 1.x's storage hierarchy: the remote distributed file system holds the authoritative working state, local memory and disk become an optional cache, and updates are streamed to the DFS continuously instead of being uploaded at checkpoint time. This takes the local disk out of the sizing equation entirely, so a terabyte-state job can run on as many cores as its computation actually needs. More subtly, it makes active state and checkpointed state neighbours in the same file system, which is what turns checkpointing and state migration from bulk data movement into metadata bookkeeping. The cost table is the direct consequence: the same logistics job needs 16 compute units on Flink 1.20 purely to stay under the disk limit, and 8 on Flink 2.0."
+      },
+      {
+        "name": "Asynchronous record execution",
+        "body": "Because remote reads are roughly 20 to 300 times slower than local ones, Flink 2.0 refuses to let them block the main task thread. Each record's lifecycle is split into three stages - non-state transformation, state access, and post-state callback - with only the state access handed to a separate thread pool while the other two stay on the main thread as before. The main thread keeps pulling records while earlier ones wait on I/O, so CPU-bound transformations overlap with slow remote I/O and many state requests are in flight at once, which is what actually saturates remote bandwidth. Records that need no state access skip the machinery entirely and behave exactly as in Flink 1.x, which is why the whole model can be bypassed by configuration."
+      },
+      {
+        "name": "Key accounting for per-key order",
+        "body": "Out-of-order execution is only safe because the Asynchronous Execution Controller permits exactly one in-flight computation per key within a task at any moment. A Key Accounting Unit records the key of every in-progress computation, including non-state transformations, state accesses and callbacks; a newly arriving record whose key is already busy is parked in a blocking buffer and released in FIFO order once its predecessor finishes. Combined with Flink's existing FIFO channels, which already deliver same-key records to a task in origin order, this reproduces exactly the per-key sequential semantics of Flink 1.x while allowing unbounded concurrency across independent keys. The single-writer atomicity per key that complex event processing and similar libraries build on therefore survives untouched."
+      },
+      {
+        "name": "Event-time epochs for watermarks",
+        "body": "A watermark promises completeness: every record with a timestamp below it has already been processed. Async execution breaks that promise, since computations older than a watermark may still be pending when it arrives, so Flink 2.0 introduces epochs - the periods between two consecutive watermarks - as the unit of asynchronous progress tracking. An epoch is OPEN while it accepts records, CLOSED when the next watermark seals it, and FINISHED once all of its records have completed; an Epoch Manager keeps epochs in a queue and releases a watermark downstream only when its epoch is FINISHED and has reached the head. Because a later epoch can finish before an earlier one, the head-of-queue rule is what preserves both monotonicity and completeness, so event-time timers and windows fire exactly as they did under synchronous execution."
+      },
+      {
+        "name": "Async draining for exactly-once",
+        "body": "Exactly-once in Flink means the state committed by a checkpoint reflects all records before the checkpoint marker and none after it, which synchronous execution gave for free. Flink 2.0 restores it with a draining step: when the aligned marker arrives, the operator blocks all subsequent input and asks the AEC to finish every pending computation, including records still sitting in the blocking buffer and any state accesses or callbacks they spawn. Only then is the local checkpoint taken and the marker emitted downstream, in the same atomic step that unblocks the input. This leaves the existing two-phase-commit protocol and its Job Manager coordination completely unchanged, which is why async execution can be turned on or off by reconfiguration without breaking checkpoint compatibility with Flink 1.x."
+      },
+      {
+        "name": "Unified File System with hard links",
+        "body": "Distributed file systems disagree about almost everything a state store cares about: HDFS makes writes immediately visible while S3 is eventually consistent, and essentially none of them offer POSIX hard links, so sharing a file usually means copying its data. ForSt interposes a Unified File System layer that presents one logical file view over HDFS, OSS and S3, maintains the mapping and reference counts from logical files to physical locations, and normalizes object visibility. With that in place, a link or a move becomes a metadata entry rather than a data copy, which is precisely the primitive that makes checkpointing cheap and recovery transfer-free. It also lets the Job Manager keep its existing checkpoint lifecycle logic and merely delegate deletion, so the new layer is minimally intrusive to the rest of the runtime."
+      },
+      {
+        "name": "Compaction as a remote service",
+        "body": "In Flink 1.x, LSM compaction runs on the same nodes as the operators and is amplified by periodic checkpointing, producing the CPU and I/O spikes that force over-provisioning. Because the working state now lives on shared storage, compactor workers elsewhere can read and rewrite those files without disturbing normal processing, so ForSt offers compaction-as-a-service with stateless compactors triggered by Flink tasks. Compute and compaction capacity then scale independently, compactors can be placed inside the storage cluster's network since compaction is I/O-bound, and spikes from many jobs are staggered across a shared pool instead of landing on one job's task managers at once. The paper is explicit that remote compaction is still an experimental feature in a Flink branch rather than a shipped default."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "Async API: chaining state calls with THEN",
+        "body": "Operators opt in by giving the runtime async hints. In the logistics streaming join, the non-state transformation - casting the record - is unchanged from Flink 1.x; the shipping state table is updated with asyncUpdate, and the order state table is read with asyncGetEntries followed by a THEN block that receives the fetched entries, runs applyJoin and emits the result. Independent state accesses, such as the two sides of the join, are issued concurrently, whereas THEN chaining is how a dependency is expressed and how sequential order between two state operations on the same record is enforced. Callbacks run on the main thread, and post-state callbacks take precedence over the non-state transformations of newly arriving records so that pending records complete before new work starts."
+      },
+      {
+        "h": "AEC scheduling and the blocking buffer",
+        "body": "The main task thread pulls records from the FIFO input channel and submits state requests to the AEC. If record O1 with key 26 is in flight, the Key Accounting Unit holds key 26; when O2, also key 26, arrives, the accounting unit detects the conflict and parks O2 in a blocking buffer, while O3 with key 18 passes straight through and acquires a state thread. When O1's request completes, its callback plus the fetched state is enqueued on a callback channel that the main thread drains ahead of the input channel, and only after O1 finishes does the AEC resume the pending key-26 requests in FIFO order. The number of in-flight records and the buffer size are configurable, defaulting to 6000 records, which costs several MB per operator; when the buffer saturates the AEC blocks new records, which surfaces as backpressure."
+      },
+      {
+        "h": "Draining at an aligned checkpoint marker",
+        "body": "The network layer aligns checkpoint markers across inputs exactly as before. On consuming the aligned marker for a checkpoint, the task blocks every record that follows it in the input order, which establishes that nothing after the marker is processed early. It then waits on the AEC until no computations remain pending for records preceding the marker: in-flight records, records held in the blocking buffer, and every derivative state access and callback they generate. When the AEC reports quiescence, the local checkpoint is taken, the marker is emitted downstream, and the regular input is unblocked in the same atomic step. Draining lengthens checkpoints, but the bounded in-flight count keeps that to seconds, and the unaligned Chandy-Lamport checkpoints inherited from Flink 1.x still work without draining, at the cost of checkpointing in-flight messages as part of the state."
+      },
+      {
+        "h": "Epoch queue mechanics",
+        "body": "The Epoch Manager holds a queue of epochs; new epochs and their watermarks are enqueued at the tail and emitted from the head. Arriving records are assigned to the current OPEN epoch; the arrival of a combined watermark seals that epoch to CLOSED in the same atomic operation and opens a fresh one, and the sealed epoch becomes FINISHED once every record it holds has completed. Dequeuing requires FINISHED status, and a watermark may only be emitted once it reaches the head, so in the paper's example the finished epoch [30, 40] and its watermark are held back because the preceding epoch [20, 30] still has pending records. The combined input watermark itself is still derived by Flink's existing monotonic max-min reduction over the per-input watermarks, so only completeness, not monotonicity, needed new machinery."
+      },
+      {
+        "h": "Checkpointing as link creation and refcount decrement",
+        "body": "Because ForSt streams its files to the working directory on the DFS, most files a checkpoint needs are already durably replicated there when the marker arrives. The backend creates hard-linked logical copies of the files to be checkpointed, with the UFS updating logical-to-physical mappings and incrementing reference counts, and those logical copies are registered with the Job Manager just as physical files were in Flink 1.x. When a checkpoint becomes obsolete, the Job Manager does not delete files directly: it issues a deletion against the hard-linked reference, the UFS decrements the reference count, and the physical file is removed only once the count reaches zero. This is the single refinement to the Flink 1.x protocol, and it is what preserves the Job Manager's checkpoint lifecycle management while removing the data movement underneath it."
+      },
+      {
+        "h": "Recovery and rescaling without data transfer",
+        "body": "Reconfiguration in Flink is still pause-and-restart: the job stops, workers load state from the most recent checkpoint, and processing resumes once all partitions are loaded. What changes is the loading step - new ForSt instances attach to linked copies of checkpoint files already resident on the DFS, so no bytes move from remote storage to local disks. Flink 1.20 must instead download and rebuild roughly 290 GB, and double that for scale-out because each of the 32 new workers fetches data stored by one of the 16 original workers, which is why the scale-out gap is the widest of the three scenarios. The residual cost in Flink 2.0 is metadata: rebuilding a ForSt instance still requires loading LSM metadata, which is why OSS trails HDFS by 10 to 20 seconds and why the authors plan to merge metadata reads at startup."
+      },
+      {
+        "h": "Tiered cache and remote compaction dispatch",
+        "body": "ForSt caches in two tiers on the compute node: a conventional block-based LRU cache in memory, and a file-based secondary cache on local disk that replicates whole SSTable files from remote storage. The secondary cache runs a History-Based Policy - LRU for eviction across the currently cached files, but frequency-driven loading, where files whose access frequency over the preceding minute exceeds a threshold are periodically pulled back in, which is what mitigates cache thrashing; the policy is the default in Flink 2.0 and in Alibaba's service, and is pluggable. Remote compaction reuses Flink 1.x's compaction triggering but offloads the work: the ForSt backend sends a compaction request carrying metadata to the service, a scheduling node assigns it to a compactor using round-robin, and the backend updates its LSM metadata once notified of completion. Compactors are stateless and can be deployed inside the DFS cluster's intranet, since compaction is I/O-intensive and indifferent to where the compute nodes sit."
+      }
+    ],
+    "evidence": [
+      "On a 290 GB replica of the production logistics job, running on six ecs.g7.8xlarge nodes against a three-node HDFS cluster, Flink 1.20 needs at least 16 compute units to keep state per CU under the 20 GB disk limit, while Flink 2.0 is memory-bound and sustains the same daily traffic on 8, cutting the monthly bill from $688 to $344, with no extra HDFS cost because both versions already store checkpoints there.",
+      "Across five hours and 300 checkpoints at a one-minute interval with incremental checkpoints enabled, every Flink 2.0 checkpoint completed within 3 seconds regardless of size, whereas Flink 1.20 - averaging 1.89 GB per incremental checkpoint - exceeded 30 seconds for 19.7% of checkpoints and 50 seconds for over 1.5%; repeating the run on OSS instead of HDFS kept Flink 2.0 within 4 seconds while Flink 1.20 fluctuated with OSS long-tail transfer latency, which the abstract summarizes as up to a 94% reduction in checkpoint duration.",
+      "For three production reconfiguration scenarios on HDFS, Flink 2.0 restarts within tens of seconds and is 16 times faster for failure recovery, 12 times faster for scale-in from 32 to 16, and 49 times faster for scale-out from 16 to 32; with OSS the conclusion holds but each operation takes roughly 10 to 20 seconds longer, attributed to slower metadata lookups and small random I/O on object storage.",
+      "Across the Nexmark queries (all but Q6, unsupported by Flink SQL), ForSt on local disk with async disabled matches Flink 1.20's throughput almost exactly, disaggregated state on HDFS with no cache costs 48% throughput on average for queries with heavy I/O, and adding only a 1 GB local disk cache puts Flink 2.0 4% above the local-state configurations on average.",
+      "On the five I/O-intensive Nexmark queries, disaggregated state with synchronous access degrades severely, asynchronous execution alone recovers roughly 2 times throughput, and the 1 GB cache adds up to 3.7 times - even though 1 GB cannot hold the state of any of them (q7 2.25 GB, q9 4.48 GB, q18 1.05 GB, q19 1.52 GB, q20 2.95 GB).",
+      "The async model costs a 30% average increase in CPU utilization for stateful operators, attributed to context switching for asynchronous access (30%), AEC intra-task scheduling (20%), batching I/O classification and parallel execution for remote access (20%), and extra garbage collection for Future objects (30%); at the job level, however, Flink 1.20 consumed 9% more CPU than Flink 2.0 on the logistics workload because it needed 16 task managers instead of 8."
+    ],
+    "limits": [
+      "The paper concedes the CPU tax: stateful operators use about 30% more CPU under async execution, and for workloads with minimal or no state I/O the overhead of async dispatch and DFS access can outweigh the benefit, which is why Flink 2.0 keeps both sync and async modes and leaves the choice to the user.",
+      "The paper concedes that disaggregation is not free at steady state - heavy-I/O Nexmark queries lose 48% throughput without a cache - so the headline result depends on a local cache and on ample intra-datacenter bandwidth, for which the authors cite OSS's default 5 Gbps; queries whose state fits in the block cache gain nothing from async threading or caching because dispatch overhead exceeds the memory-access gain.",
+      "The paper concedes residual costs inside its own mechanisms: draining prolongs checkpoints and is only kept tolerable by the default 6000 in-flight record limit, reconfiguration on object storage is 10 to 20 seconds slower than on HDFS because ForSt metadata must still be read at startup, and remote compaction is an experimental feature living in a branch rather than a shipped default.",
+      "Not conceded but visible in the setup: the evaluation is a two-system comparison against Flink 1.20 on a single 290 GB replica of one production job plus Nexmark, with no measurement against the disaggregated streaming systems the related-work section names, including RisingWave, which the authors themselves call the closest architecture to Flink 2.0.",
+      "Also outside the paper's discussion: the benefits reach an operator only after it has been rewritten against the async state APIs - the acknowledgments credit a separate effort to rewrite and adapt the asynchronous SQL operators - so custom operators and third-party libraries stay on the synchronous path until they are ported."
+    ],
+    "legacy": "Flink 2.0, released in 2025 as the project's first major version in a decade, ships this architecture as its headline feature; the artifact is the apache/flink release-2.0 branch, ForSt is open source at ververica/ForSt, and the design had already run for over two years inside Alibaba Cloud's Realtime Compute service, through Double 11 peaks, before being contributed upstream. The most transferable piece is not the storage layout but the asynchronous execution model: it shows how to keep per-key FIFO order, exactly-once checkpoints and watermark completeness intact while records execute out of order, using key accounting, draining and epoch queues - a recipe any streaming runtime that moves state off the node has to reproduce. It also completes the streaming side of a decade-long disaggregation trend that had already reshaped analytical and transactional databases in Snowflake, Amazon Aurora, Socrates and PolarFS, and converges on the same conclusions RisingWave reached independently, which the authors name as the closest architecture: remote storage as the source of truth plus remote compaction. Against earlier external-state stream processors it is a direct answer - MillWheel put state in BigTable and Spanner but read it synchronously on the record's critical path, and Meta's ZippyDB-backed pipelines avoided full state reloads only for monoid-style append-only updates - whereas Flink 2.0 keeps a general keyed-state API and an LSM store while still hiding the remote latency. Finally, the UFS trick of turning checkpointing into reference counting over files that already live in the checkpoint's file system generalizes beyond Flink: it is the same insight as zero-copy cloning in modern lakehouse and cloud-database storage layers, applied to streaming snapshots.",
+    "terms": [
+      {
+        "t": "Disaggregated state management",
+        "d": "Flink 2.0's architecture in which a remote DFS is the primary store for active working state while local memory and disk act only as a cache, as opposed to Flink 1.x's embedded backend where the local disk holds the authoritative state."
+      },
+      {
+        "t": "ForSt (For Streaming)",
+        "d": "Flink 2.0's disaggregated state store: an LSM-tree engine whose files are written to and read from a distributed file system through the Unified File System layer, with tiered local caching, checkpoint file sharing, and optional remote compaction."
+      },
+      {
+        "t": "Unified File System (UFS)",
+        "d": "The layer inside ForSt that presents one logical file view over HDFS, OSS and S3, hides their differences in visibility semantics, and maintains logical-to-physical mappings with reference counts so links and moves need no data copying."
+      },
+      {
+        "t": "Asynchronous Execution Controller (AEC)",
+        "d": "The per-task component that schedules asynchronous state access, permitting only one in-flight computation per key at a time and buffering conflicting records, so out-of-order execution still yields Flink's per-key FIFO order."
+      },
+      {
+        "t": "Key Accounting Unit",
+        "d": "The AEC's bookkeeping structure that tracks the keys of all in-progress computations - non-state executions, state accesses and callbacks - and diverts any record whose key is already in flight into the blocking buffer."
+      },
+      {
+        "t": "Event-time epoch",
+        "d": "The period between two consecutive watermarks, used as the unit of asynchronous progress tracking; it is OPEN while accepting records, CLOSED once the next watermark seals it, and FINISHED once all of its records have been fully processed."
+      },
+      {
+        "t": "Async draining",
+        "d": "The step that restores exactly-once under async execution: on an aligned checkpoint marker the task blocks later input and waits for all preceding state accesses and callbacks to complete before taking the local checkpoint and forwarding the marker."
+      },
+      {
+        "t": "Compute Unit (CU)",
+        "d": "The bundled billing unit of containerized Flink services; in Alibaba Cloud one CU is one CPU core with 4 GB of memory and 20 GB of disk at roughly $43 per month, so a state-heavy job under Flink 1.x buys cores it does not need."
+      },
+      {
+        "t": "Remote compaction",
+        "d": "Compaction-as-a-service in ForSt, where Flink tasks trigger compaction but stateless compactor workers read and rewrite the LSM files directly on the shared DFS, removing compaction CPU and I/O from the task managers."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "Flink 2.0 relies on a remote distributed file system (DFS) for primary state storage and uses local disks as a secondary cache, with state updates streamed continuously and directly to the DFS.",
+        "cite": "Abstract"
+      },
+      {
+        "q": "The AEC enforces a single active in-flight computation per key, within each task, at a time.",
+        "cite": "§4.3"
+      },
+      {
+        "q": "This transforms checkpointing from a data-intensive operation to a lightweight reference creation.",
+        "cite": "§5.2"
+      }
+    ]
+  },
+  "zh": {
+    "title": "Disaggregated State Management in Apache Flink 2.0",
+    "authors": "Yuan Mei、Zhaoqian Lan、Lei Huang、Yanfei Lei 等人（Alibaba Group；Boston University；KTH Royal Institute of Technology）",
+    "venue": "PVLDB 18(12)，2025（VLDB 2025）",
+    "oneLiner": "把串流狀態的主要儲存搬到遠端檔案系統，再用非同步、亂序的記錄執行模型把遠端延遲藏起來。",
+    "tldr": "Flink 1.x 把工作狀態放在 task manager 本機磁碟上的內嵌 RocksDB，在容器化的雲端部署裡，這等於逼作業為了買磁碟而買 CPU：以每核心 20 GB 狀態為門檻，阿里巴巴物流業務中有 35% 的作業是被磁碟而非 CPU 卡住的。Flink 2.0 把儲存層級整個翻轉過來，讓遠端分散式檔案系統（HDFS、OSS、S3）成為主要儲存、本機記憶體與磁碟退為快取；做法是 ForSt 這個 LSM-tree 狀態儲存，它的檔案透過 Unified File System 層持續串流寫到 DFS，而該層以邏輯對實體的對應與參考計數模擬出 hard link。由於工作目錄與 checkpoint 目錄現在同處一個檔案系統，checkpoint 退化成建立連結並向 Job Manager 註冊，復原與重新調整規模則完全不必搬資料。為了付出狀態讀取延遲暴增的代價（本機 NVMe 68 微秒，對上 OSS 23 毫秒），執行期把每筆記錄拆成非狀態轉換、非同步狀態存取、狀態後回呼三段，並由 Asynchronous Execution Controller 保證同一個 key 同時只有一個運算在飛行中，讓 per-key FIFO 順序、exactly-once checkpoint 與 watermark 完整性在亂序執行下依然成立。在 290 GB 的生產物流作業複本上，每次 checkpoint 都在 3 秒內完成（Flink 1.20 則有 19.7% 超過 30 秒），scale-out 快 49 倍，作業只要 8 個 compute unit 而不是 16 個，成本直接砍半。",
+    "context": "Flink 誕生於 Map-Reduce 時代，運算與狀態放在同一批機器上，它的狀態管理也忠實反映這一點：keyed state 事先切成 key-group，每個 stream task 以 single-writer 語意獨佔自己的分割，內嵌後端（本機磁碟上的 RocksDB，或 Java heap 上的 map）在主執行緒上同步服務每一次讀寫。Checkpoint 則是由 Job Manager 往來源注入 marker 所驅動的非同步兩階段提交：marker 對齊之後，後端先同步複製一份本機狀態，再非同步上傳到外部 DFS，Job Manager 只保管檔案參考供復原使用。到了 2020 年代中期，部署樣貌完全變了——Kubernetes 上的容器化作業、以 CPU／記憶體／磁碟綁在一起販售的雲端 compute unit、便宜的物件儲存，以及頻寬大幅拉高的資料中心內部網路。工作負載也同步長大：2024 年雙 11 期間，阿里巴巴的 Flink 基礎設施吸收了每秒超過 44 億筆的進站資料流，而一個保存 60 天訂單與物流更新的物流作業，狀態量落在數百 GB 到 TB 之間。每個容器底下那顆本機磁碟，就這樣悄悄變成決定你要租幾台機器、重啟要等多久的關鍵。",
+    "problem": [
+      "雲端 compute unit 把 CPU 與固定容量的本機磁碟綁在一起賣——阿里雲即時運算服務是 1 核心配 20 GB，AWS Kinesis Processing Unit 是 1 核心配 50 GB——狀態超出磁碟容量的作業只能多租根本用不到的核心；以每核心 20 GB 狀態為界，阿里巴巴物流業務有 35% 的作業是 disk-bound。",
+      "Flink 1.x 的 checkpoint 先在同步階段把本機狀態表複製到暫存本機儲存，再在非同步階段上傳到 DFS，因此耗時與狀態大小成正比：在增量 checkpoint 平均 1.89 GB 的情況下，超過 19.7% 的 checkpoint 花了 30 秒以上，還有超過 1.5% 花了 50 秒以上。",
+      "復原與重新調整規模都是 pause-and-restart 操作，每個 worker 都必須從 checkpoint 下載自己的狀態分割並重建本機 RocksDB 實例；290 GB 的作業要花三分鐘以上，雙 11 期間的叢集級復原或遷移甚至可能長達數小時。",
+      "狀態後端的背景工作會干擾前景查詢：壓縮合併與 checkpoint 上傳會造成 CPU、磁碟與網路用量的週期性尖峰，即使後端操作已經非同步執行，這個問題在 Flink 1.20 依然存在，逼得維運方必須事先為尖峰預留資源。",
+      "光是把狀態搬到遠端，讀取就會慢上兩個數量級——本機 NVMe 68 微秒、ESSD PL1 199 微秒，對比 HDFS 1.5 毫秒、OSS 23 毫秒——而 Flink 1.x 把每筆記錄當成主執行緒上的一次原子阻塞操作來執行，遠端讀取會直接坐在關鍵路徑上，同時讓 I/O 頻寬閒置。",
+      "任何重新設計都不能破壞使用者依賴的三項保證——per-key FIFO 處理順序、兩個相鄰 checkpoint marker 之間的 exactly-once 狀態提交，以及 low-watermark 完整性——也不能逼既有應用經歷一次痛苦的遷移。"
+    ],
+    "ideas": [
+      {
+        "name": "以 DFS 作為主要狀態儲存",
+        "body": "Flink 2.0 把 Flink 1.x 的儲存層級倒過來：遠端分散式檔案系統保存權威的工作狀態，本機記憶體與磁碟只是可有可無的快取，而且狀態更新是持續串流寫到 DFS，不再等到 checkpoint 才上傳。這讓本機磁碟徹底退出資源估算，TB 級狀態的作業只需要用到運算真正需要的核心數。更微妙的是，它讓活躍狀態與 checkpoint 狀態成為同一個檔案系統裡的鄰居，這正是把 checkpoint 與狀態遷移從大量資料搬運變成 metadata 記帳的關鍵。論文的成本表就是直接後果：同一個物流作業在 Flink 1.20 純粹為了不超過磁碟上限就要 16 個 compute unit，在 Flink 2.0 只要 8 個。"
+      },
+      {
+        "name": "非同步記錄執行",
+        "body": "因為遠端讀取比本機慢上大約 20 到 300 倍，Flink 2.0 不讓它阻塞主任務執行緒。每筆記錄的生命週期被切成三段——非狀態轉換、狀態存取、狀態後回呼——只有狀態存取交給獨立的執行緒池，另外兩段照舊留在主執行緒。主執行緒會在先前記錄等待 I/O 的同時繼續拉取新記錄，因此 CPU 密集的轉換與緩慢的遠端 I/O 得以重疊，也同時有大量狀態請求在飛行中，這才是真正把遠端頻寬吃滿的原因。不需要存取狀態的記錄會完全略過這套機制，行為與 Flink 1.x 一模一樣，這也是整套模型可以用組態直接繞過的原因。"
+      },
+      {
+        "name": "以 key 記帳維持 per-key 順序",
+        "body": "亂序執行之所以安全，是因為 Asynchronous Execution Controller 在單一 task 內任一時刻只允許同一個 key 有一個運算在飛行中。Key Accounting Unit 記錄所有進行中運算的 key，包含非狀態運算、狀態存取與回呼；新到達的記錄若 key 正忙，就被放進 blocking buffer，等前一筆完成後依 FIFO 順序釋放。搭配 Flink 既有的 FIFO channel（本來就保證同 key 記錄依原始順序抵達同一個 task），這就重現了與 Flink 1.x 完全相同的 per-key 循序語意，同時允許不同 key 之間無上限地併行。complex event processing 等函式庫所依賴的 per-key single-writer 原子性，因此毫髮無傷。"
+      },
+      {
+        "name": "以 event-time epoch 處理 watermark",
+        "body": "watermark 承諾的是完整性：所有時間戳小於它的記錄都已處理完畢。非同步執行會打破這個承諾，因為 watermark 抵達時，可能還有比它更早的運算尚未完成，因此 Flink 2.0 引入 epoch——兩個相鄰 watermark 之間的區間——作為非同步進度追蹤的單位。epoch 在接收記錄時是 OPEN，被下一個 watermark 封住時轉為 CLOSED，其中所有記錄都完成後才是 FINISHED；Epoch Manager 用一個佇列管理 epoch，只有當某個 epoch 已 FINISHED 且排到隊頭時，它的 watermark 才能往下游發送。因為較晚的 epoch 可能比較早的先完成，隊頭規則正是同時保住單調性與完整性的機制，event-time timer 與 window 因此觸發得和同步執行時一模一樣。"
+      },
+      {
+        "name": "以 async draining 維持 exactly-once",
+        "body": "Flink 的 exactly-once 意味著一次 checkpoint 提交的狀態剛好反映 marker 之前的所有記錄、且不含之後的任何記錄；在同步執行下這是白送的。Flink 2.0 用一個 draining 步驟把它拿回來：對齊的 marker 抵達時，運算子阻擋所有後續輸入，並要求 AEC 完成每一項待處理運算，包含還留在 blocking buffer 裡的記錄，以及它們衍生出的狀態存取與回呼。唯有如此才會做本機 checkpoint 並把 marker 往下游送出，而這與解除輸入阻擋是同一個原子步驟。這讓既有的兩階段提交協定與 Job Manager 的協調邏輯完全不用改，也是非同步執行可以靠重新組態開關、而不破壞與 Flink 1.x checkpoint 相容性的原因。"
+      },
+      {
+        "name": "Unified File System 與 hard link",
+        "body": "分散式檔案系統在狀態儲存最在意的每件事上都不一致：HDFS 的寫入立即可見，S3 則是最終一致；而且幾乎沒有一個原生支援 POSIX hard link，共享一份檔案通常只能複製資料。ForSt 插入一層 Unified File System，對 HDFS、OSS、S3 提供單一的邏輯檔案視圖，維護邏輯檔案到實體位置的對應與參考計數，並統一物件的可見性語意。有了這層之後，link 或 move 變成一筆 metadata 記錄而不是一次資料複製，而這正是讓 checkpoint 變便宜、讓復原不必搬資料的基本操作。它同時讓 Job Manager 保留既有的 checkpoint 生命週期邏輯、只把刪除動作委派出去，因此這層新機制對執行期其餘部分的侵入性極低。"
+      },
+      {
+        "name": "把壓縮合併做成遠端服務",
+        "body": "在 Flink 1.x 中，LSM 的壓縮合併與運算子跑在同一批節點上，又被週期性 checkpoint 放大，正是逼人過度配置資源的 CPU 與 I/O 尖峰來源。既然工作狀態現在放在共享儲存上，別處的 compactor worker 就能直接讀寫這些檔案而不干擾正常處理，因此 ForSt 提供 compaction-as-a-service：由 Flink 任務觸發、無狀態的 compactor 執行。運算容量與壓縮合併容量從此可以獨立擴縮；由於壓縮合併是 I/O 密集的，compactor 可以直接擺進儲存叢集的網路內；而且多個作業的尖峰會在共享資源池裡錯開，不再一次全砸在同一個作業的 task manager 上。論文也明講遠端壓縮合併目前仍是 Flink 分支上的實驗性功能，尚未成為出貨預設。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "非同步 API：用 THEN 串接狀態呼叫",
+        "body": "運算子必須給執行期非同步提示才能啟用這條路徑。在物流的串流 join 中，非狀態轉換（把記錄轉型）與 Flink 1.x 完全相同；shipping 狀態表用 asyncUpdate 更新，order 狀態表用 asyncGetEntries 讀取，後面接一個 THEN 區塊，拿到取回的項目後執行 applyJoin 並輸出結果。互相獨立的狀態存取——例如 join 的兩側——可以同時發出；而 THEN 串接正是用來表達相依性、強制同一筆記錄的兩次狀態操作依序執行。回呼在主執行緒上跑，且狀態後回呼的優先權高於新到記錄的非狀態轉換，確保待處理記錄先完成，新工作才開始。"
+      },
+      {
+        "h": "AEC 排程與 blocking buffer",
+        "body": "主任務執行緒從 FIFO 輸入通道拉取記錄，並把狀態請求送進 AEC。若 key 為 26 的記錄 O1 正在飛行中，Key Accounting Unit 就持有 key 26；當同樣是 key 26 的 O2 抵達，記帳單元偵測到衝突並把 O2 放進 blocking buffer，而 key 18 的 O3 則直接通過並取得一條狀態執行緒。O1 的請求完成後，它的回呼連同取回的狀態被排進 callback channel，主執行緒會優先於輸入通道消化這個通道；等 O1 真正結束，AEC 才依 FIFO 順序恢復 key 26 的待處理請求。飛行中記錄數與緩衝區大小可組態，預設為 6000 筆，每個運算子約數 MB 記憶體；緩衝區塞滿時 AEC 會阻擋新記錄，向上游表現為 backpressure。"
+      },
+      {
+        "h": "在對齊的 checkpoint marker 上排空",
+        "body": "網路層一如既往地跨輸入對齊 checkpoint marker。任務消費到對齊 marker 時，會阻擋輸入順序中排在其後的每一筆記錄，藉此確立 marker 之後的東西不會被提早處理。接著它在 AEC 上等待，直到 marker 之前的記錄不再有任何待處理運算：飛行中的記錄、卡在 blocking buffer 的記錄，以及它們衍生的每一次狀態存取與回呼。AEC 回報靜止後，才做本機 checkpoint、把 marker 往下游送出，並在同一個原子步驟裡解除輸入阻擋。Draining 會拉長 checkpoint，但有界的飛行中記錄數把它控制在數秒內；而 Flink 1.x 那種不對齊的 Chandy-Lamport checkpoint 仍可使用、不需要 draining，代價是必須把 in-flight 訊息也當成狀態一併 checkpoint。"
+      },
+      {
+        "h": "Epoch 佇列的運作",
+        "body": "Epoch Manager 維護一個 epoch 佇列，新的 epoch 與其 watermark 從尾端入隊、從頭端送出。抵達的記錄被指派給當前的 OPEN epoch；合併後的 watermark 抵達時，會在同一個原子操作中把該 epoch 封為 CLOSED 並開啟一個新的，等其中所有記錄完成後才轉為 FINISHED。出隊要求狀態為 FINISHED，而 watermark 只有排到隊頭才能發出——所以論文的例子中，已完成的 epoch [30, 40] 與它的 watermark 仍被擋著，因為前一個 epoch [20, 30] 還有未完成的記錄。至於合併輸入 watermark 本身，仍由 Flink 既有的單調 max-min 歸約在各輸入的 watermark 上算出，所以需要新機制的只有完整性，不是單調性。"
+      },
+      {
+        "h": "把 checkpoint 變成建立連結與遞減參考計數",
+        "body": "由於 ForSt 持續把檔案串流寫到 DFS 上的工作目錄，marker 抵達時 checkpoint 需要的多數檔案其實早已持久化複製在那裡。後端為要納入 checkpoint 的檔案建立 hard-link 邏輯副本，由 UFS 更新邏輯對實體的對應並遞增參考計數；這些邏輯副本會像 Flink 1.x 註冊實體檔案一樣註冊到 Job Manager。當某個 checkpoint 過期，Job Manager 不直接刪檔案，而是對 hard-link 參考發出刪除，UFS 遞減參考計數，只有計數歸零時實體檔案才真的被移除。這是相對 Flink 1.x 協定唯一的改動，也正是它能保住 Job Manager 既有 checkpoint 生命週期管理、同時把底下的資料搬運整個拿掉的原因。"
+      },
+      {
+        "h": "不需搬資料的復原與重新調整規模",
+        "body": "Flink 的重新組態依然是 pause-and-restart：作業暫停、worker 從最新 checkpoint 載入狀態、所有分割載入完成後恢復處理。改變的是載入這一步——新的 ForSt 實例直接掛上 DFS 上已存在的 checkpoint 檔案連結副本，沒有任何位元組從遠端儲存搬到本機磁碟。Flink 1.20 則必須下載並重建大約 290 GB；scale-out 時是兩倍，因為 32 個新 worker 各自去讀原本 16 個 worker 之一所存的資料，這也是三種情境中 scale-out 差距最大的原因。Flink 2.0 的殘餘成本在 metadata：重建 ForSt 實例仍要載入 LSM metadata，這使得 OSS 比 HDFS 慢 10 到 20 秒，作者也因此把啟動時合併 metadata 讀取列為未來工作。"
+      },
+      {
+        "h": "分層快取與遠端壓縮合併的派送",
+        "body": "ForSt 在運算節點上做兩層快取：記憶體中一個常見的 block-based LRU 快取，以及本機磁碟上一個以檔案為單位的次級快取，後者會把遠端的 SSTable 檔案整份複製過來。次級快取採用 History-Based Policy——淘汰用 LRU 掃過目前所有已快取檔案，載入則看頻率：前一分鐘存取頻率超過門檻的遠端檔案會被週期性載回來，這正是緩解 cache thrashing 的關鍵；此策略是 Flink 2.0 與阿里巴巴 Flink 服務的預設值，且設計成可抽換。遠端壓縮合併沿用 Flink 1.x 的觸發時機，但把實際工作外送：ForSt 後端把帶著 metadata 的壓縮合併請求送給服務，一個排程節點以 round-robin 指派給某個 compactor，完成後通知後端更新 LSM metadata。compactor 是無狀態的，而且因為壓縮合併屬於 I/O 密集、對運算節點的位置無所謂，可以直接部署在 DFS 叢集的內網裡。"
+      }
+    ],
+    "evidence": [
+      "在六台 ecs.g7.8xlarge 節點搭配三節點 HDFS 叢集、跑 290 GB 生產物流作業複本的實驗中，Flink 1.20 至少需要 16 個 compute unit 才能讓每 CU 的狀態不超過 20 GB 磁碟上限，Flink 2.0 則是 memory-bound，用 8 個 CU 就撐住同樣的日常流量，月費從 688 美元降到 344 美元；而且不會產生額外的 HDFS 成本，因為兩個版本本來就把 checkpoint 存在那裡。",
+      "在 checkpoint 間隔 1 分鐘、啟用增量 checkpoint 的五小時、300 次 checkpoint 實驗中，Flink 2.0 的每一次 checkpoint 都在 3 秒內完成，不論大小為何；Flink 1.20 的增量 checkpoint 平均 1.89 GB，有 19.7% 超過 30 秒、超過 1.5% 超過 50 秒。把儲存從 HDFS 換成 OSS 重跑，Flink 2.0 仍維持在 4 秒內，Flink 1.20 則因 OSS 的長尾傳輸延遲而大幅波動；摘要把這件事總結為 checkpoint 時間最多縮短 94%。",
+      "在 HDFS 上的三種生產級重新組態情境中，Flink 2.0 都能在數十秒內重啟：故障復原快 16 倍、scale-in（32 降到 16）快 12 倍、scale-out（16 升到 32）快 49 倍。改用 OSS 結論相同，只是每項操作大約多花 10 到 20 秒，作者歸因於物件儲存在 metadata 查詢與小型隨機 I/O 上較慢。",
+      "在 Nexmark 全部查詢（除 Flink SQL 尚未支援的 Q6）上，ForSt 放本機磁碟且關閉非同步的組態與 Flink 1.20 吞吐量幾乎完全相同；把狀態分離到 HDFS 而不加快取，重 I/O 查詢平均掉 48% 吞吐量；只加 1 GB 本機磁碟快取，Flink 2.0 平均反而比本機狀態組態高出 4%。",
+      "在五個 I/O 密集的 Nexmark 查詢上，分離式狀態搭配同步存取效能嚴重劣化，光是啟用非同步執行就把吞吐量拉回約 2 倍，再加上 1 GB 快取最多可達 3.7 倍——即使 1 GB 根本裝不下其中任何一個查詢的狀態（q7 2.25 GB、q9 4.48 GB、q18 1.05 GB、q19 1.52 GB、q20 2.95 GB）。",
+      "非同步模型讓有狀態運算子的 CPU 使用率平均增加 30%，來源分別是非同步存取的 context switch（30%）、AEC 在 task 內的排程（20%）、遠端存取的批次 I/O 分類與平行執行（20%），以及 Future 物件帶來的額外垃圾回收（30%）；但在作業層級，物流工作負載上 Flink 1.20 反而比 Flink 2.0 多用 9% 的 CPU，因為它需要 16 個 task manager 而不是 8 個。"
+    ],
+    "limits": [
+      "論文自承 CPU 代價：非同步執行下有狀態運算子的 CPU 用量約增加 30%，而對幾乎沒有狀態 I/O 的工作負載來說，非同步派送與 DFS 存取的開銷可能超過收益，這也是 Flink 2.0 同時保留同步與非同步兩種模式、把選擇權交給使用者的原因。",
+      "論文自承分離式設計在穩定狀態下並非免費——重 I/O 的 Nexmark 查詢在沒有快取時掉 48% 吞吐量——因此亮眼的結果其實仰賴本機快取與充裕的資料中心內部頻寬（作者以 OSS 預設 5 Gbps 為例）；至於狀態小到塞得進 block cache 的查詢，非同步執行緒與快取都幾乎沒有幫助，因為派送開銷已超過記憶體存取省下的時間。",
+      "論文自承自家機制仍有殘餘成本：draining 會拉長 checkpoint，只靠預設 6000 筆飛行中記錄的上限才控制得住；在物件儲存上重新組態比 HDFS 慢 10 到 20 秒，因為 ForSt 啟動時仍須讀取 metadata；而遠端壓縮合併目前只是活在分支上的實驗性功能，尚未成為出貨預設。",
+      "論文沒有明講、但從實驗設定看得出來的一點：整份評測是對 Flink 1.20 的兩系統比較，素材是單一生產作業的 290 GB 複本加上 Nexmark，完全沒有與相關工作中點名的其他分離式串流系統實測比較——包括作者自己稱為架構最接近 Flink 2.0 的 RisingWave。",
+      "同樣不在論文討論範圍內：好處要等到運算子改寫成非同步狀態 API 之後才拿得到——致謝中就特別感謝了另一組人重寫並調整非同步 SQL 運算子——因此自訂運算子與第三方函式庫在移植之前仍停留在同步路徑上。"
+    ],
+    "legacy": "Flink 2.0 於 2025 年釋出，是這個專案十年來的第一個大版本，而這套架構正是它的招牌功能；artifact 是 apache/flink 的 release-2.0 分支，ForSt 開源在 ververica/ForSt，而且這個設計在貢獻回社群之前，已經在阿里雲即時運算服務裡運行兩年以上，也撐過了雙 11 尖峰。它最可移植的部分其實不是儲存佈局，而是非同步執行模型：它示範了如何在記錄亂序執行的前提下，用 key 記帳、draining 與 epoch 佇列同時保住 per-key FIFO 順序、exactly-once checkpoint 與 watermark 完整性——任何想把狀態搬離節點的串流執行期都得重現這套配方。它也替串流補上了 Snowflake、Amazon Aurora、Socrates、PolarFS 早已在分析型與交易型資料庫走完的十年分離化趨勢，並與 RisingWave 獨立得到的結論會合（作者自己說那是最接近的架構）：以遠端儲存作為真實來源，再加上遠端壓縮合併。對照更早的外部狀態串流系統，這是一個直接的回答——MillWheel 把狀態放進 BigTable 與 Spanner，卻是在記錄的關鍵路徑上同步讀取；Meta 以 ZippyDB 為後盾的管線也只在 monoid 式的附加更新下才避得開完整狀態載入；Flink 2.0 則在保留通用 keyed state API 與 LSM 儲存的同時，把遠端延遲藏了起來。最後，UFS 那一招——讓 checkpoint 變成對本來就住在 checkpoint 檔案系統裡的檔案做參考計數——其實可以推廣到 Flink 之外：它與現代 lakehouse 及雲端資料庫儲存層的 zero-copy clone 是同一個洞見，只是換到串流快照上。",
+    "terms": [
+      {
+        "t": "分離式狀態管理（disaggregated state management）",
+        "d": "Flink 2.0 的架構：以遠端 DFS 作為活躍工作狀態的主要儲存，本機記憶體與磁碟只當快取；相對於 Flink 1.x 的內嵌後端，權威狀態是放在本機磁碟上的。"
+      },
+      {
+        "t": "ForSt（For Streaming）",
+        "d": "Flink 2.0 的分離式狀態儲存：一個 LSM-tree 引擎，檔案透過 Unified File System 層讀寫分散式檔案系統，並具備分層本機快取、checkpoint 檔案共享與選用的遠端壓縮合併。"
+      },
+      {
+        "t": "Unified File System（UFS）",
+        "d": "ForSt 內部的一層，對 HDFS、OSS、S3 提供單一邏輯檔案視圖，隱藏它們在可見性語意上的差異，並維護邏輯檔案到實體位置的對應與參考計數，使 link 與 move 不需要複製資料。"
+      },
+      {
+        "t": "Asynchronous Execution Controller（AEC）",
+        "d": "每個 task 內部負責排程非同步狀態存取的元件，同一時間只允許同一個 key 有一個運算在飛行中，並把衝突的記錄暫存起來，讓亂序執行仍然產生 Flink 的 per-key FIFO 順序。"
+      },
+      {
+        "t": "Key Accounting Unit",
+        "d": "AEC 的記帳結構，追蹤所有進行中運算的 key——非狀態運算、狀態存取與回呼都算——並把 key 已在飛行中的記錄導向 blocking buffer。"
+      },
+      {
+        "t": "Event-time epoch",
+        "d": "兩個相鄰 watermark 之間的區間，作為非同步進度追蹤的單位；接收記錄時為 OPEN，被下一個 watermark 封住後為 CLOSED，其中所有記錄都完整處理完畢後為 FINISHED。"
+      },
+      {
+        "t": "Async draining",
+        "d": "在非同步執行下恢復 exactly-once 的步驟：對齊的 checkpoint marker 抵達時，任務阻擋後續輸入，等待先前所有狀態存取與回呼完成，才做本機 checkpoint 並把 marker 往下游轉發。"
+      },
+      {
+        "t": "Compute Unit（CU）",
+        "d": "容器化 Flink 服務的綑綁計價單位；在阿里雲，一個 CU 是 1 個 CPU 核心加 4 GB 記憶體與 20 GB 磁碟，月費約 43 美元，所以在 Flink 1.x 下狀態很大的作業會買到自己用不到的核心。"
+      },
+      {
+        "t": "遠端壓縮合併（remote compaction）",
+        "d": "ForSt 的 compaction-as-a-service：由 Flink 任務觸發，但由無狀態的 compactor worker 直接在共享 DFS 上讀寫 LSM 檔案，把壓縮合併的 CPU 與 I/O 移出 task manager。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "Flink 2.0 relies on a remote distributed file system (DFS) for primary state storage and uses local disks as a secondary cache, with state updates streamed continuously and directly to the DFS.（中譯：Flink 2.0 以遠端分散式檔案系統（DFS）作為主要狀態儲存，本機磁碟則作為次級快取，狀態更新持續且直接串流寫入 DFS。）",
+        "cite": "Abstract"
+      },
+      {
+        "q": "The AEC enforces a single active in-flight computation per key, within each task, at a time.（中譯：AEC 強制每個 task 內、每個 key 在同一時間只有一個活躍的飛行中運算。）",
+        "cite": "§4.3"
+      },
+      {
+        "q": "This transforms checkpointing from a data-intensive operation to a lightweight reference creation.（中譯：這把 checkpoint 從一個資料密集的操作，轉變成一次輕量的參考建立。）",
+        "cite": "§5.2"
+      }
+    ]
+  }
+}

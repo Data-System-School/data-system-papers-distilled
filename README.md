@@ -1,10 +1,12 @@
 # Data System Papers — Distilled
 
-Distilled study guides for the foundational data-systems papers referenced by the
-[Data Systems Development Timeline](https://github.com/Data-System-School/data-system-timeline).
-Every page was written **after reading the paper's source PDF end to end** — the
-mechanism sections, the evaluation, the limitations — not from an abstract or a
-second-hand summary.
+Distilled study guides for **33 foundational data-systems papers** referenced by the
+[Data Systems Development Timeline](https://github.com/Data-System-School/data-system-timeline),
+from Codd 1970 through Flink 2.0 in 2025. Every page was written **after reading the
+paper's source PDF end to end** — the mechanism sections, the evaluation, the
+limitations — not from an abstract or a second-hand summary.
+
+66 paper pages (33 × two languages) plus two catalogues.
 
 ## View
 

@@ -1,0 +1,291 @@
+{
+  "slug": "lakehouse",
+  "en": {
+    "title": "Lakehouse: A New Generation of Open Platforms that Unify Data Warehousing and Advanced Analytics",
+    "authors": "Michael Armbrust, Ali Ghodsi, Reynold Xin, Matei Zaharia (Databricks; UC Berkeley; Stanford University)",
+    "venue": "CIDR 2021 (11th Annual Conference on Innovative Data Systems Research), Online, January 2021",
+    "oneLiner": "A blueprint for running warehouse-grade transactions, indexing and SQL performance directly over open Parquet files in cloud object storage.",
+    "tldr": "By 2021 nearly every large enterprise ran a two-tier stack: raw data ETLed into a cloud data lake of Parquet or ORC files, then a curated subset ELTed again into a proprietary warehouse such as Redshift or Snowflake. The authors argue that this second copy is accidental complexity that buys reliability problems, days-old data, doubled storage cost, vendor lock-in, and an architecture that machine learning cannot read efficiently. Their alternative, the Lakehouse, keeps one copy of the data in open direct-access files on cheap object storage and adds the warehouse features above it: a transactional metadata layer such as Delta Lake that defines which objects form a given table version, plus caching, auxiliary statistics and indexes, and data layout optimization that recover SQL performance without altering the file format. ML and data science reach the same tables through declarative DataFrame APIs whose lazily built query plans are pushed into those same optimizations. On TPC-DS at scale factor 30,000 the Databricks Delta Engine ran all 99 queries in 3302 seconds for 104 dollars, against four cloud warehouses that took 2996 to 37283 seconds and cost 153 to 570 dollars.",
+    "context": "First-generation analytics platforms ETLed operational data straight into a schema-on-write warehouse, which worked until the appliance model, coupling compute and storage on premises, forced enterprises to buy for peak load, and until the data turned unstructured: video, audio and text that a SQL warehouse could not store or query at all. The second generation answered with data lakes, starting with Hadoop and HDFS, dumping all raw data cheaply into generic open formats such as Parquet and ORC under schema-on-read, and punting data quality and governance downstream. From 2015 cloud object stores such as S3, ADLS and GCS displaced HDFS with better than ten nines of durability, geo-replication and archival tiers, but the shape stayed the same: a small curated subset was ETLed onward into Teradata, Redshift or Snowflake for the BI that mattered. The authors report this two-tier lake plus warehouse pattern as dominant at virtually all Fortune 500 enterprises. Both halves of the industry were already leaning toward each other, with every major warehouse adding external tables over Parquet and ORC, and Spark SQL, Presto, Hive and Athena querying the lake directly, but external-table connectors ran slowly because the engines were tuned for their internal formats, and the lake engines still lacked ACID transactions and indexes.",
+    "problem": [
+      "Keeping a data lake and a downstream warehouse consistent requires continuous ETL engineering, and each additional step risks failures or bugs that quietly degrade data quality.",
+      "The two systems differ in supported data types, SQL dialects and even table schemas, so semantic mismatches between the lake and the warehouse become a permanent source of incorrect data.",
+      "Warehouse data is stale because incoming data sits in a separate staging area and is loaded by periodic jobs, frequently taking days, whereas first-generation platforms exposed freshly loaded operational data immediately.",
+      "Leading machine learning systems such as TensorFlow, PyTorch and XGBoost need to stream large datasets through complex non-SQL code, which is inefficient over ODBC or JDBC and impossible against a warehouse's proprietary internal format.",
+      "Warehouse vendors answer ML workloads by recommending an export to files, which adds a third ETL step and yet more staleness, while running ML on the raw lake instead forfeits ACID transactions, versioning and indexing.",
+      "Total cost of ownership is inflated by paying for continuous ETL and for a second copy of the storage, and by proprietary formats that make migrating data or workloads to another engine expensive."
+    ],
+    "ideas": [
+      {
+        "name": "The Lakehouse definition",
+        "body": "A Lakehouse is defined as a data management system built on low-cost, directly accessible storage that nonetheless provides the traditional analytical DBMS management and performance features: ACID transactions, data versioning, auditing, indexing, caching and query optimization. It is the union of the two halves of the two-tier stack, cheap open storage readable by any engine from the lake, and management and optimization machinery from the warehouse. The paper is explicit about the price of that union: allowing direct access means giving up part of the data independence that has been a cornerstone of relational DBMS design, because the on-disk format is now a public API. The bet is that the features that made warehouses worth a second copy of the data can be reimplemented above an open format rather than inside a closed one."
+      },
+      {
+        "name": "A transactional metadata layer over open files",
+        "body": "The first enabling idea is to keep bulk data in an object store in a standard format such as Parquet, and put a transactional metadata layer above it that defines which objects belong to which table version. Because table membership is now a transactionally updated set rather than whatever files happen to sit in a directory, atomicity, versioning, time travel and zero-copy cloning can all be implemented in the metadata layer while clients still read plain Parquet directly. This is the design already shipped by Delta Lake, Apache Iceberg and Apache Hudi. Crucially the abstraction is additive: an existing directory of Parquet files becomes a managed table simply by adding a log whose first entry references the files that are already there."
+      },
+      {
+        "name": "Format-independent SQL performance",
+        "body": "Warehouses get their speed by co-designing storage format and engine, which a Lakehouse cannot do because the format is fixed and public. The paper's answer is that three classes of optimization leave the data files untouched and can therefore be applied to any format, present or future: caching hot files on SSD and RAM in a transcoded form, maintaining auxiliary data such as per-file statistics and Bloom filter indexes, and optimizing data layout by clustering records. The argument for why this suffices is a hot and cold split: hot data can be cached in exactly the structures a closed-world warehouse would use, while for cold data in the object store, performance is dominated by bytes read, which layout plus zone maps minimize just as a proprietary engine would."
+      },
+      {
+        "name": "Declarative DataFrame APIs as the ML interface",
+        "body": "ML libraries are written in imperative code that cannot be expressed as SQL, yet they need bulk data access, so the naive integration is just to ask the metadata layer which Parquet files form the table and hand them to the library. The paper argues for a step further: make the DataFrame API declarative by evaluating transformations lazily, so the client library captures a relational operator plan instead of executing eagerly. That plan can then be optimized and pushed into the storage layer, letting ML data preparation inherit the same caching, data skipping and layout benefits as SQL. Because DataFrames are the common currency of the Spark analytics ecosystem, one optimization path accelerates MLlib, GraphFrames, SparkR and community libraries at once."
+      },
+      {
+        "name": "Data quality and governance in the metadata layer",
+        "body": "Once a layer exists that mediates access to a table, it is the natural place to enforce correctness and policy rather than trusting every writer. Delta Lake implements schema enforcement so uploaded data must match the table schema, and a constraints API letting owners restrict ingested values, with the client libraries automatically rejecting or quarantining violating records. The same layer can act as a governance chokepoint: it checks whether a client may access a table before handing out credentials to read the raw objects from the cloud object store, and it can reliably log every access. This directly attacks the data swamp failure mode of lakes, where quality and governance were punted downstream and never solved."
+      },
+      {
+        "name": "Open formats as a governance and lock-in argument",
+        "body": "Beyond performance and cost, the paper makes a regulatory and organizational case for direct-access open formats. Rising data management requirements mean organizations may need to search old datasets, delete specific data, or change processing infrastructure on short notice, and standardizing on an open format guarantees they can do so without waiting on a vendor. The same property makes Lakehouses fit distributed team structures such as the data mesh, since every dataset is reachable from the object store without onboarding consumers onto the producer's compute. The authors read the long-term direction of the software industry as being toward open data formats and expect enterprise data to follow."
+      },
+      {
+        "name": "Why the alternatives were rejected",
+        "body": "Two rival routes to the same goals are considered and dismissed. Eliminating the lake and storing everything in a warehouse with separated compute and storage is called a straw man whose lack of adoption is itself evidence: it still handles video, audio and text poorly and still denies ML fast direct access. Building a massively parallel serving layer in front of the warehouse, in the manner of Hive LLAP, is judged more expensive to run, harder to manage and probably slower than direct object store access, and it degrades exactly the three properties that make object stores attractive, namely low cost, high bandwidth to elastic workloads and extremely high availability, while merely relocating the problem of choosing an efficient read format."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "Table state as a transaction log in the object store",
+        "body": "Delta Lake, developed at Databricks from 2016, records which objects are part of a table as a transaction log stored in Parquet format inside the same data lake, which lets it scale to billions of objects per table without a separate service. Apache Iceberg, started at Netflix, uses a similar design and supports both Parquet and ORC; Apache Hudi, started at Uber, targets streaming ingest but does not support concurrent writers. The lineage starts with Apache Hive ACID, which tracked the files of a table version in an OLTP DBMS and made updates to that set transactional. Adoption is cheap because conversion is metadata-only: a directory of Parquet files becomes a Delta table with zero data copies by writing a log whose first entry references every existing file."
+      },
+      {
+        "h": "Caching made safe by transactions",
+        "body": "With a transactional metadata layer present, a Lakehouse can cache object store files on faster local devices, SSDs and RAM on the processing nodes, because a running transaction can determine from the log whether a cached file is still valid for its snapshot. This removes the usual invalidation hazard of caching over a mutable file directory. The cache need not hold bytes as written either: it can store a transcoded representation better suited to the execution engine, matching what a closed-world warehouse would keep internally. The Databricks implementation partially decompresses the Parquet data it loads into cache, trading space for decode work at query time."
+      },
+      {
+        "h": "Auxiliary data structures beside the base files",
+        "body": "The base table format must remain readable for direct I/O, but the system retains full control of extra files it maintains itself. In Delta Lake and Delta Engine, per-file column min and max statistics are kept inside the same Parquet files that store the transaction log, so a query can consult them and skip entire data files whose ranges cannot match the predicate. This data skipping pays off in proportion to how well the base data is clustered on the filtered columns, which is why layout optimization is its partner. A Bloom filter based index was under implementation, and the authors note that a wide range of further structures, in the spirit of research on indexing raw data files, could live in the same place."
+      },
+      {
+        "h": "Data layout optimization within a fixed format",
+        "body": "Even with the format frozen, the system chooses how records are distributed across files. The most important lever is record ordering, deciding which records cluster together and therefore become cheap to read together. Delta Lake supports ordering by individual dimensions and by space-filling curves, Z-order and Hilbert curves, to obtain locality across several dimensions at once rather than only the leading sort key. The paper sketches further layout freedoms that a future format could expose, such as placing columns in different orders within each file or choosing different compression strategies for different groups of records."
+      },
+      {
+        "h": "How the three optimizations compose",
+        "body": "The techniques are designed for the skewed access pattern of analytics, where most queries hit a hot subset of the data. That hot subset is served from cache in warehouse-grade structures, so its performance need not depend on the open format at all. Cold data still lives in the object store, where the dominant cost is simply the volume read per query. There, clustering co-accessed records via layout, and using zone maps to decide which byte ranges of which files to touch, lets the engine minimize I/O in the same way a proprietary closed-world warehouse does, despite reading a standard open file."
+      },
+      {
+        "h": "The declarative DataFrame execution path",
+        "body": "In the illustrated flow, a user writes ordinary DataFrame code, loading a users table, filtering to buyers, projecting a few columns and filling nulls with zero, before handing the result to a model fit call. None of it executes eagerly: Spark's lazy evaluation captures the whole data-loading computation as a query plan, which is handed to the Delta Lake client library. The planner pushes selections and projections down into the data source plugin class for each read, so the Delta Lake data source can apply caching, data skipping and layout-aware reads rather than scanning everything and filtering afterwards. The metadata layer is queried at the same time to decide which partitions and files are in the current table version."
+      },
+      {
+        "h": "Access control and ML lifecycle integration",
+        "body": "Because clients ultimately read raw objects from the cloud store, the metadata layer acts as the point where policy is applied: it validates a client's right to a table before issuing the credentials that allow reading its files, and records the access in an audit log. On the ingest side, schema enforcement and the constraints API reject or quarantine records that violate the declared schema or value constraints. For data science, Delta Lake is integrated with MLflow's experiment tracking so a scientist can record which table version an experiment consumed and reconstruct that exact data later, which is the reproducibility feature that ad hoc file-based pipelines cannot offer."
+      }
+    ],
+    "evidence": [
+      "On the TPC-DS power test at scale factor 30,000, with comparable clusters of 960 vCPUs and local SSD storage on AWS, Azure and Google Cloud, running all 99 queries took 2996 s, 7143 s, 5793 s and 37283 s on the four anonymized cloud warehouses, versus 3302 s for Delta Engine on on-demand instances and 3252 s on spot instances.",
+      "Cost for the same power test under each service's own pricing model was 153, 286, 206 and 570 dollars for the four warehouses, against 104 dollars for Delta Engine on on-demand instances and 56 dollars on spot instances.",
+      "All systems were started with data cached on SSD because some of the compared warehouses only supported node-attached storage, but Delta Engine was only 18 percent slower when starting from a cold cache, which bounds how much of its result depended on warm local storage.",
+      "The metadata-layer approach is reported as generally providing similar or better performance than raw Parquet or ORC data lakes, while adding transactions, zero-copy cloning and time travel to past table versions.",
+      "Delta Lake was in use by thousands of customers and accounted for about half of Databricks' workload, growing to cover half the compute-hours on the platform within three years of its 2016 start, which the authors offer as evidence that the metadata-layer design is practical at scale.",
+      "The staleness claim is quantified from a Dimensional Research and Fivetran survey in which 86 percent of analysts reported using out-of-date data and 62 percent reported waiting on engineering resources numerous times per month."
+    ],
+    "limits": [
+      "Conceded by the paper: a Lakehouse gives up a significant portion of the data independence of a traditional DBMS, because the storage format becomes part of the public API, so the engine can never co-optimize format and execution the way a closed-world warehouse can.",
+      "Conceded: storing the transaction log in the same object store simplifies operations and gives high read bandwidth, but object store latency caps the transaction rate, and the authors suggest a faster metadata store may be preferable in some deployments.",
+      "Conceded: Delta Lake, Iceberg and Hudi all support transactions on only one table at a time, cross-table transactions remain future work, and Hudi additionally does not support concurrent writers.",
+      "Noted by the paper and worth stressing: the benchmark is not a clean sweep, since one warehouse finished the power test in 2996 s against Delta Engine's 3302 s, so the claim is comparable performance at lower cost rather than uniformly faster, and the authors themselves say there is plenty of room for further optimization.",
+      "Exposed by later scrutiny: the evidence is single-vendor, with competitors anonymized as DW1 to DW4 and the runs performed by the authors' own team, and the ML story assumes a Spark-shaped world, since APIs such as TensorFlow's tf.data push no query semantics into storage and instead care about overlapping loading with CPU-to-GPU transfer, a problem the paper flags as unaddressed."
+    ],
+    "legacy": "The paper named and legitimized a category: within a few years lakehouse became the standard label for analytics platforms built on open table formats over object storage. Its three named metadata layers all became load-bearing infrastructure, with Delta Lake and Apache Iceberg converging into an interchange standard supported by Snowflake, BigQuery, Trino, Athena, DuckDB and ClickHouse, and with Iceberg's catalog becoming a contested control point after Databricks acquired Tabular and Snowflake opened Polaris. The Delta Engine described here was published in detail as Photon, a vectorized C++ execution engine for lakehouse systems, at SIGMOD 2022, and Databricks Unity Catalog, Microsoft Fabric OneLake and AWS S3 Tables all shipped the paper's governance-at-the-metadata-layer argument as a product. The specific mechanisms travelled too: file-level min and max statistics for data skipping, Z-ordering and later liquid clustering for layout, and time travel by table version are now expected features of every table format. The declarative DataFrame argument was vindicated by the Pandas API on Spark, which absorbed Koalas, and by Polars and Ibis pushing lazy plans into storage. The strongest counter-evidence to the paper's own prediction is that the warehouses did not wither so much as converge, with Snowflake, BigQuery and Redshift all adding first-class Iceberg tables, so the industry arrived at the paper's open-format single-copy end state from both directions at once.",
+    "terms": [
+      {
+        "t": "Lakehouse",
+        "d": "A data management system based on low-cost, directly accessible storage that also provides traditional analytical DBMS management and performance features such as ACID transactions, data versioning, auditing, indexing, caching and query optimization."
+      },
+      {
+        "t": "Two-tier architecture",
+        "d": "The dominant pattern the paper attacks, in which raw data is ETLed into a data lake and a curated subset is then ELTed again into a separate warehouse, producing two copies, extra pipelines, and the reliability and staleness problems that follow."
+      },
+      {
+        "t": "Metadata layer",
+        "d": "A transactional layer above an object store that records which objects belong to which version of a table, thereby implementing ACID transactions, versioning and time travel without changing the underlying file format. Delta Lake, Apache Iceberg and Apache Hudi are the examples given."
+      },
+      {
+        "t": "Auxiliary data",
+        "d": "Extra files the Lakehouse fully controls and maintains beside the immutable base data, such as per-file column min and max statistics or a Bloom filter index, used to speed up queries without touching the open storage format."
+      },
+      {
+        "t": "Data skipping",
+        "d": "Using per-file statistics, also called zone maps, to determine that a data file cannot contain any row matching a predicate and to avoid reading it entirely. Its effectiveness depends on how well the base data is clustered on the filtered columns."
+      },
+      {
+        "t": "Z-ordering",
+        "d": "A data layout technique that orders records along a space-filling curve, Z-order or Hilbert, so that records close in several dimensions at once land in the same files, giving multi-dimensional locality that a single sort key cannot."
+      },
+      {
+        "t": "Declarative DataFrame API",
+        "d": "A DataFrame interface whose transformation operators are evaluated lazily, so the client library captures a relational operator plan and hands it to an optimizer instead of executing step by step, letting ML data preparation benefit from Lakehouse caching, statistics and layout."
+      },
+      {
+        "t": "Zero-copy cloning and time travel",
+        "d": "Management features the metadata layer makes possible: creating a new logical table that references existing files without duplicating data, and querying a past version of a table by reading the object set recorded in an earlier log entry."
+      },
+      {
+        "t": "Data independence",
+        "d": "The relational principle that clients see a logical schema while the system controls physical representation. A Lakehouse deliberately surrenders part of it, since the storage format becomes a public API that external readers depend on."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "We define a Lakehouse as a data management system based on low-cost and directly-accessible storage that also provides traditional analytical DBMS management and performance features such as ACID transactions, data versioning, auditing, indexing, caching, and query optimization.",
+        "cite": "§3 The Lakehouse Architecture"
+      },
+      {
+        "q": "Regardless of the exact design, however, the core challenge is that the data storage format becomes part of the system's public API to allow fast direct access, unlike in a traditional DBMS.",
+        "cite": "§3.3 SQL Performance in a Lakehouse"
+      },
+      {
+        "q": "According to a survey by Dimensional Research and Fivetran, 86% of analysts use out-of-date data and 62% report waiting on engineering resources numerous times per month [47].",
+        "cite": "§1 Introduction"
+      }
+    ]
+  },
+  "zh": {
+    "title": "Lakehouse: A New Generation of Open Platforms that Unify Data Warehousing and Advanced Analytics（Lakehouse：統一資料倉儲與進階分析的新一代開放平台）",
+    "authors": "Michael Armbrust、Ali Ghodsi、Reynold Xin、Matei Zaharia（Databricks；UC Berkeley；Stanford University）",
+    "venue": "CIDR 2021（第 11 屆 Innovative Data Systems Research 會議），線上舉行，2021 年 1 月",
+    "oneLiner": "一份設計藍圖：直接在雲端物件儲存的開放 Parquet 檔案之上，做出倉儲級的交易、索引與 SQL 效能。",
+    "tldr": "到 2021 年，幾乎所有大型企業都跑著兩層式架構：原始資料先 ETL 進由 Parquet 或 ORC 檔案構成的雲端 data lake，再把整理過的子集 ELT 進 Redshift、Snowflake 這類專有格式的資料倉儲。作者主張第二份副本純屬偶發性複雜度，換來的是可靠性問題、落後好幾天的資料、雙倍儲存成本、廠商鎖定，以及一個機器學習根本讀不動的架構。他們提出的 Lakehouse 只保留一份資料，放在廉價物件儲存上的開放、可直接存取的檔案裡，再在其上補齊倉儲功能：像 Delta Lake 這樣的交易式中繼資料層，用來界定哪些物件屬於某個資料表版本，加上快取、輔助統計與索引、以及資料佈局最佳化，在完全不改動檔案格式的前提下把 SQL 效能救回來。ML 與資料科學則透過宣告式 DataFrame API 存取同一批資料表，其延遲求值產生的查詢計畫會被推進同一套最佳化裡。在 scale factor 30,000 的 TPC-DS 上，Databricks Delta Engine 跑完全部 99 個查詢花 3302 秒、費用 104 美元，四套雲端資料倉儲則是 2996 到 37283 秒、153 到 570 美元。",
+    "context": "第一代分析平台把營運資料直接 ETL 進 schema-on-write 的資料倉儲；這套做法能撐住，直到 on-premises 一體機把運算與儲存綁在一起，逼企業照尖峰負載採購，也直到資料開始變成非結構化的影片、音訊與文件——那是 SQL 倉儲根本無法儲存與查詢的東西。第二代的答案是 data lake：從 Hadoop 與 HDFS 開始，用 schema-on-read 把所有原始資料便宜地丟進 Parquet、ORC 這類通用開放格式，資料品質與治理則往下游推。2015 年起，S3、ADLS、GCS 等雲端物件儲存以超過十個 9 的耐久性、跨地域複寫與封存層取代了 HDFS，但整體形狀沒變：一小塊整理過的子集仍要再 ETL 進 Teradata、Redshift 或 Snowflake，供真正重要的 BI 使用。作者指出，這種 data lake 加資料倉儲的兩層式模式，在他們的經驗裡幾乎所有 Fortune 500 企業都在用。其實產業的兩邊早已互相靠攏：主流資料倉儲都加上了對 Parquet 與 ORC 的 external table 支援，Spark SQL、Presto、Hive 與 Athena 也能直接查 data lake；但 external table 連接器往往很慢，因為引擎是為自家內部格式調校的，而 data lake 上的引擎又仍然缺少 ACID 交易與索引。",
+    "problem": [
+      "要讓 data lake 與下游資料倉儲保持一致，得投入持續不斷的 ETL 工程，而每多一個步驟就多一次失敗或程式錯誤的機會，悄悄地讓資料品質變差。",
+      "兩套系統支援的資料型別、SQL 方言甚至資料表 schema 都不同，於是 lake 與倉儲之間的語意落差，成了錯誤資料的長期來源。",
+      "倉儲裡的資料是舊的：新進資料要先落在獨立的暫存區，再靠週期性作業載入，常常一等就是好幾天；相對地第一代平台在載入當下就能查到營運資料。",
+      "TensorFlow、PyTorch、XGBoost 這些主流機器學習系統需要用複雜的非 SQL 程式碼吃進大量資料，走 ODBC 或 JDBC 效率極差，而倉儲的專有內部格式又完全無法直接存取。",
+      "倉儲廠商對 ML 工作負載的建議是先匯出成檔案，等於再多加一段 ETL 與更多資料落後；改成直接在原始 data lake 上跑 ML，則要放棄 ACID 交易、資料版本與索引。",
+      "總持有成本被兩件事推高：持續 ETL 與第二份儲存副本的費用，以及專有格式造成的鎖定，讓資料或工作負載搬到別的引擎變得昂貴。"
+    ],
+    "ideas": [
+      {
+        "name": "Lakehouse 的定義",
+        "body": "論文把 Lakehouse 定義為：建構在低成本、可直接存取的儲存之上，同時提供傳統分析型 DBMS 管理與效能功能的資料管理系統，包括 ACID 交易、資料版本、稽核、索引、快取與查詢最佳化。它等於把兩層式架構的兩半合起來——來自 data lake 的廉價開放儲存（任何引擎都讀得到），加上來自倉儲的管理與最佳化機制。作者也直說這個結合的代價：允許直接存取，就等於放棄一部分關聯式 DBMS 奉為基石的資料獨立性，因為磁碟上的格式從此變成公開 API。他們押的注是：當初讓倉儲值得多存一份資料的那些功能，可以在開放格式之上重做，而不必關在封閉格式裡。"
+      },
+      {
+        "name": "開放檔案之上的交易式中繼資料層",
+        "body": "第一個關鍵想法是：大量資料仍以 Parquet 這類標準格式放在物件儲存，但在其上加一層交易式中繼資料層，界定哪些物件屬於資料表的哪個版本。既然資料表的成員關係變成一個以交易方式更新的集合，而不是目錄裡剛好存在的那些檔案，原子性、版本、time travel 與零複製 clone 就都能在中繼資料層實作，而客戶端仍然直接讀原本的 Parquet。這正是 Delta Lake、Apache Iceberg 與 Apache Hudi 已經出貨的設計。最關鍵的是這層抽象是加法式的：既有的 Parquet 目錄只要補上一份日誌，其第一筆記錄指向所有既存檔案，就成了受管理的資料表。"
+      },
+      {
+        "name": "與格式無關的 SQL 效能手段",
+        "body": "資料倉儲的速度來自儲存格式與執行引擎的共同設計，而 Lakehouse 做不到，因為格式是固定且公開的。論文的答案是：有三類最佳化完全不動資料檔案，因此可以套用在任何現在或未來的格式上——把熱資料以轉碼後的形式快取在 SSD 與記憶體、維護每個檔案的統計值與 Bloom filter 索引之類的輔助資料、以及透過叢集化記錄來最佳化資料佈局。之所以夠用，理由是冷熱分離：熱資料可以用封閉式倉儲會用的同一套結構快取起來，而放在物件儲存上的冷資料，效能主要由讀取量決定，佈局最佳化加上 zone map 正好能像專有引擎那樣把讀取量壓到最低。"
+      },
+      {
+        "name": "以宣告式 DataFrame API 作為 ML 介面",
+        "body": "ML 函式庫是用無法翻成 SQL 的命令式程式碼寫的，卻需要大量讀取資料，因此最直白的整合方式就是向中繼資料層問出資料表目前由哪些 Parquet 檔案組成，再交給函式庫。論文主張再往前一步：讓 DataFrame API 變成宣告式的，把轉換操作延遲求值，於是客戶端函式庫捕捉到的是一份關聯運算子計畫，而不是立刻執行。這份計畫可以被最佳化並下推到儲存層，讓 ML 的資料準備階段也享有和 SQL 相同的快取、資料跳過與佈局紅利。由於 DataFrame 是 Spark 分析生態系共通的資料型別，只要最佳化這一條路徑，MLlib、GraphFrames、SparkR 與眾多社群函式庫就一起加速。"
+      },
+      {
+        "name": "把資料品質與治理放進中繼資料層",
+        "body": "一旦有一層負責仲裁資料表存取，它就是強制正確性與政策最自然的位置，而不必信任每一個寫入端。Delta Lake 實作了 schema enforcement，要求上傳資料必須符合資料表 schema，另有 constraints API 讓資料表擁有者限制可寫入的值，客戶端函式庫會自動拒絕違規記錄或把它們隔離到特定位置。同一層也能當治理的收束點：在把讀取雲端物件儲存原始檔案的憑證交出去之前，先檢查客戶端是否有權存取該資料表，並可靠地記錄每一次存取。這正面打擊了 data lake 淪為 data swamp 的老問題——品質與治理被推到下游，然後永遠沒人解決。"
+      },
+      {
+        "name": "開放格式作為治理與去鎖定的論證",
+        "body": "除了效能與成本，論文還提出一套法規與組織面的理由來支持可直接存取的開放格式。日益嚴格的資料管理要求，意味著組織可能得在很短時間內搜尋舊資料集、刪除特定資料或更換處理基礎設施，而統一在開放格式上，等於保證這些事都不必卡在廠商身上。同樣的性質也讓 Lakehouse 很適合 data mesh 這類分散式團隊結構：每個資料集都能從物件儲存直接取用，消費端不必被安置到生產端的運算資源上。作者判讀軟體產業的長期方向就是走向開放資料格式，並預期企業資料會跟上。"
+      },
+      {
+        "name": "被否決的替代路線",
+        "body": "論文檢視並駁回了兩條通往相同目標的路。第一條是乾脆廢掉 data lake，把所有資料放進運算與儲存已分離的資料倉儲；作者稱之為 straw man，而它遲遲沒有被採用本身就是證據——它仍然難以處理影片、音訊與文字，也仍然不給 ML 快速的直接存取。第二條是在倉儲前面架一層大規模平行的服務層，像 Hive LLAP 那樣；作者判斷它營運更貴、更難管理，效能大概還不如直接存取物件儲存，而且會同時劣化物件儲存最吸引人的三個性質：低成本、對彈性工作負載的高頻寬、以及極高的可用性，最後還只是把「該選什麼高效讀取格式」的問題換個地方擺著。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "資料表狀態就是物件儲存裡的一份交易日誌",
+        "body": "Databricks 從 2016 年開始開發的 Delta Lake，把「哪些物件屬於這個資料表」記成一份以 Parquet 格式存放在同一個 data lake 裡的交易日誌，因此不必額外跑一套服務就能擴展到每張表數十億個物件。源自 Netflix 的 Apache Iceberg 採用類似設計，同時支援 Parquet 與 ORC；源自 Uber 的 Apache Hudi 聚焦於簡化串流擷取，但不支援並行寫入者。這條血脈的源頭是 Apache Hive ACID，它用一套 OLTP DBMS 追蹤某個資料表版本包含哪些檔案，並讓對這個集合的更新具備交易性。導入成本很低，因為轉換只動中繼資料：寫入一份第一筆記錄就指向所有既存檔案的日誌，一個 Parquet 目錄就零複製地變成 Delta 資料表。"
+      },
+      {
+        "h": "因為有交易，快取才安全",
+        "body": "有了交易式中繼資料層，Lakehouse 就可以把物件儲存上的檔案快取到處理節點較快的裝置上，也就是 SSD 與記憶體，因為執行中的交易能從日誌判斷某個被快取的檔案對它的快照是否仍然有效。這消除了在可變檔案目錄上做快取最典型的失效風險。而且快取不必原樣保存位元組：它可以存成更適合執行引擎的轉碼表示，等同於封閉式倉儲在內部所做的最佳化。Databricks 的實作會把載入快取的 Parquet 資料部分解壓縮，用空間換取查詢時的解碼成本。"
+      },
+      {
+        "h": "在基礎檔案旁維護輔助資料結構",
+        "body": "基礎資料表格式必須保持可被直接 I/O 讀取，但系統對自己額外維護的檔案握有完全控制權。在 Delta Lake 與 Delta Engine 中，每個資料檔案的欄位 min 與 max 統計值就存放在儲存交易日誌的同一批 Parquet 檔案裡，查詢可以據此跳過那些值域根本不可能符合述詞的整個資料檔案。這種資料跳過的效益，取決於基礎資料在被過濾欄位上叢集得多好，這也是它必須和佈局最佳化搭配的原因。當時還在實作 Bloom filter 型的索引，作者並指出，沿著「對原始資料檔案建索引」那條研究線的各種結構，都可以放在同一個位置。"
+      },
+      {
+        "h": "在固定格式內做資料佈局最佳化",
+        "body": "即使格式凍結，系統仍然能決定記錄如何分布到各個檔案。最重要的槓桿是記錄排序，也就是決定哪些記錄被叢集在一起、因此可以一起便宜地讀出。Delta Lake 支援依單一維度排序，也支援 Z-order 與 Hilbert 這類空間填充曲線，藉此一次取得多個維度上的局部性，而不是只有排序鍵的第一個欄位。論文還勾勒了未來格式可以開放的其他佈局自由度，例如在每個資料檔案內以不同順序擺放欄位，或對不同的記錄群組採用不同的壓縮策略。"
+      },
+      {
+        "h": "三種最佳化如何互相搭配",
+        "body": "這些技術是針對分析型工作負載的傾斜存取模式設計的：大多數查詢集中打在一小塊熱資料上。這塊熱資料由快取以倉儲級的結構提供，因此它的效能完全不必受制於開放格式。冷資料仍留在物件儲存上，那裡的主要成本就是每個查詢讀了多少資料。此時用佈局把會被一起存取的記錄叢集起來，再用 zone map 決定要碰哪些檔案的哪些位元組範圍，就能讓引擎像專有的封閉式倉儲一樣把 I/O 壓到最低——即使它讀的是標準開放檔案。"
+      },
+      {
+        "h": "宣告式 DataFrame 的執行路徑",
+        "body": "在論文的示意流程中，使用者寫的是普通的 DataFrame 程式：載入 users 資料表、過濾出 buyer、投影出幾個欄位、把 null 補成 0，然後把結果交給模型的 fit 呼叫。這些都不會立即執行：Spark 的延遲求值把整段資料載入運算捕捉成一份查詢計畫，交給 Delta Lake 的客戶端函式庫。查詢規劃器會把選擇與投影下推進每一次讀取所對應的 data source plugin 類別，於是 Delta Lake 的 data source 可以套用快取、資料跳過與感知佈局的讀取，而不是先全掃再過濾。同時它也會查詢中繼資料層，決定目前這個資料表版本包含哪些分割與檔案。"
+      },
+      {
+        "h": "存取控制與 ML 生命週期整合",
+        "body": "由於客戶端最終是直接讀取雲端儲存上的原始物件，中繼資料層就成了施加政策的位置：它先驗證客戶端對該資料表的權限，才發出能讀取其檔案的憑證，並把這次存取寫進稽核日誌。在寫入端，schema enforcement 與 constraints API 會拒絕或隔離違反宣告 schema 或值域限制的記錄。對資料科學而言，Delta Lake 與 MLflow 的實驗追蹤服務整合，讓資料科學家能記錄某次實驗用的是哪個資料表版本，日後精確重建同一份資料——這正是臨時拼湊的檔案式管線給不了的可重現性。"
+      }
+    ],
+    "evidence": [
+      "在 scale factor 30,000 的 TPC-DS power test 上，使用 AWS、Azure 與 Google Cloud 上各 960 vCPU、搭配本機 SSD 的對等叢集，跑完全部 99 個查詢，四套匿名雲端資料倉儲分別耗時 2996 秒、7143 秒、5793 秒與 37283 秒，Delta Engine 在 on-demand 執行個體上為 3302 秒、在 spot 執行個體上為 3252 秒。",
+      "同一組 power test 依各服務自身計價模式換算的費用，四套倉儲分別是 153、286、206 與 570 美元，Delta Engine 在 on-demand 上是 104 美元、在 spot 上是 56 美元。",
+      "由於部分受測倉儲只支援節點附掛儲存，所有系統都在資料已快取於 SSD 的狀態下起跑；不過 Delta Engine 在冷快取起跑時也只慢了 18%，這替「它的成績有多少來自暖的本機儲存」設下了上界。",
+      "論文指出這類中繼資料層方案的效能通常與原始 Parquet 或 ORC data lake 相當甚至更好，同時又多了交易、零複製 clone，以及回到資料表過去版本的 time travel。",
+      "Delta Lake 已被數千家客戶使用，約占 Databricks 一半的工作負載；自 2016 年起算，三年內成長到涵蓋平台上一半的運算時數——作者以此作為中繼資料層設計在規模上可行的證據。",
+      "資料落後的說法引用了 Dimensional Research 與 Fivetran 的調查：86% 的分析師使用的是過時資料，62% 表示每個月都要多次等待工程資源。"
+    ],
+    "limits": [
+      "論文自承：Lakehouse 放棄了傳統 DBMS 相當大一部分的資料獨立性，因為儲存格式變成公開 API 的一部分，引擎因此永遠無法像封閉式倉儲那樣共同最佳化格式與執行。",
+      "論文自承：把交易日誌放在同一個物件儲存簡化了維運、也帶來高讀取頻寬，但物件儲存的高延遲限制了每秒可支援的交易數，作者建議某些場景改用更快的中繼資料儲存會更好。",
+      "論文自承：Delta Lake、Iceberg 與 Hudi 都只支援單一資料表的交易，跨資料表交易仍屬未來工作，而 Hudi 另外還不支援並行寫入者。",
+      "論文有提到、但值得再強調：這組實驗並非全面勝出——有一套倉儲以 2996 秒完成 power test，快過 Delta Engine 的 3302 秒，所以真正的主張是「效能相當、成本更低」，而非全面更快；作者自己也說還有很大的最佳化空間。",
+      "後續檢視才浮現：證據全部來自單一廠商，競品被匿名成 DW1 到 DW4，測試也由作者團隊自行執行；而 ML 那條線預設了以 Spark 為中心的世界——像 TensorFlow 的 tf.data 這類 API 根本不把查詢語意下推到儲存層，它們在意的是把資料載入與 CPU 到 GPU 的傳輸重疊起來，而論文也承認這個問題尚未解決。"
+    ],
+    "legacy": "這篇論文為一個類別命名並使之正當化：短短幾年內，lakehouse 就成了「建構在物件儲存之上、以開放表格式為基礎的分析平台」的標準說法。它點名的三個中繼資料層後來都變成關鍵基礎設施：Delta Lake 與 Apache Iceberg 逐步收斂成互通標準，Snowflake、BigQuery、Trino、Athena、DuckDB 與 ClickHouse 都能讀；而在 Databricks 併購 Tabular、Snowflake 開放 Polaris 之後，Iceberg 的 catalog 更成了兵家必爭的控制點。文中的 Delta Engine 後來以 Photon 之名發表於 SIGMOD 2022，是一套為 lakehouse 系統打造的向量化 C++ 執行引擎；而 Databricks Unity Catalog、Microsoft Fabric OneLake 與 AWS S3 Tables，則把論文「治理放在中繼資料層」的主張直接做成產品。具體機制也一併流傳下來：用於資料跳過的檔案級 min/max 統計、用於佈局的 Z-order 與後來的 liquid clustering、以及依資料表版本做 time travel，如今都是每個表格式的標配。宣告式 DataFrame 的主張同樣被驗證：Koalas 被吸收成 Spark 上的 Pandas API，Polars 與 Ibis 也都把延遲計畫下推到儲存層。對論文自身預言最強的反證是：資料倉儲並沒有凋零，而是走向收斂——Snowflake、BigQuery 與 Redshift 全都加上了一級的 Iceberg 資料表，於是產業從兩個方向同時抵達了論文所描繪的「開放格式、單一副本」終點。",
+    "terms": [
+      {
+        "t": "Lakehouse",
+        "d": "建構在低成本、可直接存取之儲存上的資料管理系統，同時提供傳統分析型 DBMS 的管理與效能功能，例如 ACID 交易、資料版本、稽核、索引、快取與查詢最佳化。"
+      },
+      {
+        "t": "兩層式架構（two-tier architecture）",
+        "d": "論文所攻擊的主流模式：原始資料先 ETL 進 data lake，整理過的子集再 ELT 進另一套資料倉儲，結果是兩份副本、多出來的管線，以及隨之而來的可靠性與資料落後問題。"
+      },
+      {
+        "t": "中繼資料層（metadata layer）",
+        "d": "疊在物件儲存之上的交易層，記錄哪些物件屬於資料表的哪個版本，藉此在不改動底層檔案格式的前提下實作 ACID 交易、版本與 time travel。論文舉的例子是 Delta Lake、Apache Iceberg 與 Apache Hudi。"
+      },
+      {
+        "t": "輔助資料（auxiliary data）",
+        "d": "Lakehouse 在不可變的基礎資料旁自行維護、且完全掌控的額外檔案，例如每個檔案的欄位 min/max 統計或 Bloom filter 索引，用來加速查詢而不必碰開放儲存格式。"
+      },
+      {
+        "t": "資料跳過（data skipping）",
+        "d": "利用每個檔案的統計值（也稱 zone map）判定某個資料檔案不可能包含符合述詞的任何列，因而整個略過不讀。其效果取決於基礎資料在被過濾欄位上叢集得多好。"
+      },
+      {
+        "t": "Z-order 排序",
+        "d": "一種資料佈局技術，沿著空間填充曲線（Z-order 或 Hilbert 曲線）排列記錄，讓在多個維度上都相近的記錄落在同一批檔案，取得單一排序鍵給不了的多維局部性。"
+      },
+      {
+        "t": "宣告式 DataFrame API",
+        "d": "轉換操作採延遲求值的 DataFrame 介面：客戶端函式庫捕捉到的是一份關聯運算子計畫並交給最佳化器，而不是一步步立即執行，讓 ML 的資料準備也能享用 Lakehouse 的快取、統計與佈局最佳化。"
+      },
+      {
+        "t": "零複製 clone 與 time travel",
+        "d": "中繼資料層帶來的管理功能：建立一個引用既有檔案、卻不複製任何資料的新邏輯資料表；以及讀取較早日誌記錄所記載的物件集合，查詢資料表的過去版本。"
+      },
+      {
+        "t": "資料獨立性（data independence）",
+        "d": "關聯式系統的原則：客戶端只看到邏輯 schema，實體表示由系統掌控。Lakehouse 刻意放棄其中一部分，因為儲存格式變成外部讀取端所依賴的公開 API。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "We define a Lakehouse as a data management system based on low-cost and directly-accessible storage that also provides traditional analytical DBMS management and performance features such as ACID transactions, data versioning, auditing, indexing, caching, and query optimization.",
+        "cite": "§3 The Lakehouse Architecture"
+      },
+      {
+        "q": "Regardless of the exact design, however, the core challenge is that the data storage format becomes part of the system's public API to allow fast direct access, unlike in a traditional DBMS.",
+        "cite": "§3.3 SQL Performance in a Lakehouse"
+      },
+      {
+        "q": "According to a survey by Dimensional Research and Fivetran, 86% of analysts use out-of-date data and 62% report waiting on engineering resources numerous times per month [47].",
+        "cite": "§1 Introduction"
+      }
+    ]
+  }
+}
