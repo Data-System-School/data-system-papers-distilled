@@ -64,14 +64,20 @@ Same visual vocabulary as the landing page and the timeline — cream paper, har
 **lower contrast**, because these pages are read for twenty minutes rather than
 scanned for twenty seconds:
 
-- ink is warm charcoal `#3a362e`, never pure black
+- ink is warm charcoal `#3a362e`, never pure black — 11.7:1 on the cream, against
+  12.6:1 on the timeline and 16.4:1 on the landing page
 - borders are muted stone `#8e887a`, never ink-coloured
 - offset shadows sit at 14% opacity, so they read as depth rather than glare
 - the accent blue and red are desaturated so they don't vibrate against the cream,
-  and the four tint fills stay inside a narrow luminance band
+  and the four tint fills stay inside a narrow luminance band (10.7–11.0:1 with ink
+  on top, so no section reads as louder than its neighbours)
 
-Contrast is lowered *within* the WCAG AA budget, not below it — body text, muted
-text and link colours all still clear AA on `--bg`.
+Contrast is lowered *within* the WCAG AA budget, not below it. Body text (11.7:1),
+secondary text (6.4:1), the small mono micro-labels (5.0:1) and links (5.6:1) all
+clear AA for normal-size text; borders clear the 3:1 non-text minimum. The one
+place this site is *darker* than the timeline is `--muted2`: the timeline's
+`#8a8578` reaches only 3.4:1, which is short of AA at the 11px sizes those labels
+use, so it was taken one notch down to `#726d5f`.
 
 ## Source PDFs
 

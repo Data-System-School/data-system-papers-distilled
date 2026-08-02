@@ -33,7 +33,10 @@
     --tint-green: #eef4ef;
     --tint-neutral: #f7f5ee;
     --muted: #625d53;
-    --muted2: #8d887b;
+    /* Carries the 11px mono micro-labels (kickers, venues, TOC eyebrows). Those
+       are small and not bold-large, so they need the full 4.5:1 — one notch
+       darker than the timeline's #8a8578, which only reaches 3.4:1. */
+    --muted2: #726d5f;
     --grid-line: #f2f0e8;
     --shadow: rgba(58, 54, 46, 0.14);
     --line: #8e887a;

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Order transactions deterministically before executing them, and a partitioned database can drop two-phase commit entirely." />
+<meta property="og:title" content="Calvin: Fast Distributed Transactions for Partitioned Database Systems — Papers Distilled" />
+<meta property="og:description" content="Order transactions deterministically before executing them, and a partitioned database can drop two-phase commit entirely." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/calvin.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Calvin: Fast Distributed Transactions for Partitioned Database Systems — Papers Distilled" />
+<meta name="twitter:description" content="Order transactions deterministically before executing them, and a partitioned database can drop two-phase commit entirely." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>Calvin: Fast Distributed Transactions for Partitioned Database Systems — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/calvin.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/calvin.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/calvin.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/calvin.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-3">2010s</a>
+        <span class="sep">/</span>
+        <span>Calvin deterministic transactions</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Distributed SQL</span>
+        <h1>Calvin: Fast Distributed Transactions for Partitioned Database Systems</h1>
+        <p class="one-liner">Order transactions deterministically before executing them, and a partitioned database can drop two-phase commit entirely.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>Alexander Thomson, Thaddeus Diamond, Shu-Chun Weng, Kun Ren, et al. — Yale University</span></span>
+            <span class="fact"><b>Venue</b><span>SIGMOD 2012</span></span>
+            <span class="fact"><b>Year</b><span>2012</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://cs.yale.edu/homes/thomson/publications/calvin-sigmod12.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/calvin.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/calvin.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Distributed transactions were expensive not mainly because of CPU or bandwidth, but because two-phase commit forces every participant to hold its locks across several network round trips, so a handful of hot records can throttle an entire cluster. Calvin removes that cost by doing all agreement before any lock is taken: a distributed sequencing layer batches incoming transaction requests into 10 ms epochs, replicates those inputs (asynchronously or through Paxos), and stamps out one global serial order that every replica follows. A partitioned deterministic lock manager then grants locks strictly in that order, and worker threads execute in five phases with one-way forwarding of remote read results, so nondeterministic events such as a node crash can never force an abort and no commit protocol is needed. Because only inputs are logged and replayed, physical REDO logging disappears and checkpoints can be taken asynchronously against a virtual point of consistency in the global order. On 100 EC2 nodes Calvin ran close to half a million TPC-C New Order transactions per second, competitive with the then-current Oracle world record of 504,161 obtained on far higher-end hardware.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>By 2012 the dominant answer to scaling was to give up transactions: Dynamo, MongoDB, CouchDB and Cassandra offered none, Bigtable offered single-row updates, and Azure, Megastore and the Oracle NoSQL Database restricted transactions to small predeclared subsets of the database. Systems that kept full ACID, such as VoltDB, did so by ceasing or limiting concurrent execution whenever a transaction spanned partitions. Anyone who really needed multi-partition atomicity fell back on the System R* design from the 1980s, where every participant runs two-phase commit at commit time while holding all of its locks. A parallel trend had weakened replication consistency in the name of CAP, though that was already reversing as Megastore and IBM&#x27;s Spinnaker adopted synchronous Paxos replication. Calvin&#x27;s authors had also built earlier deterministic prototypes, but those depended on a single-node sequencer and assumed the whole database fit in main memory.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>System R*-style distributed transactions require an agreement protocol among all participants at commit time, and isolation demands that every lock be held for the full duration of that protocol.</span></li>
+            <li><span>Two-phase commit costs multiple network round trips between all participating machines, so the protocol frequently takes far longer than executing the transaction logic itself.</span></li>
+            <li><span>The paper names the resulting quantity the contention footprint, and when a few popular records are repeatedly touched by distributed transactions the extra lock-hold time on those records devastates overall throughput.</span></li>
+            <li><span>Allowing distributed transactions under pessimistic concurrency control also introduces distributed deadlock, whose detection forces aborts and restarts that add latency and shave throughput.</span></li>
+            <li><span>Because these costs are so severe, most scalable systems simply removed transactional support, leaving application programmers to hand-roll atomicity and isolation with complex, slow client-side scheduling.</span></li>
+            <li><span>Previous deterministic database prototypes used a single-node sequencer implemented as an echo server, which was both a single point of failure and a fixed throughput ceiling, and they only worked for databases resident entirely in main memory.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Agree before locking</h3><p>Calvin&#x27;s guiding move is to perform all inter-machine agreement outside transactional boundaries, before locks are acquired and execution begins. Once the machines have agreed on which transactions to run and in what order, that plan is binding: node failure and related nondeterministic problems cannot cause an abort, because a failed node can be replaced by a replica running the identical plan or can replay the plan history. Agreement therefore stops being a tax paid while locks are held and becomes a preprocessing step whose latency never enters the contention footprint. This is why Calvin can pay for Paxos across continents without losing any transactional throughput.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Determinism eliminates two-phase commit</h3><p>Two-phase commit exists mainly to detect that some participant could not commit locally, and the causes split into nondeterministic events such as hardware failure and deterministic ones such as transaction logic aborting on zero inventory. If an active replica is executing exactly the same transaction sequence in parallel, other nodes never have to wait for a crashed node to recover, so nondeterministic failure no longer justifies aborting. Deterministic aborts do not need a full agreement protocol either: each node simply waits for a one-way message from every node whose logic could deterministically abort, then commits. Removing the round trips shrinks each distributed transaction&#x27;s contention footprint to roughly the time its logic actually runs.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Deterministic locking with real concurrency</h3><p>Earlier proposals for deterministic execution ran transactions serially in a single thread per node, which throws away throughput whenever a transaction stalls. Calvin instead keeps a lock manager that behaves like strict two-phase locking plus two extra invariants that pin conflict resolution to the sequencer&#x27;s order. Because conflicting transactions can only be granted locks in the agreed order, and nonconflicting ones proceed freely, the execution is logically equivalent to the global serial order while many transactions run concurrently on a pool of worker threads. Concurrency is preserved; only the resolution of conflicts is made deterministic.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Replicate inputs, not effects</h3><p>Because the schedule is deterministic, two replicas fed the same input sequence traverse the same sequence of database states, so Calvin replicates batches of transaction requests rather than the writes they produce. This makes strongly consistent replication dramatically cheaper: Megastore and Spinnaker must use Paxos on transactional effects, while Calvin only has to Paxos-agree on inputs. It also means the choice of replication mode is a pure latency decision — asynchronous master-slave, Paxos within a data center, or Paxos across continents — with no effect at all on throughput. Actively replicated nodes double as the failover mechanism that makes abort-free execution possible.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Unbundled sequencer, scheduler, storage</h3><p>Calvin splits the system into a sequencing layer that fixes the global input order and handles replication and logging, a scheduling layer that orchestrates locking and execution, and a storage layer that owns physical layout behind a plain CRUD interface. All three layers are partitioned horizontally across shared-nothing nodes, and any storage engine with a CRUD interface can be plugged in. The price of this decoupling is that logging and concurrency control must be purely logical, referring to record keys and never to pages or index structures. Determinism is what makes that price affordable, since logical input logging fully determines database state.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Move the heavy lifting before the locks</h3><p>Determinism normally hurts disk-based databases because a stalled transaction blocks everything ordered behind it, whereas a traditional system could reorder around the stall. Calvin applies its design principle instead: when the sequencer sees a request likely to incur a disk stall it inserts an artificial delay before forwarding the transaction to the scheduler and simultaneously asks the storage components to warm up the records. If the delay covers the fetch, the transaction touches only memory-resident data when it finally executes, so end-to-end latency is no worse than doing the I/O inline while none of the disk time lands inside the contention footprint. The same principle drives OLLP, which resolves unknown read/write sets before the transaction enters the sequence.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Sequencing layer: epochs and batches</h3><p>The sequencing layer is distributed across all replicas and partitioned across every machine within each replica, removing the single-node echo server of earlier prototypes. Time is divided into 10-millisecond epochs; during an epoch each machine&#x27;s sequencer accumulates client transaction requests, and at the epoch boundary compiles them into a batch that is then replicated. After replication succeeds, the sequencer sends each scheduler in its replica a message carrying the sequencer&#x27;s node ID, the epoch number (incremented synchronously system-wide every 10 ms), and only those transaction inputs that recipient must participate in. Each scheduler reconstructs its own view of the global order by interleaving all sequencers&#x27; batches for that epoch in a deterministic round-robin manner.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Replicating transactional input</h3><p>Nodes are organized into replication groups, each holding all replicas of one partition. In asynchronous mode one replica is master, requests go straight to its sequencers, and each master forwards its compiled batch to the slave sequencers in its group; latency is minimal but failover is complex, since survivors must agree on which batch was the last valid one and exactly what it contained, given that each scheduler only ever saw its own partial view. In synchronous mode all sequencers in a replication group use Paxos, implemented over ZooKeeper, to agree on a combined batch per epoch. ZooKeeper is not the fastest possible Paxos, but because this step happens before locking it never extends contention footprints, so transactional throughput is completely unaffected by the choice.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Deterministic lock manager</h3><p>The lock manager is partitioned across the scheduling layer, and each node&#x27;s scheduler locks only records stored in that node&#x27;s own storage component, even for transactions touching remote data. It behaves like strict two-phase locking with two added invariants: if transactions A and B both want exclusive locks on a local record R and A precedes B in the sequencer&#x27;s order, then A must request its lock first; and locks must be granted strictly in request order, so B waits until A has acquired, executed and released. Calvin enforces the first invariant by serializing all lock requests in a single thread that scans the serial order and requests every lock a transaction will ever need. This is precisely why all transactions must declare their full read and write sets in advance.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Five-phase transaction execution</h3><p>Once a transaction holds all its locks it is handed to a worker thread which runs five phases. First, read/write set analysis identifies which elements are local and which nodes are active participants (they store part of the write set) versus passive participants (read set only). Second, the thread performs local reads; third, it forwards those results to counterpart threads on every active participant, after which a passive participant is finished and never runs transaction code. Fourth, active participants collect the remote read results; fifth, they execute the transaction logic and apply local writes, ignoring non-local writes because the counterpart thread will apply them as local writes at its own node. Assuming participants start at roughly the same time, all reads and all result deliveries happen in parallel and no worker ever requests data from another at execution time.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Committing without an agreement protocol</h3><p>Nothing in this pipeline resembles a prepare phase. Nondeterministic failures do not abort transactions, because an actively replicated node is running the identical plan and other nodes can source their reads from it while the failed node recovers; the transaction commits on the strength of the replica&#x27;s completion. Deterministic aborts, such as logic that rejects an order when inventory would go negative, are handled by having each node wait for a single one-way message from every node whose code could deterministically abort, and commit once those arrive. Recovery of a crashed machine means restoring its most recent checkpoint and replaying the more recent transaction inputs, with no physical REDO log involved.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>OLLP for dependent transactions</h3><p>Transactions that must read data in order to discover their own read/write sets — the paper calls them dependent transactions — cannot be handled natively, since locks are requested before execution. Optimistic Lock Location Prediction precedes such a transaction with an inexpensive, low-isolation, unreplicated, read-only reconnaissance query that performs the reads needed to determine the full read/write set. The real transaction is then submitted to the global sequence carrying that predicted set; at execution time the read results are rechecked, and if the reconnoitered set is no longer valid the transaction is deterministically restarted. Restarts are expected to be rare in practice because dependent transactions usually hinge on secondary indexes, which are costly to modify and therefore kept on stable fields; TPC-C&#x27;s Payment transaction is exactly this shape and never has to restart, since the benchmark never modifies the index it depends on.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Checkpointing against a virtual point of consistency</h3><p>Since only input is logged, Calvin needs periodic full-database checkpoints to bound replay, and it supports three modes. The naive synchronous mode freezes one entire replica and snapshots it, which is invisible to clients but leaves that replica lagging and slow to catch up. The second mode adapts Cao et al.&#x27;s Zig-Zag algorithm, which keeps two copies AS[K]0 and AS[K]1 of each record plus bits MR[K] and MW[K] selecting the version to read and the version to overwrite; Calvin&#x27;s variant avoids Zig-Zag&#x27;s requirement to quiesce the database by defining a virtual point of consistency, a prespecified position in the global serial order. Records then carry a before version writable only by earlier transactions and an after version written by later ones; once all earlier transactions finish, an asynchronous thread checkpoints the immutable before versions and duplicates are garbage collected. A third mode exists when the storage layer is fully multiversioned, where a checkpoint is just a SELECT * whose result is logged to disk instead of returned.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>On TPC-C limited to New Order transactions, with 10 warehouses per node and every multi-warehouse order touching a warehouse on a different machine, Calvin sustained roughly 5000 transactions per second per node beyond 10 nodes and scaled linearly to nearly half a million transactions per second on 100 nodes — against the then-standing Oracle world record of 504,161 New Order transactions per second on much higher-end hardware.</span></li>
+            <li><span>In the microbenchmark, a single machine reached about 27000 transactions per second, and adding distributed work cost a 5x to 7x drop to about 5000 (4 nodes) or 4000 (8 nodes) per node; per-node throughput then flattened by around 10 machines at contention index 0.0001 and declined more gradually at contention index 0.01, scaling to 100 nodes in all cases.</span></li>
+            <li><span>Replication mode changed latency but not throughput: with 4 EC2 High-CPU machines per replica running 40000 microbenchmark transactions per second of which 10 percent were multipartition, three-replica Paxos in one data center (about 1 ms ping) and across Virginia, Northern California and Ireland (100 to 170 ms ping) both left total transactional throughput unchanged.</span></li>
+            <li><span>With a simple filesystem-backed cold store, throughput was unaffected as long as no more than 0.9 percent of transactions (90 out of 10,000 per second per machine) went to disk, the limit being local random-access disk throughput on commodity hardware rather than contention; a 40 ms artificial delay was needed to get 99 percent of disk-accessing transactions scheduled after prefetch at contention index 0.01, while at contention index 0.001 or lower the 5 ms average batching delay sufficed.</span></li>
+            <li><span>When cold data was served by a separate machine after a configurable delay, each machine still sustained 10,000 transactions per second regardless of how many of them touched cold data, even at contention index 0.01.</span></li>
+            <li><span>Under 100 percent multipartition workloads, Calvin&#x27;s slowdown stayed far below an analytical lower bound for a System R*-style system, which given contention index C can execute at most 1/(C * D_2PC) transactions per second with D_2PC estimated at about 8 ms from measured 2 ms one-way inter-thread latencies; the model ignores CPU costs, local commit decisions and execution progress skew, so a real 2PC system would fare worse still.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>The paper concedes that the deterministic locking protocol requires every transaction to declare its complete read and write set before execution, which excludes dependent transactions natively and forces the OLLP workaround, whose reconnaissance results can go stale and trigger deterministic restarts.</span></li>
+            <li><span>The paper measures, and cannot remove, the cost of forbidding on-the-fly reordering: a machine cannot run far ahead of or behind the pack, so slow EC2 instances and ordinary execution progress skew from thread scheduling and network jitter drag down the whole cluster, and the effect worsens as contention rises. Later deterministic systems were largely motivated by relaxing exactly this coupling.</span></li>
+            <li><span>The paper concedes that disk support rests on two fragile requirements — predicting disk latency accurately, where overestimates waste latency and flood memory with cold records while underestimates stall transactions holding locks, and having every sequencer track which keys are memory-resident across the whole system, which it explicitly calls not a scalable solution.</span></li>
+            <li><span>The paper concedes that unbundling storage from transaction management makes ARIES-style physiological logging and next-key locking impossible; locking key ranges and handling phantoms would require logically lockable virtual resources, and implementing that remained future work.</span></li>
+            <li><span>The paper concedes that failover is not yet seamless: a crashed machine is recovered from its last complete snapshot plus replay, and because other nodes in the same replica depend on remote reads from it, throughput across the rest of the replica is apt to slow or halt until recovery finishes.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Calvin turned deterministic execution from a curiosity into a credible architecture, and its order-first-then-execute pipeline became the reference design for a whole line of systems. FaunaDB built its distributed transaction engine directly on Calvin&#x27;s model of agreeing on a global input order before execution, and CalvinFS carried the sequencer/scheduler split into distributed file-system metadata. The Yale group&#x27;s follow-on work extended the idea in the directions Calvin left open: deterministic multiversion engines such as Bohm and PWV attacked the execution-order coupling, and Aria later removed the requirement that read/write sets be known in advance, which had been Calvin&#x27;s sharpest constraint. Arriving the same year as Spanner, Calvin also framed the enduring architectural debate in distributed SQL — pay TrueTime plus Paxos plus two-phase commit at execution time, or pay consensus once on the input log and execute deterministically afterwards — an argument Abadi continued to press in print for years. More broadly, Calvin is the clearest database-side statement of state machine replication applied to transactions, the same pattern that underlies log-first designs built on ordered, replayable event logs.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“when multiple machines need to agree on how to handle a particular transaction, they do it outside of transactional boundaries—that is, before they acquire locks and begin executing the transaction.”</p>
+        <footer>§1.3</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“Since all Calvin nodes reach an agreement regarding what transactions to attempt and in what order, it is able to completely eschew distributed commit protocols, reducing the contention footprints of distributed transactions, thereby allowing throughput to scale out nearly linearly despite the presence of multipartition transactions.”</p>
+        <footer>§1.3</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“move as much as possible of the heavy lifting to earlier in the transaction processing pipeline, before locks are acquired.”</p>
+        <footer>§4</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Contention footprint</dt><dd>The total duration for which a transaction holds its locks, including any commit protocol it must run. Calvin&#x27;s central claim is that two-phase commit is expensive mainly because it inflates this quantity, not because of its CPU or network overhead.</dd></div>
+        <div class="term"><dt>Deterministic locking</dt><dd>A locking protocol resembling strict two-phase locking but with the extra rules that conflicting transactions request locks in the sequencer&#x27;s global order and that locks are granted strictly in request order. It makes every replica&#x27;s execution logically equivalent to the same serial order while still running many transactions concurrently.</dd></div>
+        <div class="term"><dt>Sequencing layer</dt><dd>The layer that intercepts client transaction requests, batches them into 10 ms epochs, replicates the batches, and publishes the global transactional input sequence. It is distributed across all replicas and partitioned within each replica, so there is no single-node sequencer bottleneck.</dd></div>
+        <div class="term"><dt>Scheduling layer</dt><dd>The layer holding the partitioned deterministic lock manager and the pool of transaction execution threads. Each node&#x27;s scheduler locks only the records stored locally, even for transactions that also read or write data on other nodes.</dd></div>
+        <div class="term"><dt>Epoch</dt><dd>A 10-millisecond window during which each sequencer collects incoming transaction requests before compiling them into one replicated batch. The epoch number is incremented synchronously system-wide and lets every scheduler interleave all sequencers&#x27; batches deterministically.</dd></div>
+        <div class="term"><dt>Active and passive participants</dt><dd>For a given transaction, active participants are nodes storing part of its write set and passive participants store only read-set elements. Passive participants forward their local read results and then stop, never executing the transaction code.</dd></div>
+        <div class="term"><dt>Optimistic Lock Location Prediction (OLLP)</dt><dd>The scheme for dependent transactions, in which a cheap unreplicated read-only reconnaissance query discovers the transaction&#x27;s read/write set before the real transaction enters the global sequence. The prediction is rechecked at execution time and the transaction is deterministically restarted if it has become invalid.</dd></div>
+        <div class="term"><dt>Contention index</dt><dd>The microbenchmark parameter giving the fraction of the hot record set that each transaction updates at a participating machine. An index of 0.01 permits at most 100 concurrent transactions, while an index of 1 forces fully serial execution.</dd></div>
+        <div class="term"><dt>Virtual point of consistency</dt><dd>A prespecified position in the global serial order used as the logical instant a checkpoint captures. It lets Calvin&#x27;s Zig-Zag variant take a consistent snapshot without ever quiescing the database into a physical point of consistency.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>2012</span></div>
+            <div class="tl-row"><b>Milestone</b><span>Calvin deterministic transactions</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>Distributed transactions incurred high coordination cost, especially under contention across partitions.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>Calvin used deterministic transaction ordering to reduce runtime coordination complexity.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Influenced distributed SQL and deterministic transaction-processing architectures.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 8: Transactions</span> <span class="badge badge-quiet">Ch. 10: Consistency &amp; Consensus</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="kafka.html"><b>← Previous paper</b><span>Kafka: a Distributed Messaging System for Log Processing</span></a>
+    <a class="next" href="presto.html"><b>Next paper →</b><span>Presto: SQL on Everything</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://cs.yale.edu/homes/thomson/publications/calvin-sigmod12.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

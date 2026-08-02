@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Resilient distributed datasets: cached, lineage-recoverable collections that let clusters reuse a working set in memory across many operations." />
+<meta property="og:title" content="Spark: Cluster Computing with Working Sets — Papers Distilled" />
+<meta property="og:description" content="Resilient distributed datasets: cached, lineage-recoverable collections that let clusters reuse a working set in memory across many operations." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/spark.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Spark: Cluster Computing with Working Sets — Papers Distilled" />
+<meta name="twitter:description" content="Resilient distributed datasets: cached, lineage-recoverable collections that let clusters reuse a working set in memory across many operations." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>Spark: Cluster Computing with Working Sets — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/spark.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/spark.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/spark.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/spark.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-3">2010s</a>
+        <span class="sep">/</span>
+        <span>Apache Spark</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Big data processing</span>
+        <h1>Spark: Cluster Computing with Working Sets</h1>
+        <p class="one-liner">Resilient distributed datasets: cached, lineage-recoverable collections that let clusters reuse a working set in memory across many operations.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>Matei Zaharia, Mosharaf Chowdhury, Michael J. Franklin, Scott Shenker, et al., University of California, Berkeley</span></span>
+            <span class="fact"><b>Venue</b><span>HotCloud 2010 (2nd USENIX Workshop on Hot Topics in Cloud Computing)</span></span>
+            <span class="fact"><b>Year</b><span>2010</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://www.usenix.org/legacy/event/hotcloud10/tech/full_papers/Zaharia.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/spark.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/spark.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">MapReduce and Dryad made commodity clusters usable, but both are built around acyclic data flow, so every job must reload its input from disk. That is fatal for the two workloads this paper targets: iterative machine learning, which sweeps the same dataset dozens of times, and interactive analytics, where each Hive or Pig query pays tens of seconds of MapReduce startup and disk I/O. Spark&#x27;s answer is the resilient distributed dataset, a read-only partitioned collection whose handle carries enough information to recompute any lost partition from data in reliable storage, so a user can pin it in memory with a cache hint and reuse it without replication or checkpointing. Around RDDs the paper adds two restricted shared variables, broadcast variables and add-only accumulators, and a Scala integration that serializes user closures and ships them to workers, including a modified Scala interpreter that makes an interactive cluster shell possible. On 20 EC2 nodes, logistic regression over 29 GB drops from 127s per iteration in Hadoop to 6s per iteration after the first, roughly 10x faster, and a 39 GB Wikipedia dump can be queried interactively in 0.5 to 1 second.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>By 2010 the MapReduce model had become the default way to compute on unreliable commodity clusters, with Dryad and Map-Reduce-Merge generalizing the shapes of data flow it supported. The bargain in all of them was the same: the user writes an acyclic graph of operators, and in exchange the system handles locality-aware scheduling, load balancing and fault tolerance without user intervention. That bargain leaked badly for anything that touched the same data more than once. Hadoop users running gradient descent had to express each iteration as an independent job that re-read the whole dataset from HDFS, and analysts running ad-hoc SQL through Pig or Hive waited tens of seconds per query because every query was a fresh MapReduce job reading from disk. The obvious alternative, distributed shared memory, had been studied for two decades but recovered from failures by checkpointing, which forced the program to roll back and cost something even when nothing failed; Twister kept static data in memory across iterations but had no fault tolerance at all and permitted only one map and one reduce function.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>MapReduce, Dryad and their variants are built around an acyclic data flow model, which cannot efficiently express applications that reuse a working set of data across multiple parallel operations.</span></li>
+            <li><span>Iterative machine learning algorithms apply the same function repeatedly to the same dataset to optimize a parameter, and expressing each iteration as a separate MapReduce or Dryad job forces the data to be reloaded from disk every time, incurring a significant performance penalty.</span></li>
+            <li><span>Ad-hoc exploratory querying through SQL interfaces such as Pig and Hive incurs tens of seconds of latency per query, because each query runs as a separate MapReduce job that reads its data from disk instead of from a dataset already loaded in cluster memory.</span></li>
+            <li><span>Distributed shared memory would be general enough to fix this, but existing DSM systems achieve fault tolerance through checkpointing, which makes the program revert to a checkpoint rather than recompute only what was lost, and imposes overhead even when no node fails.</span></li>
+            <li><span>Twister, the closest prior attempt to make MapReduce iterative, keeps static data in long-lived map tasks but does not implement fault tolerance and offers only one map function and one reduce function, so a program cannot define several datasets and alternate operations over them.</span></li>
+            <li><span>No efficient, general-purpose programming language could be used interactively to process large datasets on a cluster, because closures typed line-by-line at an interpreter had no way to reach worker machines with their captured state intact.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Resilient distributed datasets</h3><p>An RDD is a read-only collection of objects partitioned across a set of machines that can be rebuilt if a partition is lost. Crucially the elements need not exist in physical storage anywhere: the handle to an RDD contains enough information to compute the dataset starting from data in reliable storage, so the object is a recipe as much as it is a container. This is what makes memory safe to use as the primary residence for a working set, since losing the memory loses nothing that cannot be regenerated. The authors are explicit that RDDs are not a general shared memory abstraction, but a deliberately restricted sweet spot between expressivity on one side and scalability and reliability on the other.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Lineage instead of checkpoints</h3><p>Each RDD object holds a pointer to its parent and a description of how the parent was transformed, so the chain of dataset objects is itself the recovery log. When a partition is lost, Spark re-derives just that partition by replaying its transformations against the parent, rather than reverting the whole computation to a checkpoint. Because partitions are independent, several lost partitions can be rebuilt in parallel on different nodes, and there is no overhead at all when no node fails. Lineage is cheap to capture here precisely because the programming model is restricted: with only coarse-grained deterministic transformations, a few bytes of metadata per dataset describe the entire derivation.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Persistence as a hint, not a contract</h3><p>RDDs are lazy and ephemeral by default: partitions are materialized on demand when a parallel operation needs them and discarded from memory afterwards. The cache action leaves the dataset lazy but hints that it should be kept in memory after first computation, and the save action forces evaluation and writes to a distributed file system. The cache hint is not binding, and this is the point: if the cluster lacks memory for all partitions, Spark simply recomputes them when used, so programs keep working at reduced performance instead of failing. The authors call this loosely analogous to virtual memory, and frame the general goal as letting users trade off storage cost, access speed, loss probability and recomputation cost.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Two restricted shared variables</h3><p>Closures passed to map, filter and reduce normally have their captured free variables copied to each worker, which is wasteful or wrong for two common patterns. A broadcast variable wraps a large read-only value, such as a lookup table or a ratings matrix, and guarantees it is copied to each worker only once rather than packaged with every closure, and it can be reused across parallel operations rather than being tied to a single job. An accumulator is a variable that workers can only add to using an associative operation and that only the driver can read, defined for any type with an add operation and a zero value. The add-only semantics are what make accumulators easy to make fault tolerant, since a re-executed task&#x27;s contribution can be discarded or applied exactly once.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Closure shipping in a real language</h3><p>Spark is written in Scala and exposes a functional interface in the spirit of DryadLINQ, but instead of capturing an expression tree it ships actual compiled closures. Scala closures are ordinary Java objects, so Java serialization suffices to send a computation to another machine, which is why the whole system fits in a small implementation on top of Mesos. The payoff is programmability: because Scala&#x27;s for syntax desugars to foreach and accumulators support an overloaded plus-equals, the logistic regression example differs from a serial implementation in only three lines. Type inference means the programs read like ordinary Scala collection code even though every operation is a distributed job.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>An interactive shell over a cluster</h3><p>The Scala interpreter compiles a class per line typed by the user, containing a singleton object that holds that line&#x27;s variables and runs its code in a constructor. Spark modifies this in two ways so that the same mechanism works across a cluster, letting a user define RDDs, functions, variables and classes at a prompt and use them in parallel operations. The authors claim Spark is the first system to let an efficient, general-purpose programming language be used interactively to process large datasets on a cluster. Combined with cached RDDs this changes the interaction model qualitatively: a 39 GB dataset loaded once answers subsequent full scans in under a second, comparable to working with local data.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Constructing and transforming RDDs</h3><p>There are exactly four ways to get an RDD: read a file from a shared file system such as HDFS; parallelize a Scala collection in the driver, which slices it and sends the slices to nodes; transform an existing RDD; or change an existing RDD&#x27;s persistence. The primitive transformation is flatMap, which passes each element through a user function of type A to List of B and has the same semantics as MapReduce&#x27;s map; both map, of type A to B, and filter, which keeps elements matching a predicate, are expressed in terms of it. Persistence is changed by the cache action, which keeps the dataset lazy but marks it for retention in memory, and the save action, which evaluates the dataset and writes it to a distributed file system so future operations read the saved version. All of this happens in the driver program, which implements the application&#x27;s high-level control flow and launches operations in parallel.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Parallel operations and the driver</h3><p>Three operations trigger computation: reduce combines elements with an associative function and returns a result to the driver, collect sends all elements to the driver, and foreach passes each element through a function purely for side effects such as updating a shared variable. Nothing is materialized until one of these runs; in the text search example, errs and ones are never materialized, and when reduce is called each worker streams its input blocks, evaluates the intermediate elements, performs a local reduce, and sends only its local count to the driver. Spark at this stage supports no grouped reduce as in MapReduce, so all reduce results land in the single driver process, though local reductions do happen per node first. The authors defend this by pointing to prior work that implemented ten machine learning algorithms without parallel reduction, and plan to add a shuffle transformation later.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>The RDD interface and the lineage chain</h3><p>Internally every RDD implements the same three-operation interface: getPartitions returns a list of partition IDs, getIterator(partition) iterates over one partition, and getPreferredLocations(partition) reports where that partition should ideally be computed. The dataset objects form a chain that captures lineage, so the log-counting example produces HdfsTextFile, then FilteredDataset holding the contains predicate, then CachedDataset, then MappedDataset holding the mapping function, each pointing at its parent. Different RDD types differ only in how they implement those three methods: for HdfsTextFile the partitions are HDFS block IDs, the preferred locations are the block locations, and getIterator opens a stream on a block; a MappedDataset inherits its parent&#x27;s partitions and locations but applies the map function in its iterator. A CachedDataset&#x27;s getIterator looks for a locally cached copy of the transformed partition, and its preferred locations start as the parent&#x27;s but are updated once a partition is cached on a node so future tasks prefer that node. Failure handling falls out of this design: when a node dies, its partitions are simply re-read from their parent datasets and eventually cached elsewhere.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Scheduling and shipping closures</h3><p>Spark runs on Mesos, a fine-grained cluster resource manager, which lets it share a cluster and its data with Hadoop and MPI ports and which greatly reduced the implementation effort. When a parallel operation is invoked, Spark creates one task per partition and tries to send each task to one of that partition&#x27;s preferred locations using delay scheduling; once launched, a task calls getIterator to start reading. Shipping a task means shipping a closure, both the closures that define a dataset and those passed to operations such as reduce, and Spark relies on Scala closures being Java objects that Java serialization can move. Scala&#x27;s closure implementation was not ideal for this, because closure objects can reference outer-scope variables that the body never uses, dragging them across the network, so Spark performs a static analysis of the closure classes&#x27; bytecode to find those unused variables and nulls out the corresponding fields before serialization.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Implementing broadcast variables</h3><p>Both shared variable types are implemented as classes with custom serialization formats, which is what makes them travel differently from ordinary captured variables. When a broadcast variable b is created with value v, v is written to a file in a shared file system and the serialized form of b becomes nothing more than the path to that file. When a worker first queries b&#x27;s value, Spark checks a local cache and reads from the file system only on a miss, so each worker pays the transfer once no matter how many closures or operations reference it. The first implementation used HDFS for this; the paper reports that naive broadcast over HDFS or NFS made broadcast time grow linearly with node count, so the authors built an application-level multicast system and were developing a more efficient streaming broadcast.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Implementing accumulators</h3><p>Each accumulator gets a unique ID at creation, and its serialized form carries only that ID plus the zero value for its type, so workers never receive the accumulated state. On a worker, a separate copy of the accumulator is created per thread using thread-local variables and reset to zero when a task begins, so concurrent tasks on the same machine never contend. After a task finishes, the worker sends the driver a message containing the updates that task made to each accumulator. The driver applies updates from each partition of each operation only once, which is the invariant that prevents double counting when a task is re-executed after a failure or when a partition is recomputed from lineage.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Interpreter integration</h3><p>The stock Scala interpreter compiles a class for each line the user types, containing a singleton object with that line&#x27;s variables and functions, whose constructor runs the line&#x27;s code; a later reference to x compiles into a call through Line1.getInstance().x. Spark changes two things. First, the interpreter writes the classes it defines to a shared file system, from which worker nodes load them through a custom Java class loader, so workers can execute code that did not exist when the cluster started. Second, the generated code makes each line&#x27;s singleton object reference previous lines&#x27; singleton objects directly instead of going through the static getInstance methods, so that a closure captures the current state of the singletons it references at serialization time; without this, an assignment such as setting x to 7 at the prompt would never propagate to the workers.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>Logistic regression over a 29 GB dataset on 20 m1.xlarge EC2 nodes with 4 cores each: Hadoop takes 127s per iteration because each iteration is an independent MapReduce job, while Spark takes 174s for the first iteration (likely because of Scala rather than Java) and only 6s for each subsequent iteration, letting the job run up to 10x faster.</span></li>
+            <li><span>Crashing a node mid-job in the 10-iteration logistic regression case slowed the job by 50s, or 21%, on average; the lost node&#x27;s partitions were recomputed and cached in parallel on other nodes, but recovery was slower than it needed to be because a 128 MB HDFS block size left only 12 blocks per node, so recovery could not use all the cluster&#x27;s cores.</span></li>
+            <li><span>Alternating least squares on 5000 movies and 15000 users on a 30-node EC2 cluster: caching the ratings matrix R in worker memory as a broadcast variable improved performance by 2.8x relative to resending R on each iteration, which otherwise dominated the job&#x27;s running time.</span></li>
+            <li><span>With a naive broadcast implementation over HDFS or NFS, broadcast time grew linearly with the number of nodes and limited the scalability of the ALS job, which is why the authors implemented an application-level multicast system.</span></li>
+            <li><span>Using the modified Scala interpreter to load a 39 GB dump of Wikipedia into memory across 15 m1.xlarge EC2 machines, the first query takes roughly 35 seconds, comparable to running a Hadoop job, while subsequent queries take only 0.5 to 1 seconds even when they scan all the data.</span></li>
+            <li><span>On programmability rather than speed, the paper reports that the Spark logistic regression program differs from a serial version of the same algorithm in only three lines, thanks to accumulators plus Scala&#x27;s for syntax desugaring into a parallel foreach.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>Conceded in the paper: Spark supports no grouped reduce as in MapReduce, so all reduce results are collected at the single driver process; group-bys and joins are impossible until the shuffle transformation listed as future work in the discussion is built.</span></li>
+            <li><span>Conceded in the paper: the cache action is only a hint, so a working set larger than cluster memory silently degrades into recomputation, and the only persistence levels offered are in-memory caching and saving to a distributed file system, with in-memory replication and a general storage-cost versus reconstruction-cost knob left as future work.</span></li>
+            <li><span>Conceded in the paper: fault recovery is not free or instant, costing 21% of the job in the measured failure experiment and being limited by coarse 128 MB blocks, and Spark&#x27;s first iteration is actually slower than Hadoop&#x27;s per-iteration time (174s versus 127s), so the win exists only when data is reused.</span></li>
+            <li><span>Conceded in the paper: RDDs are explicitly not a general shared memory abstraction, they are read-only with no fine-grained writes, and the authors list formally characterizing the properties of RDDs and their suitability for various workloads as an open item; the implementation is described throughout as a prototype at an early stage.</span></li>
+            <li><span>Exposed by later work: with no checkpointing, lineage chains grow without bound in long iterative jobs and recovery cost grows with them, and the coarse treatment of dependencies here gives the scheduler nothing to reason about; the 2012 NSDI RDD paper added narrow versus wide dependencies, stage-based scheduling and checkpointing to fix exactly these gaps.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">This four-and-a-half-page workshop paper is the seed of Apache Spark, which went on to displace Hadoop MapReduce as the default engine for large-scale batch processing. Its own direct sequel, the NSDI 2012 paper on resilient distributed datasets, kept the lineage idea intact and hardened it with narrow versus wide dependency classification, stage-based DAG scheduling, and checkpointing for long lineage chains. The shuffle transformation promised in the discussion section arrived and enabled group-bys and joins, which in turn made Shark and then Spark SQL, DataFrames and the Catalyst optimizer possible; the interactive interpreter sketched here became the spark-shell and the notebook-driven workflow that Databricks commercialized. The other abstractions propagated too: broadcast variables and accumulators survive essentially unchanged in modern Spark, and the same in-memory reuse argument was carried into MLlib for iterative learning, GraphX for graph algorithms, and Spark Streaming, whose discretized streams are just RDDs over time windows and inherit lineage recovery instead of upstream backup. More broadly, the core claim that a dataset handle carrying enough information to reconstruct itself is a better fault-tolerance primitive than replication or checkpointing shows up in later dataflow systems such as Flink and Dask, and in the lakehouse lineage of Delta Lake, where deterministic recomputation from durable inputs remains the recovery story.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“RDDs achieve fault tolerance through a notion of lineage: if a partition of an RDD is lost, the RDD has enough information about how it was derived from other RDDs to be able to rebuild just that partition.”</p>
+        <footer>§1</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“We note that our cache action is only a hint: if there is not enough memory in the cluster to cache all partitions of a dataset, Spark will recompute them when they are used.”</p>
+        <footer>§2.1</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“Although RDDs are not a general shared memory abstraction, they represent a sweet-spot between expressivity on the one hand and scalability and reliability on the other hand, and we have found them well-suited for a variety of applications.”</p>
+        <footer>§1</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Resilient distributed dataset (RDD)</dt><dd>A read-only collection of objects partitioned across a set of machines that can be rebuilt if a partition is lost. Its elements need not exist in physical storage; the handle carries enough information to compute the dataset from data in reliable storage.</dd></div>
+        <div class="term"><dt>Lineage</dt><dd>The chain of dataset objects recording, for each RDD, a pointer to its parent and how the parent was transformed. Spark replays this chain to recompute just a lost partition, instead of checkpointing and rolling back.</dd></div>
+        <div class="term"><dt>Working set</dt><dd>A body of data that an application reuses across multiple parallel operations, as in iterative machine learning or repeated interactive queries. It is the workload class that acyclic data flow systems handle badly and that Spark is designed for.</dd></div>
+        <div class="term"><dt>Parallel operation</dt><dd>An action that triggers computation on an RDD by shipping a closure to workers: reduce, which combines elements with an associative function and returns to the driver, collect, which sends all elements to the driver, and foreach, which runs a function for its side effects.</dd></div>
+        <div class="term"><dt>Driver program</dt><dd>The user&#x27;s main program, which implements the application&#x27;s high-level control flow, defines RDDs and shared variables, and launches parallel operations on the cluster. All reduce and collect results return to it.</dd></div>
+        <div class="term"><dt>Broadcast variable</dt><dd>A wrapper around a large read-only value that ensures the value is copied to each worker only once instead of being packaged with every closure. Its serialized form is just a path to a file in a shared file system, and it is reusable across parallel operations.</dd></div>
+        <div class="term"><dt>Accumulator</dt><dd>A shared variable that workers can only add to using an associative operation and that only the driver can read, defined for any type with an add operation and a zero value. Its add-only semantics make it easy to make fault tolerant, and the driver applies each partition&#x27;s updates only once.</dd></div>
+        <div class="term"><dt>cache action</dt><dd>A persistence change that leaves an RDD lazy but hints that its partitions should be kept in memory after first computation. It is only a hint: if cluster memory is insufficient, Spark recomputes the partitions when they are used.</dd></div>
+        <div class="term"><dt>Preferred locations</dt><dd>The per-partition placement hints returned by getPreferredLocations and used by delay scheduling to send each task where its data lives. For a cached dataset they start as the parent&#x27;s locations and are updated once a partition is cached on a node.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>2010</span></div>
+            <div class="tl-row"><b>Milestone</b><span>Apache Spark</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>MapReduce was inefficient for iterative machine learning, interactive exploration, and multi-stage pipelines.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>Spark introduced resilient distributed datasets and memory-oriented cluster computation.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Became a dominant general-purpose big-data engine for ETL, ML, streaming, and SQL workloads.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 11: Batch Processing</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="hive.html"><b>← Previous paper</b><span>Hive - A Warehousing Solution Over a Map-Reduce Framework</span></a>
+    <a class="next" href="kafka.html"><b>Next paper →</b><span>Kafka: a Distributed Messaging System for Log Processing</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://www.usenix.org/legacy/event/hotcloud10/tech/full_papers/Zaharia.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

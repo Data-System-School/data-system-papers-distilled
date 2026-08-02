@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="description" content="Distilled study guides for 20 foundational data-systems papers — the relational model, B-trees, ARIES, Paxos, MapReduce, Spanner, Raft, Snowflake, Lakehouse and more. Each read from the original PDF." />
+<meta name="description" content="Distilled study guides for 26 foundational data-systems papers — the relational model, B-trees, ARIES, Paxos, MapReduce, Spanner, Raft, Snowflake, Lakehouse and more. Each read from the original PDF." />
 <meta property="og:title" content="Data System Papers — Distilled" />
-<meta property="og:description" content="Distilled study guides for 20 foundational data-systems papers — the relational model, B-trees, ARIES, Paxos, MapReduce, Spanner, Raft, Snowflake, Lakehouse and more. Each read from the original PDF." />
+<meta property="og:description" content="Distilled study guides for 26 foundational data-systems papers — the relational model, B-trees, ARIES, Paxos, MapReduce, Spanner, Raft, Snowflake, Lakehouse and more. Each read from the original PDF." />
 <meta property="og:type" content="article" />
 <meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/" />
 <meta name="twitter:card" content="summary" />
 <meta name="twitter:title" content="Data System Papers — Distilled" />
-<meta name="twitter:description" content="Distilled study guides for 20 foundational data-systems papers — the relational model, B-trees, ARIES, Paxos, MapReduce, Spanner, Raft, Snowflake, Lakehouse and more. Each read from the original PDF." />
+<meta name="twitter:description" content="Distilled study guides for 26 foundational data-systems papers — the relational model, B-trees, ARIES, Paxos, MapReduce, Spanner, Raft, Snowflake, Lakehouse and more. Each read from the original PDF." />
 <link rel="icon" type="image/svg+xml" href="favicon.svg" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -30,9 +30,9 @@
         <h1>The papers, distilled</h1>
         <p class="subtitle">Every foundational data-systems paper on the Data System Timeline, read end to end and distilled into one page you can actually finish.</p>
         <div class="stats">
-            <div class="stat"><strong>20</strong><span>Papers</span></div>
+            <div class="stat"><strong>26</strong><span>Papers</span></div>
             <div class="stat"><strong>5</strong><span>Eras</span></div>
-            <div class="stat"><strong>10</strong><span>Categories</span></div>
+            <div class="stat"><strong>13</strong><span>Categories</span></div>
             <div class="stat"><strong>2</strong><span>Languages</span></div>
         </div>
     </div>
@@ -55,12 +55,15 @@
                 <option value="Big data processing">Big data processing</option>
                 <option value="Data model">Data model</option>
                 <option value="Data warehouse / OLAP">Data warehouse / OLAP</option>
+                <option value="Distributed SQL">Distributed SQL</option>
                 <option value="Distributed storage">Distributed storage</option>
                 <option value="Distributed systems">Distributed systems</option>
                 <option value="Extensible DBMS">Extensible DBMS</option>
+                <option value="Lakehouse">Lakehouse</option>
                 <option value="Parallel DBMS">Parallel DBMS</option>
                 <option value="Query processing">Query processing</option>
                 <option value="Storage engine">Storage engine</option>
+                <option value="Streaming">Streaming</option>
                 <option value="Transactions">Transactions</option>
             </select>
             <button id="reset" class="btn" type="button">Reset</button>
@@ -101,7 +104,7 @@
             <p class="pc-line">Data as time-varying n-ary relations queried by predicate calculus, so programs survive changes in storage, indexes, and access paths.</p>
             <div class="pc-foot">
                 <span class="pc-venue">CACM 13(6), June 1970</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/btree.html"
@@ -118,7 +121,7 @@
             <p class="pc-line">The B-tree: a page-sized, always-balanced ordered index that stays cheap to search and to update on disc.</p>
             <div class="pc-foot">
                 <span class="pc-venue">ACM SIGFIDET Workshop on Data Description and Access, 1970, pp. 107-141 (issued as Boeing Scientific Research Laboratories Mathematical and Information Sciences Report No. 20, July 1970)</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/ingres.html"
@@ -135,7 +138,7 @@
             <p class="pc-line">A candid engineering retrospective on building INGRES: what a working relational DBMS actually cost, and which design choices were mistakes.</p>
             <div class="pc-foot">
                 <span class="pc-venue">ACM Transactions on Database Systems 5(2), June 1980, pp. 225-240</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
     </div>
@@ -161,7 +164,7 @@
             <p class="pc-line">Names atomicity, consistency and durability as the transaction&#x27;s defining properties, then shows exactly where nested and long-lived transactions break them.</p>
             <div class="pc-foot">
                 <span class="pc-venue">Proceedings of the Seventh International Conference on Very Large Databases, Sept. 1981; also Tandem Technical Report TR 81.3, June 1981</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/transaction-survey.html"
@@ -178,7 +181,7 @@
             <p class="pc-line">A retrospective walk through eight Jim Gray papers that built the transaction abstraction, from two-phase locking to Paxos Commit.</p>
             <div class="pc-foot">
                 <span class="pc-venue">Book chapter, ACM Turing Award winners&#x27; series (Curiosity, Clarity, and Caring); arXiv preprint, October 2023</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/postgres.html"
@@ -195,12 +198,12 @@
             <p class="pc-line">A retrospective on Berkeley Postgres, showing how one extensible object-relational design seeded PostgreSQL and a generation of database systems.</p>
             <div class="pc-foot">
                 <span class="pc-venue">arXiv:1901.01973, January 2019; solicited for Michael Stonebraker&#x27;s Turing Award book, Making Databases Work (Morgan &amp; Claypool, 2019)</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/gamma.html"
            data-era="1980s–1990s" data-category="Parallel DBMS"
-           data-search="gamma - a high performance dataflow database machine david j. dewitt, robert h. gerber, goetz graefe, michael l. heytens, et al. — computer sciences department, university of wisconsin vldb 1986 (proceedings of the twelfth international conference on very large data bases, kyoto, august 1986), pp. 228-237 the shared-nothing parallel database: partition every relation across disks, run hash-based operators as self-scheduling dataflow, get near-linear speedup. database machines of the early 1980s kept failing because cpu speed had outrun disk bandwidth by two orders of magnitude, and because the control traffic needed to coordinate parallel operators swamped the useful work. gamma answers both problems at once: it pairs an ordinary processor with each ordinary disk drive, horizontally partitions every relation across all the drives so that scanning is inherently parallel, and compiles each query into a tree of operator processes that exchange tuple streams through a routing structure called a split table. because every complex operator is hash-based, the split table alone decides which process may consume each tuple, so a join of two large relations collapses into many independent joins of small buckets that need no further coordination. control is reduced to three messages per operator per site — two to start it and one when it finishes — and everything in between is pure dataflow with no centralized scheduler in the loop. on a 20-node vax 11/750 prototype with eight disks, selections and joins both show almost linear speedup, and single-node times are competitive with the commercial idm500 database machine. gamma and shared-nothing parallel db research parallel dbms 1980s–1990s a processor for every disk horizontal partitioning of every relation the multiprocessor index self-scheduling dataflow execution the split table as a universal router hash partitioning reduces join to many small joins bit vector filters inside the split table database machine horizontal partitioning (declustering) horizontal partitioning attribute (hpa) multiprocessor index split table operator process bit vector filter building phase and probing phase">
+           data-search="gamma - a high performance dataflow database machine david j. dewitt, robert h. gerber, goetz graefe, michael l. heytens, et al. (krishna b. kumar, m. muralikrishna) - computer sciences department, university of wisconsin vldb 1986 (proceedings of the twelfth international conference on very large data bases, kyoto, august 1986), pp. 228-237 the first working shared-nothing parallel database: one processor per disk, every relation partitioned, queries run as self-scheduling dataflow. gamma is a fully operational relational database machine built from 20 vax 11/750 processors joined by an 80 megabit/second token ring, with a 160 megabyte disk attached to eight of them. every relation is horizontally partitioned across all disks using one of four declustering strategies, so scanning is done in parallel by the processor that owns each fragment and the interconnect never has to carry raw disk bandwidth. query trees are compiled into operator processes that read a stream of tuples and push results through a split table, a small map from hashed or ranged attribute values to destination processes; apart from two control messages to start an operator and one to report its completion, execution is entirely self-scheduling. joins are hash-partitioned into a building phase and a probing phase, with bit vector filters shipped back to the producers of the inner relation and a subpartitioning scheme for hash table overflow. the measured result is near-linear speedup for both selections and joins from one to eight disks, single-processor times competitive with the commercial idm500, and one honest negative result about network interface congestion. gamma and shared-nothing parallel db research parallel dbms 1980s–1990s one processor per disk drive horizontal partitioning of every relation the split table as the parallelism primitive self-scheduling dataflow execution partitioned hash join in two phases bit vector filters in the split table horizontal partitioning (declustering) split table horizontal partitioning attribute (hpa) multiprocessor index building phase and probing phase bit vector filter local join and remote join nose and wiss">
             <div class="pc-head">
                 <div>
                     <span class="pc-year">1986–1990s</span>
@@ -208,11 +211,11 @@
                 </div>
                 <span class="badge">Parallel DBMS</span>
             </div>
-            <div class="pc-authors">David J. DeWitt, Robert H. Gerber, Goetz Graefe, Michael L. Heytens, et al. — Computer Sciences Department, University of Wisconsin</div>
-            <p class="pc-line">The shared-nothing parallel database: partition every relation across disks, run hash-based operators as self-scheduling dataflow, get near-linear speedup.</p>
+            <div class="pc-authors">David J. DeWitt, Robert H. Gerber, Goetz Graefe, Michael L. Heytens, et al. (Krishna B. Kumar, M. Muralikrishna) - Computer Sciences Department, University of Wisconsin</div>
+            <p class="pc-line">The first working shared-nothing parallel database: one processor per disk, every relation partitioned, queries run as self-scheduling dataflow.</p>
             <div class="pc-foot">
                 <span class="pc-venue">VLDB 1986 (Proceedings of the Twelfth International Conference on Very Large Data Bases, Kyoto, August 1986), pp. 228-237</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/parallel-cacm.html"
@@ -229,7 +232,7 @@
             <p class="pc-line">Shared-nothing hardware plus partitioned data and a split/merge dataflow runtime give relational queries near-linear speedup and scaleup.</p>
             <div class="pc-foot">
                 <span class="pc-venue">CACM 35(6), June 1992</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/aries.html"
@@ -246,7 +249,7 @@
             <p class="pc-line">ARIES made crash recovery correct and fast under record-level locking by repeating history, then undoing losers with redo-only compensation records.</p>
             <div class="pc-foot">
                 <span class="pc-venue">ACM Transactions on Database Systems 17(1), March 1992, pages 94-162</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/data-cube.html"
@@ -263,7 +266,7 @@
             <p class="pc-line">The CUBE operator: one SQL clause that computes every group-by over N dimensions at once, and returns it as a relation.</p>
             <div class="pc-foot">
                 <span class="pc-venue">Data Mining and Knowledge Discovery 1(1): 29-53, 1997; Microsoft Technical Report MSR-TR-97-32 (extended abstract at ICDE 1996)</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/lsm-tree.html"
@@ -280,7 +283,7 @@
             <p class="pc-line">Defer and batch index inserts through a memory component and cascading merges, cutting disk arm cost by nearly two orders of magnitude.</p>
             <div class="pc-foot">
                 <span class="pc-venue">Acta Informatica 33(4), 1996</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/paxos-parliament.html"
@@ -297,7 +300,7 @@
             <p class="pc-line">Paxos: a majority-quorum protocol that keeps replicated logs consistent through crashes and lost messages, and progresses when the network settles.</p>
             <div class="pc-foot">
                 <span class="pc-venue">ACM Transactions on Computer Systems 16(2), May 1998 (received January 1990, accepted March 1998)</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/paxos-simple.html"
@@ -314,7 +317,7 @@
             <p class="pc-line">A plain-English derivation of Paxos, showing fault-tolerant consensus follows almost unavoidably from wanting a majority of acceptors to agree.</p>
             <div class="pc-foot">
                 <span class="pc-venue">ACM SIGACT News 32(4), December 2001; manuscript dated 1 Nov 2001</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
     </div>
@@ -340,7 +343,7 @@
             <p class="pc-line">The definitive restatement of CAP: not pick two of three, but the impossibility of safety plus liveness on an unreliable network.</p>
             <div class="pc-foot">
                 <span class="pc-venue">IEEE Computer 45(2), 2012</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/gfs.html"
@@ -357,7 +360,7 @@
             <p class="pc-line">A cluster file system that makes commodity failure routine, files enormous, and concurrent append a first-class atomic operation.</p>
             <div class="pc-foot">
                 <span class="pc-venue">SOSP 2003</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/mapreduce.html"
@@ -374,7 +377,7 @@
             <p class="pc-line">A programming model that hides parallelization, fault tolerance, locality and load balancing behind two user-written functions: map and reduce.</p>
             <div class="pc-foot">
                 <span class="pc-venue">OSDI 2004</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/cstore.html"
@@ -391,7 +394,7 @@
             <p class="pc-line">A read-optimized column store built from overlapping sorted projections, compressed columns, and a hybrid write store with snapshot isolation.</p>
             <div class="pc-foot">
                 <span class="pc-venue">VLDB 2005 (31st VLDB Conference, Trondheim, Norway)</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/vertica.html"
@@ -408,7 +411,7 @@
             <p class="pc-line">A seven-year commercial post-mortem on C-Store, naming which column-store research ideas survived contact with paying customers and which died.</p>
             <div class="pc-foot">
                 <span class="pc-venue">PVLDB 5(12), VLDB 2012</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/cassandra.html"
@@ -425,7 +428,7 @@
             <p class="pc-line">A production store that fused Dynamo&#x27;s leaderless ring with Bigtable&#x27;s column families to absorb billions of writes a day.</p>
             <div class="pc-foot">
                 <span class="pc-venue">LADIS 2009 (ACM SIGOPS Workshop on Large Scale Distributed Systems and Middleware); reprinted in ACM SIGOPS Operating Systems Review 44(2), 2010</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/hive.html"
@@ -442,7 +445,127 @@
             <p class="pc-line">A SQL-like warehouse over Hadoop: HiveQL compiles into map-reduce DAGs, backed by a catalog, partitions, buckets and pluggable SerDes.</p>
             <div class="pc-foot">
                 <span class="pc-venue">VLDB 2009, Lyon, France (demonstration paper)</span>
-                <span class="pc-go">Papers Distilled →</span>
+                <span class="pc-go">Read →</span>
+            </div>
+        </a>
+    </div>
+</section>
+
+<section class="era-section" data-era-section="2010s" id="era-3">
+    <div class="era-heading">
+        <span>2010s · Cloud, streams and consensus</span>
+        <strong>4 papers</strong>
+    </div>
+    <div class="paper-grid">
+        <a class="paper-card" href="papers/spark.html"
+           data-era="2010s" data-category="Big data processing"
+           data-search="spark: cluster computing with working sets matei zaharia, mosharaf chowdhury, michael j. franklin, scott shenker, et al., university of california, berkeley hotcloud 2010 (2nd usenix workshop on hot topics in cloud computing) resilient distributed datasets: cached, lineage-recoverable collections that let clusters reuse a working set in memory across many operations. mapreduce and dryad made commodity clusters usable, but both are built around acyclic data flow, so every job must reload its input from disk. that is fatal for the two workloads this paper targets: iterative machine learning, which sweeps the same dataset dozens of times, and interactive analytics, where each hive or pig query pays tens of seconds of mapreduce startup and disk i/o. spark&#x27;s answer is the resilient distributed dataset, a read-only partitioned collection whose handle carries enough information to recompute any lost partition from data in reliable storage, so a user can pin it in memory with a cache hint and reuse it without replication or checkpointing. around rdds the paper adds two restricted shared variables, broadcast variables and add-only accumulators, and a scala integration that serializes user closures and ships them to workers, including a modified scala interpreter that makes an interactive cluster shell possible. on 20 ec2 nodes, logistic regression over 29 gb drops from 127s per iteration in hadoop to 6s per iteration after the first, roughly 10x faster, and a 39 gb wikipedia dump can be queried interactively in 0.5 to 1 second. apache spark big data processing 2010s resilient distributed datasets lineage instead of checkpoints persistence as a hint, not a contract two restricted shared variables closure shipping in a real language an interactive shell over a cluster resilient distributed dataset (rdd) lineage working set parallel operation driver program broadcast variable accumulator cache action preferred locations">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2010</span>
+                    <h3>Spark: Cluster Computing with Working Sets</h3>
+                </div>
+                <span class="badge">Big data processing</span>
+            </div>
+            <div class="pc-authors">Matei Zaharia, Mosharaf Chowdhury, Michael J. Franklin, Scott Shenker, et al., University of California, Berkeley</div>
+            <p class="pc-line">Resilient distributed datasets: cached, lineage-recoverable collections that let clusters reuse a working set in memory across many operations.</p>
+            <div class="pc-foot">
+                <span class="pc-venue">HotCloud 2010 (2nd USENIX Workshop on Hot Topics in Cloud Computing)</span>
+                <span class="pc-go">Read →</span>
+            </div>
+        </a>
+        <a class="paper-card" href="papers/kafka.html"
+           data-era="2010s" data-category="Streaming"
+           data-search="kafka: a distributed messaging system for log processing jay kreps, neha narkhede, jun rao (linkedin corp.) netdb 2011 (workshop on networking meets databases), athens, greece, june 2011 a distributed commit log for high-volume event data: partitioned append-only segments, pull-based consumers holding their own offsets, zero-copy delivery. linkedin&#x27;s activity and operational log data was orders of magnitude larger than its &quot;real&quot; data, but enterprise messaging systems were too feature-heavy and too slow for it, while log aggregators such as scribe and flume served only offline batch consumers. kafka splits each topic into partitions spread over a cluster of brokers and stores each partition as nothing more than an append-only sequence of roughly 1gb segment files, using a message&#x27;s logical offset in the log as its only identifier. consumers pull rather than being pushed to: each request names a starting offset and a byte budget, the broker locates the segment through a small in-memory offset index and ships bytes straight from file to socket with sendfile, and the broker keeps no per-consumer delivery state at all. consumption position lives in zookeeper alongside broker, consumer and partition-ownership registries, so consumer groups rebalance themselves with no master, and messages are retained on a time-based sla (typically 7 days) rather than deleted on acknowledgement, which lets any consumer rewind and replay. the measured result was 50,000 messages per second unbatched and 400,000 batched from a single producer against one broker - at least twice rabbitmq and orders of magnitude past activemq - with at-least-once delivery as the only guarantee offered. apache kafka streaming 2010s the topic as a partitioned log offsets instead of message ids pull, not push stateless broker with time-based retention no application cache: page cache plus sendfile message sets on both ends decentralized coordination, no master node topic partition broker offset segment file message set consumer group rebalance at-least-once delivery">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2011</span>
+                    <h3>Kafka: a Distributed Messaging System for Log Processing</h3>
+                </div>
+                <span class="badge">Streaming</span>
+            </div>
+            <div class="pc-authors">Jay Kreps, Neha Narkhede, Jun Rao (LinkedIn Corp.)</div>
+            <p class="pc-line">A distributed commit log for high-volume event data: partitioned append-only segments, pull-based consumers holding their own offsets, zero-copy delivery.</p>
+            <div class="pc-foot">
+                <span class="pc-venue">NetDB 2011 (Workshop on Networking Meets Databases), Athens, Greece, June 2011</span>
+                <span class="pc-go">Read →</span>
+            </div>
+        </a>
+        <a class="paper-card" href="papers/calvin.html"
+           data-era="2010s" data-category="Distributed SQL"
+           data-search="calvin: fast distributed transactions for partitioned database systems alexander thomson, thaddeus diamond, shu-chun weng, kun ren, et al. — yale university sigmod 2012 order transactions deterministically before executing them, and a partitioned database can drop two-phase commit entirely. distributed transactions were expensive not mainly because of cpu or bandwidth, but because two-phase commit forces every participant to hold its locks across several network round trips, so a handful of hot records can throttle an entire cluster. calvin removes that cost by doing all agreement before any lock is taken: a distributed sequencing layer batches incoming transaction requests into 10 ms epochs, replicates those inputs (asynchronously or through paxos), and stamps out one global serial order that every replica follows. a partitioned deterministic lock manager then grants locks strictly in that order, and worker threads execute in five phases with one-way forwarding of remote read results, so nondeterministic events such as a node crash can never force an abort and no commit protocol is needed. because only inputs are logged and replayed, physical redo logging disappears and checkpoints can be taken asynchronously against a virtual point of consistency in the global order. on 100 ec2 nodes calvin ran close to half a million tpc-c new order transactions per second, competitive with the then-current oracle world record of 504,161 obtained on far higher-end hardware. calvin deterministic transactions distributed sql 2010s agree before locking determinism eliminates two-phase commit deterministic locking with real concurrency replicate inputs, not effects unbundled sequencer, scheduler, storage move the heavy lifting before the locks contention footprint deterministic locking sequencing layer scheduling layer epoch active and passive participants optimistic lock location prediction (ollp) contention index virtual point of consistency">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2012</span>
+                    <h3>Calvin: Fast Distributed Transactions for Partitioned Database Systems</h3>
+                </div>
+                <span class="badge">Distributed SQL</span>
+            </div>
+            <div class="pc-authors">Alexander Thomson, Thaddeus Diamond, Shu-Chun Weng, Kun Ren, et al. — Yale University</div>
+            <p class="pc-line">Order transactions deterministically before executing them, and a partitioned database can drop two-phase commit entirely.</p>
+            <div class="pc-foot">
+                <span class="pc-venue">SIGMOD 2012</span>
+                <span class="pc-go">Read →</span>
+            </div>
+        </a>
+        <a class="paper-card" href="papers/presto.html"
+           data-era="2010s" data-category="Query processing"
+           data-search="presto: sql on everything raghav sethi, martin traverso, dain sundstrom, david phillips, et al. (facebook, inc.) icde 2019 one adaptive distributed sql engine that serves sub-second dashboards and multi-hour etl over dozens of pluggable data sources. presto is an open-source distributed sql query engine built at facebook to replace the collection of incompatible sql-like systems that organizations had to deploy for different classes of analytics. a single coordinator parses, plans and optimizes each query, then distributes stages as tasks onto workers that share one long-lived jvm and process data through a pipelined, in-memory driver loop over columnar pages. everything below sql is behind a connector api with four parts - metadata, data location, data source and data sink - so the same engine can read the hive warehouse, sharded mysql, raptor flash storage, key-value stores and kafka, even inside one query. rather than exposing knobs, presto is deliberately adaptive: lazy split assignment, http long-polling shuffles with end-to-end backpressure, a multi-level feedback queue for cpu, overcommitted memory pools, dynamic writer concurrency and speculative processing of dictionary-encoded blocks. the paper reports that this one engine covers everything from 50ms advertiser dashboards to five-hour etl jobs while processing hundreds of petabytes and quadrillions of rows per day. presto / trino-style distributed sql query processing 2010s one engine, four workloads the connector api as a federation contract adaptiveness over configurability pipelined in-memory shuffle over http fine-grained integrated resource management code generation aimed at the jit connector api split stage and task pipeline and driver loop page and block data layout user memory versus system memory reserved pool raptor">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2012–2013</span>
+                    <h3>Presto: SQL on Everything</h3>
+                </div>
+                <span class="badge">Query processing</span>
+            </div>
+            <div class="pc-authors">Raghav Sethi, Martin Traverso, Dain Sundstrom, David Phillips, et al. (Facebook, Inc.)</div>
+            <p class="pc-line">One adaptive distributed SQL engine that serves sub-second dashboards and multi-hour ETL over dozens of pluggable data sources.</p>
+            <div class="pc-foot">
+                <span class="pc-venue">ICDE 2019</span>
+                <span class="pc-go">Read →</span>
+            </div>
+        </a>
+    </div>
+</section>
+
+<section class="era-section" data-era-section="2020–2026" id="era-4">
+    <div class="era-heading">
+        <span>2020–2026 · Lakehouse and the AI-native era</span>
+        <strong>2 papers</strong>
+    </div>
+    <div class="paper-grid">
+        <a class="paper-card" href="papers/lakehouse.html"
+           data-era="2020–2026" data-category="Lakehouse"
+           data-search="lakehouse: a new generation of open platforms that unify data warehousing and advanced analytics michael armbrust, ali ghodsi, reynold xin, matei zaharia (databricks; uc berkeley; stanford university) cidr 2021 (11th annual conference on innovative data systems research), online, january 2021 a blueprint for running warehouse-grade transactions, indexing and sql performance directly over open parquet files in cloud object storage. by 2021 nearly every large enterprise ran a two-tier stack: raw data etled into a cloud data lake of parquet or orc files, then a curated subset elted again into a proprietary warehouse such as redshift or snowflake. the authors argue that this second copy is accidental complexity that buys reliability problems, days-old data, doubled storage cost, vendor lock-in, and an architecture that machine learning cannot read efficiently. their alternative, the lakehouse, keeps one copy of the data in open direct-access files on cheap object storage and adds the warehouse features above it: a transactional metadata layer such as delta lake that defines which objects form a given table version, plus caching, auxiliary statistics and indexes, and data layout optimization that recover sql performance without altering the file format. ml and data science reach the same tables through declarative dataframe apis whose lazily built query plans are pushed into those same optimizations. on tpc-ds at scale factor 30,000 the databricks delta engine ran all 99 queries in 3302 seconds for 104 dollars, against four cloud warehouses that took 2996 to 37283 seconds and cost 153 to 570 dollars. apache hudi, apache iceberg, delta lake, and lakehouse architecture lakehouse 2020–2026 the lakehouse definition a transactional metadata layer over open files format-independent sql performance declarative dataframe apis as the ml interface data quality and governance in the metadata layer open formats as a governance and lock-in argument why the alternatives were rejected lakehouse two-tier architecture metadata layer auxiliary data data skipping z-ordering declarative dataframe api zero-copy cloning and time travel data independence">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2016–2020, mainstream in 2020s</span>
+                    <h3>Lakehouse: A New Generation of Open Platforms that Unify Data Warehousing and Advanced Analytics</h3>
+                </div>
+                <span class="badge">Lakehouse</span>
+            </div>
+            <div class="pc-authors">Michael Armbrust, Ali Ghodsi, Reynold Xin, Matei Zaharia (Databricks; UC Berkeley; Stanford University)</div>
+            <p class="pc-line">A blueprint for running warehouse-grade transactions, indexing and SQL performance directly over open Parquet files in cloud object storage.</p>
+            <div class="pc-foot">
+                <span class="pc-venue">CIDR 2021 (11th Annual Conference on Innovative Data Systems Research), Online, January 2021</span>
+                <span class="pc-go">Read →</span>
+            </div>
+        </a>
+        <a class="paper-card" href="papers/duckdb.html"
+           data-era="2020–2026" data-category="Query processing"
+           data-search="duckdb: an embeddable analytical database mark raasveldt and hannes mühleisen (cwi, amsterdam) sigmod 2019 (demonstration paper), amsterdam, netherlands an in-process sql engine that brings vectorized olap execution to the embedded niche sqlite left empty. sqlite proved that developers want a database that runs inside their own process, but it targets oltp with a row-major execution engine over b-tree storage, so its analytical performance is very poor. duckdb fills that empty quadrant: a purpose-built embeddable relational dbms with no server process and no client protocol, reached through a c/c++ api plus a sqlite compatibility layer and r and python bindings. its architecture is deliberately unoriginal, assembling a stripped-down postgres parser, dynamic-programming join ordering, a vectorized interpreted execution engine, hyper&#x27;s serializable mvcc and the datablocks storage layout, because each of those pieces happens to fit the embedded analytics use case. being a demonstration paper, the contribution is a live head-to-head rather than a benchmark study: four identical machines run sqlite, monetdblite, hyper and duckdb over tpc-h while the audience turns a physical dial to grow the data and watches queries per second and memory pressure diverge. the paper also states the requirement list that defines the class: olap speed without abandoning oltp, cheap in-process table transfer, never crashing the host, and no awkward dependencies or process-level side effects. duckdb query processing 2020–2026 the missing quadrant of embedded olap purpose-built rather than derived state-of-the-art components, no new algorithms vectorized interpretation instead of jit serializable mvcc for a hybrid workload read-optimized datablocks storage a library, not a server embedded database vectorized interpreted execution vector volcano model chunk selection vector string heap serializable mvcc (hyper variant) datablocks libpg_query">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2019–2020s</span>
+                    <h3>DuckDB: an Embeddable Analytical Database</h3>
+                </div>
+                <span class="badge">Query processing</span>
+            </div>
+            <div class="pc-authors">Mark Raasveldt and Hannes Mühleisen (CWI, Amsterdam)</div>
+            <p class="pc-line">An in-process SQL engine that brings vectorized OLAP execution to the embedded niche SQLite left empty.</p>
+            <div class="pc-foot">
+                <span class="pc-venue">SIGMOD 2019 (demonstration paper), Amsterdam, Netherlands</span>
+                <span class="pc-go">Read →</span>
             </div>
         </a>
     </div>

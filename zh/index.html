@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="description" content="20 篇資料系統奠基論文的精煉導讀——關聯式模型、B-tree、ARIES、Paxos、MapReduce、Spanner、Raft、Snowflake、Lakehouse 等，每一篇都直接讀原始 PDF 後整理。" />
+<meta name="description" content="26 篇資料系統奠基論文的精煉導讀——關聯式模型、B-tree、ARIES、Paxos、MapReduce、Spanner、Raft、Snowflake、Lakehouse 等，每一篇都直接讀原始 PDF 後整理。" />
 <meta property="og:title" content="資料系統經典論文精煉" />
-<meta property="og:description" content="20 篇資料系統奠基論文的精煉導讀——關聯式模型、B-tree、ARIES、Paxos、MapReduce、Spanner、Raft、Snowflake、Lakehouse 等，每一篇都直接讀原始 PDF 後整理。" />
+<meta property="og:description" content="26 篇資料系統奠基論文的精煉導讀——關聯式模型、B-tree、ARIES、Paxos、MapReduce、Spanner、Raft、Snowflake、Lakehouse 等，每一篇都直接讀原始 PDF 後整理。" />
 <meta property="og:type" content="article" />
 <meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/zh/index.html" />
 <meta name="twitter:card" content="summary" />
 <meta name="twitter:title" content="資料系統經典論文精煉" />
-<meta name="twitter:description" content="20 篇資料系統奠基論文的精煉導讀——關聯式模型、B-tree、ARIES、Paxos、MapReduce、Spanner、Raft、Snowflake、Lakehouse 等，每一篇都直接讀原始 PDF 後整理。" />
+<meta name="twitter:description" content="26 篇資料系統奠基論文的精煉導讀——關聯式模型、B-tree、ARIES、Paxos、MapReduce、Spanner、Raft、Snowflake、Lakehouse 等，每一篇都直接讀原始 PDF 後整理。" />
 <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -30,9 +30,9 @@
         <h1>經典論文，精煉版</h1>
         <p class="subtitle">把資料系統時間軸上每一篇奠基性論文完整讀過，再濃縮成一頁你真的讀得完的重點。</p>
         <div class="stats">
-            <div class="stat"><strong>20</strong><span>論文</span></div>
+            <div class="stat"><strong>26</strong><span>論文</span></div>
             <div class="stat"><strong>5</strong><span>年代</span></div>
-            <div class="stat"><strong>10</strong><span>分類</span></div>
+            <div class="stat"><strong>13</strong><span>分類</span></div>
             <div class="stat"><strong>2</strong><span>語言</span></div>
         </div>
     </div>
@@ -55,12 +55,15 @@
                 <option value="Big data processing">Big data processing</option>
                 <option value="Data model">Data model</option>
                 <option value="Data warehouse / OLAP">Data warehouse / OLAP</option>
+                <option value="Distributed SQL">Distributed SQL</option>
                 <option value="Distributed storage">Distributed storage</option>
                 <option value="Distributed systems">Distributed systems</option>
                 <option value="Extensible DBMS">Extensible DBMS</option>
+                <option value="Lakehouse">Lakehouse</option>
                 <option value="Parallel DBMS">Parallel DBMS</option>
                 <option value="Query processing">Query processing</option>
                 <option value="Storage engine">Storage engine</option>
+                <option value="Streaming">Streaming</option>
                 <option value="Transactions">Transactions</option>
             </select>
             <button id="reset" class="btn" type="button">重設</button>
@@ -101,7 +104,7 @@
             <p class="pc-line">把資料視為隨時間變動的 n 元關聯，並以述詞演算查詢，讓程式不再因儲存方式、索引或存取路徑改變而失效。</p>
             <div class="pc-foot">
                 <span class="pc-venue">CACM 13(6)，1970 年 6 月</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/btree.html"
@@ -118,7 +121,7 @@
             <p class="pc-line">B-tree：以磁碟頁為節點、永遠保持平衡的有序索引，查詢與更新成本都極低。</p>
             <div class="pc-foot">
                 <span class="pc-venue">ACM SIGFIDET Workshop on Data Description and Access, 1970, pp. 107-141（同時以 Boeing Scientific Research Laboratories, Mathematical and Information Sciences Report No. 20 形式發表，1970 年 7 月）</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/ingres.html"
@@ -135,7 +138,7 @@
             <p class="pc-line">一份坦白的工程回顧：打造能真正跑起來的關聯式 DBMS 究竟付出多少代價，又有哪些設計根本是錯的。</p>
             <div class="pc-foot">
                 <span class="pc-venue">ACM Transactions on Database Systems 5(2)，1980 年 6 月，225-240 頁</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
     </div>
@@ -161,7 +164,7 @@
             <p class="pc-line">把 atomicity、consistency、durability 立為交易的三大性質，再誠實指出巢狀與長時間交易會在哪裡撐不住。</p>
             <div class="pc-foot">
                 <span class="pc-venue">第七屆 International Conference on Very Large Databases，1981 年 9 月；另發表為 Tandem 技術報告 TR 81.3，1981 年 6 月</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/transaction-survey.html"
@@ -178,7 +181,7 @@
             <p class="pc-line">回顧 Jim Gray 八篇交易論文，串起從 two-phase locking 到 Paxos Commit 的交易抽象建構史。</p>
             <div class="pc-foot">
                 <span class="pc-venue">ACM 圖靈獎得主系列書籍章節（Curiosity, Clarity, and Caring）；arXiv 預印本，2023 年 10 月</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/postgres.html"
@@ -195,12 +198,12 @@
             <p class="pc-line">回顧柏克萊 Postgres：一套以可擴展性為核心的物件關聯式設計，孕育了 PostgreSQL 與整個世代的資料庫系統。</p>
             <div class="pc-foot">
                 <span class="pc-venue">arXiv:1901.01973，2019 年 1 月；為 Stonebraker 的 Turing Award 紀念文集 Making Databases Work（Morgan &amp; Claypool, 2019）邀稿而寫</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/gamma.html"
            data-era="1980s–1990s" data-category="Parallel DBMS"
-           data-search="gamma - a high performance dataflow database machine david j. dewitt、robert h. gerber、goetz graefe、michael l. heytens 等人 — 威斯康辛大學資訊科學系 vldb 1986（第十二屆 very large data bases 國際會議論文集，京都，1986 年 8 月），頁 228-237 shared-nothing 平行資料庫的原型：每個關聯都水平分割到所有磁碟，雜湊運算子以自我排程的資料流執行，換得近乎線性的加速。 1980 年代初期的資料庫機器一再失敗，原因有二：cpu 效能十年內已經把磁碟頻寬甩開兩個數量級，而協調平行運算子所需的控制訊息又反過來淹沒了真正有用的工作。gamma 一次回答這兩個問題——每一顆普通處理器配一台普通磁碟，所有關聯一律水平分割到全部磁碟上，掃描因此天生就是平行的；查詢則被編譯成一棵運算子行程樹，行程之間透過一個叫 split table 的繞送結構交換 tuple 串流。因為所有複雜運算子都以雜湊為基礎，光靠 split table 就能決定每個 tuple 該由哪個行程消化，於是兩個大關聯的 join 塌縮成許多互不相干的小 bucket join，彼此不再需要任何協調。控制成本被壓到每個運算子在每個節點只要三則訊息——兩則啟動、一則結束——中間全是純粹的資料流，沒有集中式排程器介入。在 20 台 vax 11/750、其中 8 台掛磁碟的原型上，selection 與 join 都呈現近乎線性的加速，而單節點的成績已足以和商用的 idm500 資料庫機器一較高下。 gamma 與 shared-nothing 平行資料庫研究 parallel dbms 1980s–1990s 每顆磁碟配一顆處理器 所有關聯一律水平分割 多處理器索引 自我排程的資料流執行 split table 作為通用繞送器 雜湊分割把 join 化約成許多小 join 嵌在 split table 裡的 bit vector filter database machine（資料庫機器） horizontal partitioning（水平分割 / declustering） horizontal partitioning attribute（hpa，水平分割屬性） multiprocessor index（多處理器索引） split table operator process（運算子行程） bit vector filter building phase 與 probing phase">
+           data-search="gamma - a high performance dataflow database machine david j. dewitt、robert h. gerber、goetz graefe、michael l. heytens 等（另有 krishna b. kumar、m. muralikrishna）－ university of wisconsin 計算機科學系 vldb 1986（第十二屆 very large data bases 國際會議論文集，京都，1986 年 8 月），頁 228-237 第一台真正跑起來的 shared-nothing 平行資料庫：一顆處理器配一顆磁碟，關聯全部分割，查詢以自我排程的資料流執行。 gamma 是一台完整運作的關聯式資料庫機器，由 20 台 vax 11/750 以 80 mbit/s 的 token ring 串接而成，其中八台各掛一顆 160 mb 磁碟。系統中所有關聯都以四種切分策略之一水平分割到全部磁碟上，因此掃描天生就是平行的，而且原始磁碟頻寬完全不需要經過網路。查詢樹被編譯成一串運算子行程，每個行程讀入 tuple 串流、處理後再透過 split table 這張把雜湊值或範圍值對應到目的行程的小表格把結果送出去；除了啟動運算子的兩則控制訊息與結束時的一則之外，整個執行過程完全自我排程。join 採用雜湊分割，切成 building 與 probing 兩個階段，並把 bit vector filter 回送給產生內側關聯的行程，另有一套處理雜湊表溢位的再分割機制。實測結果是選擇與 join 從一顆磁碟擴到八顆都接近線性加速，單處理器的絕對時間足以和商用的 idm500 競爭，論文還誠實留下一個關於網路介面壅塞的負面結果。 gamma 與 shared-nothing 平行資料庫研究 parallel dbms 1980s–1990s 一顆磁碟配一顆處理器 所有關聯一律水平分割 split table 作為平行化的基本元件 自我排程的資料流執行 兩階段的分割式 hash join 放進 split table 的 bit vector filter 水平分割（horizontal partitioning / declustering） split table 水平切分屬性（hpa） 多處理器索引（multiprocessor index） building 階段與 probing 階段 bit vector filter local join 與 remote join nose 與 wiss">
             <div class="pc-head">
                 <div>
                     <span class="pc-year">1986–1990s</span>
@@ -208,11 +211,11 @@
                 </div>
                 <span class="badge">Parallel DBMS</span>
             </div>
-            <div class="pc-authors">David J. DeWitt、Robert H. Gerber、Goetz Graefe、Michael L. Heytens 等人 — 威斯康辛大學資訊科學系</div>
-            <p class="pc-line">shared-nothing 平行資料庫的原型：每個關聯都水平分割到所有磁碟，雜湊運算子以自我排程的資料流執行，換得近乎線性的加速。</p>
+            <div class="pc-authors">David J. DeWitt、Robert H. Gerber、Goetz Graefe、Michael L. Heytens 等（另有 Krishna B. Kumar、M. Muralikrishna）－ University of Wisconsin 計算機科學系</div>
+            <p class="pc-line">第一台真正跑起來的 shared-nothing 平行資料庫：一顆處理器配一顆磁碟，關聯全部分割，查詢以自我排程的資料流執行。</p>
             <div class="pc-foot">
                 <span class="pc-venue">VLDB 1986（第十二屆 Very Large Data Bases 國際會議論文集，京都，1986 年 8 月），頁 228-237</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/parallel-cacm.html"
@@ -229,7 +232,7 @@
             <p class="pc-line">以 shared-nothing 硬體、資料分割與 split/merge 資料流執行環境，讓關聯式查詢取得近乎線性的 speedup 與 scaleup。</p>
             <div class="pc-foot">
                 <span class="pc-venue">CACM 35(6)，1992 年 6 月</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/aries.html"
@@ -246,7 +249,7 @@
             <p class="pc-line">ARIES 以「重演歷史」再搭配 redo-only 的補償日誌，讓細粒度鎖定下的當機復原同時做到正確與快速。</p>
             <div class="pc-foot">
                 <span class="pc-venue">ACM Transactions on Database Systems 17(1)，1992 年 3 月，第 94-162 頁</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/data-cube.html"
@@ -263,7 +266,7 @@
             <p class="pc-line">CUBE 運算子：一個 SQL 子句就一次算完 N 個維度上所有的 group-by，而且結果仍是一個關聯。</p>
             <div class="pc-foot">
                 <span class="pc-venue">Data Mining and Knowledge Discovery 1(1): 29-53，1997；Microsoft 技術報告 MSR-TR-97-32（延伸摘要發表於 ICDE 1996）</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/lsm-tree.html"
@@ -280,7 +283,7 @@
             <p class="pc-line">以記憶體元件搭配層層串接的合併，將索引寫入延遲並批次化，把磁碟臂成本壓低近兩個數量級。</p>
             <div class="pc-foot">
                 <span class="pc-venue">Acta Informatica 33(4)，1996</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/paxos-parliament.html"
@@ -297,7 +300,7 @@
             <p class="pc-line">Paxos：以多數決 quorum 讓複本日誌在節點故障與訊息遺失下維持一致，並在網路穩定時取得進展。</p>
             <div class="pc-foot">
                 <span class="pc-venue">ACM Transactions on Computer Systems 16(2)，1998 年 5 月（1990 年 1 月收稿，1998 年 3 月接受）</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/paxos-simple.html"
@@ -314,7 +317,7 @@
             <p class="pc-line">用白話重新推導 Paxos，說明容錯共識幾乎是從「多數派 acceptor 必須達成一致」這個要求無可避免地長出來的。</p>
             <div class="pc-foot">
                 <span class="pc-venue">ACM SIGACT News 32(4)，2001 年 12 月；手稿日期 2001 年 11 月 1 日</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
     </div>
@@ -340,7 +343,7 @@
             <p class="pc-line">CAP 的權威重述：重點不是三選二，而是不可靠網路上安全性與存活性無法兼得的不可能性。</p>
             <div class="pc-foot">
                 <span class="pc-venue">IEEE Computer 45(2), 2012</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/gfs.html"
@@ -357,7 +360,7 @@
             <p class="pc-line">一套把商用硬體故障視為常態、檔案視為巨大、並把並行 append 當成一級原子操作的叢集檔案系統。</p>
             <div class="pc-foot">
                 <span class="pc-venue">SOSP 2003</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/mapreduce.html"
@@ -374,7 +377,7 @@
             <p class="pc-line">一個把平行化、容錯、資料局部性與負載平衡全部藏進函式庫的模型，使用者只需寫 map 與 reduce 兩個函式。</p>
             <div class="pc-foot">
                 <span class="pc-venue">OSDI 2004</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/cstore.html"
@@ -391,7 +394,7 @@
             <p class="pc-line">以重疊的排序投影、壓縮欄位與可更新寫入儲存打造的讀取最佳化欄式資料庫，並以 snapshot isolation 取代查詢鎖定。</p>
             <div class="pc-foot">
                 <span class="pc-venue">VLDB 2005（第 31 屆 VLDB Conference，Trondheim, Norway）</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/vertica.html"
@@ -408,7 +411,7 @@
             <p class="pc-line">一份對 C-Store 的七年商業化總結：哪些欄式資料庫的研究構想撐過了付費客戶的考驗，哪些沒撐過。</p>
             <div class="pc-foot">
                 <span class="pc-venue">PVLDB 5(12)，VLDB 2012</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/cassandra.html"
@@ -425,7 +428,7 @@
             <p class="pc-line">把 Dynamo 的無主環狀分散架構接上 Bigtable 的 column family 資料模型，扛下每天數十億次寫入的生產級儲存系統。</p>
             <div class="pc-foot">
                 <span class="pc-venue">LADIS 2009（ACM SIGOPS 大規模分散式系統與中介軟體研討會）；後刊於 ACM SIGOPS Operating Systems Review 44(2), 2010</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
         <a class="paper-card" href="papers/hive.html"
@@ -442,7 +445,127 @@
             <p class="pc-line">把 SQL 式資料倉儲蓋在 Hadoop 上：HiveQL 編譯成 map-reduce DAG，並搭配系統目錄、分割、bucket 與可插拔 SerDe。</p>
             <div class="pc-foot">
                 <span class="pc-venue">VLDB 2009，法國里昂（demonstration 論文）</span>
-                <span class="pc-go">論文精煉 →</span>
+                <span class="pc-go">閱讀 →</span>
+            </div>
+        </a>
+    </div>
+</section>
+
+<section class="era-section" data-era-section="2010s" id="era-3">
+    <div class="era-heading">
+        <span>2010s · 雲端、串流與共識</span>
+        <strong>4 篇</strong>
+    </div>
+    <div class="paper-grid">
+        <a class="paper-card" href="papers/spark.html"
+           data-era="2010s" data-category="Big data processing"
+           data-search="spark: cluster computing with working sets matei zaharia、mosharaf chowdhury、michael j. franklin、scott shenker 等人，university of california, berkeley hotcloud 2010（第 2 屆 usenix hot topics in cloud computing 研討會） resilient distributed dataset：可快取、能靠 lineage 重建的分散式集合，讓叢集把工作集留在記憶體中反覆重用。 mapreduce 與 dryad 讓一般商用叢集變得好用，但兩者都建立在非循環資料流模型上，每個 job 都得重新從磁碟載入輸入資料。對本論文鎖定的兩類工作負載而言，這是致命傷：迭代式機器學習會對同一份資料掃描數十次，而互動式分析中每一條 hive 或 pig 查詢都要付出數十秒的 mapreduce 啟動與磁碟 i/o 成本。spark 的答案是 resilient distributed dataset（rdd）——一種唯讀、切成多個分割區的集合，它的 handle 本身就帶著足夠資訊，可以從可靠儲存中的資料重算任何遺失的分割區，因此使用者可以用 cache 提示把它釘在記憶體裡反覆重用，而不需要複本或 checkpoint。圍繞 rdd，論文再加上兩種受限的共享變數（廣播變數與只能累加的 accumulator），以及一套 scala 整合：把使用者的閉包序列化後送到 worker 執行，並改造 scala 直譯器，使互動式叢集 shell 成為可能。在 20 台 ec2 節點上，29 gb 資料的 logistic regression 從 hadoop 的每次迭代 127 秒降到第一次之後每次僅 6 秒，約快 10 倍；39 gb 的 wikipedia dump 也能以 0.5 到 1 秒的延遲互動查詢。 apache spark big data processing 2010s resilient distributed dataset 用 lineage 取代 checkpoint 持久化只是提示，不是保證 兩種受限的共享變數 用真正的語言運送閉包 叢集上的互動式 shell resilient distributed dataset（rdd） lineage working set（工作集） 平行操作（parallel operation） driver 程式 廣播變數（broadcast variable） accumulator（累加器） cache 動作 偏好位置（preferred locations）">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2010</span>
+                    <h3>Spark: Cluster Computing with Working Sets</h3>
+                </div>
+                <span class="badge">Big data processing</span>
+            </div>
+            <div class="pc-authors">Matei Zaharia、Mosharaf Chowdhury、Michael J. Franklin、Scott Shenker 等人，University of California, Berkeley</div>
+            <p class="pc-line">Resilient distributed dataset：可快取、能靠 lineage 重建的分散式集合，讓叢集把工作集留在記憶體中反覆重用。</p>
+            <div class="pc-foot">
+                <span class="pc-venue">HotCloud 2010（第 2 屆 USENIX Hot Topics in Cloud Computing 研討會）</span>
+                <span class="pc-go">閱讀 →</span>
+            </div>
+        </a>
+        <a class="paper-card" href="papers/kafka.html"
+           data-era="2010s" data-category="Streaming"
+           data-search="kafka: a distributed messaging system for log processing jay kreps、neha narkhede、jun rao，linkedin corp. netdb 2011（workshop on networking meets databases），希臘雅典，2011 年 6 月 一套面向大量事件資料的分散式 commit log：topic 切分成 partition、只做 append 的 segment 檔、由 consumer 自己保管 offset 的 pull 模式，加上 zero-copy 傳輸。 linkedin 的活動與維運日誌資料量比所謂「真正的」資料高出好幾個數量級，但企業級訊息系統功能太重、吞吐量太低，而 scribe、flume 這類日誌聚合器又只服務離線批次消費者。kafka 把每個 topic 切成多個 partition 分散到一群 broker 上，每個 partition 就只是一串 append-only 的 segment 檔（大小約 1gb），並直接用訊息在 log 中的邏輯 offset 當作它唯一的識別。consumer 採 pull 而非被 push：每個請求帶上起始 offset 與可接受的位元組數，broker 透過一份很小的記憶體內 offset 索引找到對應 segment，再用 sendfile 把位元組從檔案直接送進 socket，而 broker 完全不保存任何 per-consumer 的投遞狀態。消費位置與 broker、consumer、partition 擁有權等註冊資訊一起放在 zookeeper，因此 consumer group 不需要 master 就能自行重新平衡；訊息採時間型 sla 保留（通常 7 天）而非讀完即刪，任何 consumer 都可以倒帶重播。實測結果是單一 producer 對單一 broker，不批次時每秒 50,000 則、批次 50 則時每秒 400,000 則，至少是 rabbitmq 的兩倍，比 activemq 高出數個數量級，代價是只提供 at-least-once 保證。 apache kafka streaming 2010s 把 topic 當成切分過的 log 用 offset 取代 message id 用 pull，不用 push 無狀態 broker 與時間型保留策略 不做應用層快取：靠 page cache 與 sendfile 兩端都成批：message set 去中心化協調，沒有 master 節點 topic（主題） partition（分割） broker offset（位移） segment file（分段檔） message set（訊息集） consumer group（消費者群組） rebalance（重新平衡） at-least-once delivery（至少一次投遞）">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2011</span>
+                    <h3>Kafka: a Distributed Messaging System for Log Processing</h3>
+                </div>
+                <span class="badge">Streaming</span>
+            </div>
+            <div class="pc-authors">Jay Kreps、Neha Narkhede、Jun Rao，LinkedIn Corp.</div>
+            <p class="pc-line">一套面向大量事件資料的分散式 commit log：topic 切分成 partition、只做 append 的 segment 檔、由 consumer 自己保管 offset 的 pull 模式，加上 zero-copy 傳輸。</p>
+            <div class="pc-foot">
+                <span class="pc-venue">NetDB 2011（Workshop on Networking Meets Databases），希臘雅典，2011 年 6 月</span>
+                <span class="pc-go">閱讀 →</span>
+            </div>
+        </a>
+        <a class="paper-card" href="papers/calvin.html"
+           data-era="2010s" data-category="Distributed SQL"
+           data-search="calvin: fast distributed transactions for partitioned database systems alexander thomson、thaddeus diamond、shu-chun weng、kun ren 等人 — yale university sigmod 2012 先以決定性方式排定交易順序再執行，分割式資料庫就能完全捨棄兩階段提交。 分散式交易之所以昂貴，主因不在 cpu 或頻寬，而在於兩階段提交逼迫每個參與節點在數個網路來回期間持續握著鎖，因此少數幾筆熱門紀錄就足以扼住整個叢集的吞吐量。calvin 的作法是把所有協商都移到取鎖之前：分散式的 sequencing 層以 10 毫秒為一個 epoch 收集交易請求、複寫這些輸入（非同步或透過 paxos），並產生一個所有複本都遵循的全域序列。接著由分割式的決定性鎖管理器嚴格依該順序發放鎖，工作執行緒以五個階段執行、單向轉送遠端讀取結果，於是節點當機這類非決定性事件永遠不會迫使交易中止，也就不需要任何提交協定。由於只記錄並重播輸入，實體 redo 日誌完全消失，checkpoint 也能非同步地對齊全域順序中的一個虛擬一致點來擷取。在 100 台 ec2 節點上，calvin 跑出接近每秒五十萬筆的 tpc-c new order 交易，與當時 oracle 在高階硬體上創下的 504,161 筆世界紀錄相當。 calvin 決定性交易 distributed sql 2010s 先協商，再取鎖 決定性消滅了兩階段提交 保有並行度的決定性鎖定 複寫輸入，而非效果 sequencer／scheduler／storage 三層解耦 把粗重工作搬到取鎖之前 contention footprint（競爭足跡） deterministic locking（決定性鎖定） sequencing layer（定序層） scheduling layer（排程層） epoch active participant／passive participant optimistic lock location prediction (ollp) contention index（競爭指數） virtual point of consistency（虛擬一致點）">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2012</span>
+                    <h3>Calvin: Fast Distributed Transactions for Partitioned Database Systems</h3>
+                </div>
+                <span class="badge">Distributed SQL</span>
+            </div>
+            <div class="pc-authors">Alexander Thomson、Thaddeus Diamond、Shu-Chun Weng、Kun Ren 等人 — Yale University</div>
+            <p class="pc-line">先以決定性方式排定交易順序再執行，分割式資料庫就能完全捨棄兩階段提交。</p>
+            <div class="pc-foot">
+                <span class="pc-venue">SIGMOD 2012</span>
+                <span class="pc-go">閱讀 →</span>
+            </div>
+        </a>
+        <a class="paper-card" href="papers/presto.html"
+           data-era="2010s" data-category="Query processing"
+           data-search="presto: sql on everything raghav sethi、martin traverso、dain sundstrom、david phillips 等人（facebook, inc.） icde 2019 一套具適應性的分散式 sql 引擎，同時支撐次秒級儀表板與長達數小時的 etl，並可插接數十種資料來源。 presto 是 facebook 打造的開源分散式 sql 查詢引擎，目的是取代組織為了不同類型分析而被迫並存的多套互不相容的類 sql 系統。單一 coordinator 負責解析、規劃與查詢最佳化，再把 stage 化為 task 派送到 worker；worker 共用一個長生命週期的 jvm，以管線化的 in-memory driver loop 在欄式 page 上處理資料。sql 之下的一切都藏在 connector api 後面，這個介面分成 metadata、data location、data source 與 data sink 四部分，因此同一套引擎可以讀 hive 資料倉儲、分片 mysql、raptor 快閃儲存、鍵值系統與 kafka，甚至在同一個查詢裡同時讀。presto 刻意不用大量設定參數，而是選擇適應性：延遲式 split 指派、以 http long-polling 實作並具端到端 backpressure 的 shuffle、cpu 的 multi-level feedback queue、可超額配置的記憶體 pool、動態寫入並行度，以及對 dictionary 編碼區塊的推測式處理。論文指出，這一套引擎既服務 50ms 的廣告主儀表板，也跑五小時的 etl，每天處理數百 pb 資料與數千兆（quadrillion）列。 presto / trino 式分散式 sql query processing 2010s 一套引擎，四種工作負載 connector api 作為聯邦化契約 適應性優於可組態性 以 http 承載的管線化 in-memory shuffle 細粒度的整合式資源管理 為 jit 而生的程式碼產生 connector api split stage 與 task pipeline 與 driver loop page 與 block data layout user memory 與 system memory reserved pool raptor">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2012–2013</span>
+                    <h3>Presto: SQL on Everything</h3>
+                </div>
+                <span class="badge">Query processing</span>
+            </div>
+            <div class="pc-authors">Raghav Sethi、Martin Traverso、Dain Sundstrom、David Phillips 等人（Facebook, Inc.）</div>
+            <p class="pc-line">一套具適應性的分散式 SQL 引擎，同時支撐次秒級儀表板與長達數小時的 ETL，並可插接數十種資料來源。</p>
+            <div class="pc-foot">
+                <span class="pc-venue">ICDE 2019</span>
+                <span class="pc-go">閱讀 →</span>
+            </div>
+        </a>
+    </div>
+</section>
+
+<section class="era-section" data-era-section="2020–2026" id="era-4">
+    <div class="era-heading">
+        <span>2020–2026 · Lakehouse 與 AI 原生時代</span>
+        <strong>2 篇</strong>
+    </div>
+    <div class="paper-grid">
+        <a class="paper-card" href="papers/lakehouse.html"
+           data-era="2020–2026" data-category="Lakehouse"
+           data-search="lakehouse: a new generation of open platforms that unify data warehousing and advanced analytics（lakehouse：統一資料倉儲與進階分析的新一代開放平台） michael armbrust、ali ghodsi、reynold xin、matei zaharia（databricks；uc berkeley；stanford university） cidr 2021（第 11 屆 innovative data systems research 會議），線上舉行，2021 年 1 月 一份設計藍圖：直接在雲端物件儲存的開放 parquet 檔案之上，做出倉儲級的交易、索引與 sql 效能。 到 2021 年，幾乎所有大型企業都跑著兩層式架構：原始資料先 etl 進由 parquet 或 orc 檔案構成的雲端 data lake，再把整理過的子集 elt 進 redshift、snowflake 這類專有格式的資料倉儲。作者主張第二份副本純屬偶發性複雜度，換來的是可靠性問題、落後好幾天的資料、雙倍儲存成本、廠商鎖定，以及一個機器學習根本讀不動的架構。他們提出的 lakehouse 只保留一份資料，放在廉價物件儲存上的開放、可直接存取的檔案裡，再在其上補齊倉儲功能：像 delta lake 這樣的交易式中繼資料層，用來界定哪些物件屬於某個資料表版本，加上快取、輔助統計與索引、以及資料佈局最佳化，在完全不改動檔案格式的前提下把 sql 效能救回來。ml 與資料科學則透過宣告式 dataframe api 存取同一批資料表，其延遲求值產生的查詢計畫會被推進同一套最佳化裡。在 scale factor 30,000 的 tpc-ds 上，databricks delta engine 跑完全部 99 個查詢花 3302 秒、費用 104 美元，四套雲端資料倉儲則是 2996 到 37283 秒、153 到 570 美元。 apache hudi、apache iceberg、delta lake 與 lakehouse 架構 lakehouse 2020–2026 lakehouse 的定義 開放檔案之上的交易式中繼資料層 與格式無關的 sql 效能手段 以宣告式 dataframe api 作為 ml 介面 把資料品質與治理放進中繼資料層 開放格式作為治理與去鎖定的論證 被否決的替代路線 lakehouse 兩層式架構（two-tier architecture） 中繼資料層（metadata layer） 輔助資料（auxiliary data） 資料跳過（data skipping） z-order 排序 宣告式 dataframe api 零複製 clone 與 time travel 資料獨立性（data independence）">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2016–2020，2020 年代成為主流</span>
+                    <h3>Lakehouse: A New Generation of Open Platforms that Unify Data Warehousing and Advanced Analytics（Lakehouse：統一資料倉儲與進階分析的新一代開放平台）</h3>
+                </div>
+                <span class="badge">Lakehouse</span>
+            </div>
+            <div class="pc-authors">Michael Armbrust、Ali Ghodsi、Reynold Xin、Matei Zaharia（Databricks；UC Berkeley；Stanford University）</div>
+            <p class="pc-line">一份設計藍圖：直接在雲端物件儲存的開放 Parquet 檔案之上，做出倉儲級的交易、索引與 SQL 效能。</p>
+            <div class="pc-foot">
+                <span class="pc-venue">CIDR 2021（第 11 屆 Innovative Data Systems Research 會議），線上舉行，2021 年 1 月</span>
+                <span class="pc-go">閱讀 →</span>
+            </div>
+        </a>
+        <a class="paper-card" href="papers/duckdb.html"
+           data-era="2020–2026" data-category="Query processing"
+           data-search="duckdb: an embeddable analytical database（duckdb：可嵌入的分析型資料庫） mark raasveldt、hannes mühleisen（cwi，阿姆斯特丹） sigmod 2019（demonstration 論文），荷蘭阿姆斯特丹 一顆與應用程式同行程執行的 sql 引擎，把向量化 olap 帶進 sqlite 空著的嵌入式位置。 sqlite 證明了開發者確實需要一顆跑在自己行程裡的資料庫，但它為 oltp 而生，採用列導向（row-major）執行引擎搭配 b-tree 儲存，在分析型工作負載上效能極差。duckdb 補上這個空缺：一套從頭為嵌入情境打造的關聯式 dbms，沒有伺服器行程、沒有 client protocol，透過 c/c++ api 存取，另外提供 sqlite 相容層與 r、python 綁定。它的架構刻意不追求原創，而是把精簡版 postgres parser、動態規劃 join 排序、向量化直譯執行引擎、hyper 的可序列化 mvcc 與 datablocks 儲存層兜在一起，因為這些現成零件剛好都符合嵌入式分析的需求。作為一篇 demo 論文，它的貢獻是現場對決而非基準測試研究：四台相同的機器分別跑 sqlite、monetdblite、hyper 與 duckdb，資料是 tpc-h，觀眾轉動實體旋鈕加大讀取的資料量，看四台機器的每秒查詢數與記憶體壓力如何拉開差距。論文同時列出定義這一類系統的需求清單：兼顧 olap 速度而不放棄 oltp、行程內的低成本資料表傳輸、絕不能拖垮宿主程式，以及不得引入難搞的相依套件或修改行程層級狀態。 duckdb query processing 2020–2026 嵌入式 olap 這一塊空白 重新打造而非改造既有系統 只用最先進的現成元件，不發明新演算法 選擇向量化直譯而非 jit 為混合工作負載選的可序列化 mvcc 為讀取最佳化的 datablocks 儲存 是函式庫，不是伺服器 嵌入式資料庫（embedded database） 向量化直譯執行（vectorized interpreted execution） vector volcano 模型 chunk selection vector（選擇向量） string heap 可序列化 mvcc（hyper 變體） datablocks libpg_query">
+            <div class="pc-head">
+                <div>
+                    <span class="pc-year">2019–2020 年代</span>
+                    <h3>DuckDB: an Embeddable Analytical Database（DuckDB：可嵌入的分析型資料庫）</h3>
+                </div>
+                <span class="badge">Query processing</span>
+            </div>
+            <div class="pc-authors">Mark Raasveldt、Hannes Mühleisen（CWI，阿姆斯特丹）</div>
+            <p class="pc-line">一顆與應用程式同行程執行的 SQL 引擎，把向量化 OLAP 帶進 SQLite 空著的嵌入式位置。</p>
+            <div class="pc-foot">
+                <span class="pc-venue">SIGMOD 2019（demonstration 論文），荷蘭阿姆斯特丹</span>
+                <span class="pc-go">閱讀 →</span>
             </div>
         </a>
     </div>
