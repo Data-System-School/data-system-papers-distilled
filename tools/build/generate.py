@@ -65,7 +65,7 @@ T = {
   'view_timeline': 'View on the timeline',
   'toc': 'On this page', 'elsewhere': 'Elsewhere',
   'prev': 'Previous paper', 'next': 'Next paper',
-  'foot': 'Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="{tl}">Data Systems Development Timeline</a>.',
+  'foot': 'Distilled from the original papers for <strong><a href="{school}">Data System School</a></strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="{tl}">Data Systems Development Timeline</a>.',
   'foot2': 'MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.',
   'papers_in': 'papers',
  },
@@ -103,7 +103,7 @@ T = {
   'view_timeline': '在時間軸上查看',
   'toc': '本頁內容', 'elsewhere': '其他連結',
   'prev': '上一篇', 'next': '下一篇',
-  'foot': '為 <strong>Data System School</strong> 精煉自原始論文。每一頁都是完整讀過原始 PDF 之後才動筆；有疑義時，一律以連結的 PDF 原文為準。與<a href="{tl}">資料系統發展時間軸</a>互為姊妹站。',
+  'foot': '為 <strong><a href="{school}">Data System School</a></strong> 精煉自原始論文。每一頁都是完整讀過原始 PDF 之後才動筆；有疑義時，一律以連結的 PDF 原文為準。與<a href="{tl}">資料系統發展時間軸</a>互為姊妹站。',
   'foot2': '本站以 MIT 授權釋出。論文內文與圖表之著作權仍屬原作者及出版單位所有。',
   'papers_in': '篇',
  },
@@ -148,7 +148,7 @@ def footer(lang, tl_href):
     t = T[lang]
     return f'''<footer class="footer">
     <div class="wrapper">
-        <p>{t['foot'].format(tl=e(tl_href))}</p>
+        <p>{t['foot'].format(tl=e(tl_href), school=e(SCHOOL))}</p>
         <p>{t['foot2']}</p>
     </div>
 </footer>
@@ -462,7 +462,6 @@ def index_page(lang, items):
         </div>
         <div class="chips">
             <a class="btn" href="{e(tl_href)}" target="_blank" rel="noopener noreferrer">{e(t['timeline_btn'])}</a>
-            <a class="btn" href="{SCHOOL}" target="_blank" rel="noopener noreferrer">{e(t['school_btn'])}</a>
             {lang_switch(lang, f'{BASE}/', f'{BASE}/zh/index.html')}
         </div>
     </div>
