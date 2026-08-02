@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="description" content="CAP 的權威重述：重點不是三選二，而是不可靠網路上安全性與存活性無法兼得的不可能性。" />
-<meta property="og:title" content="Perspectives on the CAP Theorem — 論文精煉" />
-<meta property="og:description" content="CAP 的權威重述：重點不是三選二，而是不可靠網路上安全性與存活性無法兼得的不可能性。" />
+<meta name="description" content="CAP 的形式化結果：在可能遺失訊息的非同步服務中，無法同時保證原子一致性與可用性。" />
+<meta property="og:title" content="Brewer 猜想與兼具一致性、可用性、分割容錯之 Web 服務的可行性 — 論文精煉" />
+<meta property="og:description" content="CAP 的形式化結果：在可能遺失訊息的非同步服務中，無法同時保證原子一致性與可用性。" />
 <meta property="og:type" content="article" />
 <meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/zh/papers/cap.html" />
 <meta name="twitter:card" content="summary" />
-<meta name="twitter:title" content="Perspectives on the CAP Theorem — 論文精煉" />
-<meta name="twitter:description" content="CAP 的權威重述：重點不是三選二，而是不可靠網路上安全性與存活性無法兼得的不可能性。" />
+<meta name="twitter:title" content="Brewer 猜想與兼具一致性、可用性、分割容錯之 Web 服務的可行性 — 論文精煉" />
+<meta name="twitter:description" content="CAP 的形式化結果：在可能遺失訊息的非同步服務中，無法同時保證原子一致性與可用性。" />
 <link rel="icon" type="image/svg+xml" href="../../favicon.svg" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
 <link rel="stylesheet" href="../../styles.css" />
-<title>Perspectives on the CAP Theorem — 論文精煉</title>
+<title>Brewer 猜想與兼具一致性、可用性、分割容錯之 Web 服務的可行性 — 論文精煉</title>
 <link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/zh/papers/cap.html" />
 <link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/cap.html" />
 <link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/cap.html" />
@@ -37,11 +37,11 @@
 <header class="paper-hero">
     <div class="wrapper">
         <span class="kicker">論文精煉 · Distributed systems</span>
-        <h1>Perspectives on the CAP Theorem</h1>
-        <p class="one-liner">CAP 的權威重述：重點不是三選二，而是不可靠網路上安全性與存活性無法兼得的不可能性。</p>
+        <h1>Brewer 猜想與兼具一致性、可用性、分割容錯之 Web 服務的可行性</h1>
+        <p class="one-liner">CAP 的形式化結果：在可能遺失訊息的非同步服務中，無法同時保證原子一致性與可用性。</p>
         <div class="paper-facts">
-            <span class="fact"><b>作者</b><span>Seth Gilbert（新加坡國立大學）與 Nancy A. Lynch（麻省理工學院）</span></span>
-            <span class="fact"><b>發表於</b><span>IEEE Computer 45(2), 2012</span></span>
+            <span class="fact"><b>作者</b><span>Seth Gilbert、Nancy Lynch（MIT Laboratory for Computer Science）</span></span>
+            <span class="fact"><b>發表於</b><span>ACM SIGACT News 33(2)，2002 年 6 月，頁 51–59</span></span>
             <span class="fact"><b>年份</b><span>2000–2002</span></span>
         </div>
         <div class="paper-facts" style="margin-top:12px">
@@ -64,24 +64,24 @@
 <div class="paper-body">
 <section class="sec" id="tldr">
     <h2>一口氣講完 <em>— 整篇論文的濃縮</em></h2>
-    <div class="panel panel-tint-blue"><p class="lead">在 Eric Brewer 提出一致性、可用性、分割容錯三者之間存在根本取捨的十二年後，當年把這個猜想證成定理的兩位研究者回頭釐清它究竟說了什麼。他們給出精確敘述：在會發生通訊故障的網路中，沒有任何 web service 能同時實作 atomic read/write shared memory 並保證每個請求都得到回應。證明只是一段簡短的不可區分性論證——把一台伺服器隔離出來，遮住它已經回覆 ok 的那次寫入，另一側的伺服器就只能在猜測與永不回應之間二選一。本文最關鍵的一步，是主張 CAP 並非 web service 專屬的特殊定律，而是分散式運算中最古老結論的一個實例：在不可靠系統中無法同時保證安全性與存活性；並據此把 CAP 接回 FLP、部分同步、failure detector 與 k-set agreement 的脈絡。最後三分之一則整理真實系統如何脫身：Chubby 以盡力而為的可用性換取一致性，Akamai 以盡力而為的一致性換取可用性，而 TACT、PNUTS 與 Craigslist 式的切分則刻意兩邊各讓一點。</p></div>
+    <div class="panel panel-tint-blue"><p class="lead">Gilbert 與 Lynch 將 Brewer 猜想形式化為一個由網路節點複寫的 read/write data object。他們分別定義 atomic consistency、availability 與 partition tolerance，再以不可區分性建構證明：非同步實作無法同時保證三者。當分割一側已完成寫入，另一側的讀取若收不到該資訊，就只能在「未得知寫入便回應」與「無法終止」之間擇一。論文接著研究部分同步模型，說明有界的時序假設如何容許實用折衷；但在原定義的可用性要求下，分割造成的不可能性仍然存在。</p></div>
 </section>
 
 <section class="sec" id="context">
     <h2>在這篇論文之前 <em>— 它所降落的世界</em></h2>
-    <div class="panel panel-tint-neutral"><p>2000 年 Eric Brewer 在一場 keynote 中把 CAP 當成猜想拋出，背後並沒有形式化模型；Gilbert 與 Lynch 在 2002 年的 SIGACT News 上補上了模型與證明。接下來十年，CAP 溢出理論圈，成為 NoSQL 運動的開場口號——一致性、可用性、分割容錯，三選二——印在研討會投影片與廠商比較表上。這種讀法其實相當誤導：分割容錯不是設計者可以挑選的性質，而是對系統所處網路的描述；而定理中的一致性只指一件很窄的事，也就是單一 read/write register 的 atomicity，並不是各家產品自稱的那個一致性。與此同時，工程師交付的系統往往落在三個角落之間、甚至完全在外，卻沒有詞彙可以描述自己到底做了什麼。這篇論文，就是原作者回頭把這些收拾乾淨，並把結果放回它真正所屬的理論脈絡中。</p></div>
+    <div class="panel panel-tint-neutral"><p>Eric Brewer 在 2000 年提出猜想：分散式 web service 無法同時提供一致性、可用性與對網路分割的韌性。這篇 2002 年論文補上形式模型與證明。其用語刻意收窄：一致性是 read/write object 的 atomic（linearizable）行為；可用性要求送達非故障節點的每個請求最終得到回應；分割容錯則允許網路在元件之間任意遺失訊息。因此它是在明確假設下的不可能性定理，而不是後來那句「每套系統自由三選二」的口號。</p></div>
 </section>
 
 <section class="sec" id="problem">
     <h2>問題 <em>— 當時真正壞掉的地方</em></h2>
     <div class="panel panel-tint-red">
         <ul class="tick t-red">
-            <li><span>一致性在不同服務上根本沒有單一定義：一個只需回傳圓周率小數點後 100 位的服務完全不需要伺服器之間協調，本來就不在 CAP 的討論範圍；而另一些服務需要的交易語意，連 sequential specification 都無法表達。</span></li>
-            <li><span>定理中的可用性只要求每個請求「最終」會收到回應，但實務上一個拖得夠久的回應，跟永遠不回應一樣糟，所以這個形式化性質遠比使用者真正要求的來得弱。</span></li>
-            <li><span>分割容錯談的是底層系統而非演算法：伺服器之間的通訊並不可靠，訊息可能被延遲、有時永久遺失，伺服器也可能被切成彼此無法通訊的群組——這是強加在設計者身上的條件，不是他挑來的選項。</span></li>
-            <li><span>位於網路分割一側的伺服器，無法區分另一側先前完成並回覆 ok 的那次寫入到底寫的是哪個值，因此它只能在「最終回應但可能答錯」與「永遠不回應」之間擇一。</span></li>
-            <li><span>在非同步（asynchronous）模型下，訊息送達時間沒有任何先驗上界，於是同樣的不可區分情境會出現在完全沒有訊息遺失的執行中——這直接扼殺了「平時保持一致、只在網路分割時降級」這個誘人的設計。</span></li>
-            <li><span>一旦必須犧牲某一邊，中間地帶卻沒有既有詞彙可用：資料可以多舊、哪些資料、哪些操作，以及一個被切分的系統整體究竟提供什麼保證——最後這一點論文自己稱之為未解問題。</span></li>
+            <li><span>Brewer 猜想必須先精確定義，才能被證明並用來推理系統。</span></li>
+            <li><span>網路分割一側已完成的寫入，對另一側收到的讀取可能完全不可見。</span></li>
+            <li><span>可用性迫使非故障節點收到的每個請求，即使通訊中斷也必須終止。</span></li>
+            <li><span>Atomic consistency 要求操作呈現為一個遵守實際時間先後的序列，因此較晚的讀取不能合法忽略已完成寫入。</span></li>
+            <li><span>在非同步網路中，節點無法靠經過時間區分延遲訊息與已遺失訊息。</span></li>
+            <li><span>加入時序上界會改變可實作的折衷，卻無法讓資訊穿越持續存在的網路分割。</span></li>
         </ul>
     </div>
 </section>
@@ -91,31 +91,31 @@
     <div class="blocks">
         <article class="block">
             <span class="n" aria-hidden="true">01</span>
-            <div><h3>把 CAP 敘述精確化</h3><p>論文在證明任何東西之前，先把三個詞釘死。一致性是指以 sequential specification 定義的服務具備 atomicity，並具體化成單一模擬出來的 read/write register：對每個操作而言，在請求與回應之間存在某個瞬間，該操作看起來就在那一刻發生，彷彿所有操作都跑在一台集中式伺服器上。可用性只要求每個請求最終會收到回應——刻意取最弱的形式，因為光是這樣就足以造成問題。分割容錯不是演算法提供的保證，而是對環境的描述：訊息可能被延遲、有時永久遺失。三者固定之後，定理就縮成一句話：在會發生通訊故障的網路中，沒有任何 web service 能實作出保證每個請求都有回應的 atomic read/write shared memory。</p></div>
+            <div><h3>精確的三性質模型</h3><p>論文針對 read/write data object 分別定義 atomic consistency、availability 與 partition tolerance，避免把定理擴張到一致性的所有含義，或可用性的所有營運定義。</p></div>
         </article>
         <article class="block">
             <span class="n" aria-hidden="true">02</span>
-            <div><h3>不可區分性證明</h3><p>整個證明只需要建構單一條執行序列，不需要任何額外機制。把伺服器切成兩個互斥集合，一邊只有 p1，另一邊是 p2 到 pn，並讓 p1 送往 p2 的每則訊息都遺失。此時客戶端向 p2 發出讀取。不論 p1 先前確認的是寫入 v1 還是寫入 v2，p2 看到的一切完全相同，因此再怎麼等待都無法分辨這兩個世界。它之所以成立，是因為回應是否正確取決於一項在建構上就無法抵達的資訊；剩下的選項只有猜或卡住，而這正好就是放棄一致性或放棄可用性。</p></div>
+            <div><h3>非同步不可能性</h3><p>先假設寫入在一個網路元件中完成，再讓另一個收不到前者訊息的元件收到讀取。可用性要求讀取結束，atomicity 卻要求它反映已完成寫入。讀取端無法區分寫入不同值的執行，因此沒有任何答案能在所有執行中都正確。</p></div>
         </article>
         <article class="block">
             <span class="n" aria-hidden="true">03</span>
-            <div><h3>非同步涵蓋了網路分割</h3><p>本文最銳利的觀察是：同一套論證在沒有任何訊息遺失的執行中同樣成立。若通訊是非同步的，也就是行程對送達時間沒有先驗上界，那麼一則延遲夠久的訊息在操作上就等同於遺失。一台必須最終回應的伺服器，終究會判定系統已經分割而給出答案，於是即使從頭到尾都沒有真正的網路分割，它仍可能答錯。這裡被排除的不只是一條定理的推廣，而是一整套設計模式：你無法打造一個「網路健康時保持一致、只在真正分割時給出壞答案」的系統，因為系統根本分不出自己正處於哪一種情況。</p></div>
+            <div><h3>關鍵是不可區分性，而非效能</h3><p>矛盾來自資訊而非數量：在本應給出不同答案的執行中，讀取元件擁有完全相同的本地歷史。更快的機器、重試或更多複本，都無法提供那份缺失資訊。</p></div>
         </article>
         <article class="block">
             <span class="n" aria-hidden="true">04</span>
-            <div><h3>CAP 即安全性對存活性</h3><p>這是本文相對 2002 年證明最主要的重新詮釋。安全性（safety）性質說的是壞事永遠不會發生，必須在每條執行的每個時點都成立；一致性是教科書等級的安全性性質，因為它主張每個回應相對於先前操作都是正確的。存活性（liveness）性質說的是好事終究會發生，對任何單一時點不做限制；可用性正是教科書等級的存活性性質。於是 CAP 可以改讀成：在可能發生網路分割的系統中，任何實作 atomic read/write register 的協定都無法同時保證安全性與存活性——而網路分割只是不可靠的其中一種樣貌，旁邊還有 crash failure、訊息遺失與 Byzantine 行為。這樣看，CAP 不再是 web service 的奇聞，而是與 FLP、k-set agreement 下界並列的同一族不可能性結果。</p></div>
+            <div><h3>C 指 atomic consistency</h3><p>此處的一致性是模擬物件的 atomic consistency（linearizability）：每個操作都在 invocation 與 response 之間某一點生效，且順序遵守真實時間。</p></div>
         </article>
         <article class="block">
             <span class="n" aria-hidden="true">05</span>
-            <div><h3>共識嚴格難於 register</h3><p>論文謹慎處理 CAP 與 FLP 的關係，而不是把兩者混為一談。共識要求 agreement 與 validity（安全性）以及 termination（存活性）；而達成 agreement 已被證明比實作 atomic read/write register 更難。既然 register 是較弱的物件，CAP 就直接推得：在可能發生網路分割的系統中無法達成共識。反方向並不成立，論文在註腳中明講：FLP 完全不假設網路分割，只假設有一個身分未知的行程可能當機，因此兩個結果誰也推不出誰。這一點在實務上很重要，因為今日大多數部署中的系統都在複寫 log，本質上更像共識而非單一 register。</p></div>
+            <div><h3>可用性是存活性保證</h3><p>可用性要求送達非故障節點的每個請求最終收到回應；它不指定延遲目標，也不要求每個回應都含有最新資料。</p></div>
         </article>
         <article class="block">
             <span class="n" aria-hidden="true">06</span>
-            <div><h3>同步性是把兩者買回來的旋鈕</h3><p>既然非同步下安全性與存活性無法兼得，自然要問需要多少網路時序保證才能救回來，論文為此整理了既有答案。完全同步的網路——時脈同步、送達時間有固定且已知的上界、每個行程以固定且已知的速率前進——可以在任意多台當機下解出共識。真正有趣的是 Dwork、Lynch 與 Stockmeyer 的最終同步（eventual synchrony）：網路可以任意亂一陣子，只要最終穩定下來並維持夠久即可，而這幾乎就是所有生產級共識實作所預設的模型。Failure detector 給出等價的說法：足以解出共識的最弱 oracle 是 Omega，而 Omega 本質上就是一個 leader 選舉服務——這正是為什麼實務協定的核心永遠有個 master 或 primary。</p></div>
+            <div><h3>分割容錯是網路模型</h3><p>分割條件允許節點群組之間任意遺失訊息。部署環境若會發生這類故障，它就不是演算法可以單純拒絕的選配功能。</p></div>
         </article>
         <article class="block">
             <span class="n" aria-hidden="true">07</span>
-            <div><h3>一致性是連續光譜而非開關</h3><p>論文不把一致性當成有或無，而是指向那條把它量化的研究線。在 k-set agreement 中，各行程最多可以輸出 k 個相異值，因此 1-set agreement 就是共識、n-set agreement 則是瑣碎的；Borowsky、Gafni、Herlihy、Saks、Shavit 與 Zaharoglou 獲頒 Gödel Prize 的成果證明，k-set agreement 可解的充分必要條件是最多 k-1 台當機。這就是一個旋鈕：k 精確衡量了在 k-1 個故障下維持存活性所必須付出的分歧量。工程上的對應則是 Yu 與 Vahdat 的 continuous consistency 與其 conit 單位，讓應用程式能用數值指定自己容忍多舊的資料——而且可以在執行期改這個數字。</p></div>
+            <div><h3>部分同步容許有條件的折衷</h3><p>後續章節研究帶有時序上界的模型，並說明削弱保證後可成立的條件。這些正面結果依賴新增假設，並未推翻非同步模型下的不可能性。</p></div>
         </article>
     </div>
 </section>
@@ -125,31 +125,31 @@
     <div class="blocks blocks-mech">
         <article class="block">
             <span class="n" aria-hidden="true">01</span>
-            <div><h3>系統模型</h3><p>服務由固定的一組伺服器 p1 到 pn 組成，可能散布在地理上相距遙遠的資料中心，外加一組任意的客戶端負責發出請求並等待回應。正確性由 sequential specification 給定：想像有一台集中式伺服器持有狀態，依序處理請求並產生回應。被分析的服務是「仍然需要協調」的最簡物件，也就是提供單一模擬 register 的 read/write atomic shared memory。論文明確把不需要任何協調的瑣碎服務排除在外，並指出弱一致性服務與交易式服務面臨同樣的取捨，只是本文不加分析。</p></div>
+            <div><h3>物件與執行</h3><p>客戶端對由分散式節點實作的物件呼叫 read 與 write。即使發生模型允許的通訊故障，正確執行仍須符合指定的安全性與終止性質。</p></div>
         </article>
         <article class="block">
             <span class="n" aria-hidden="true">02</span>
-            <div><h3>建構反例執行</h3><p>把伺服器切成兩個互斥集合，一邊只有 p1，另一邊是 p2 到 pn，並讓 p1 送往 p2 的所有訊息永久遺失。考慮兩條執行：其一是客戶端在 p1 寫入 v1 並收到 ok，其二是寫入 v2 並收到 ok。兩條執行中，客戶端隨後都向 p2 發出讀取。由於 p2 的整個本地視角——它的狀態與它收到的每一則訊息——在兩條執行中完全相同，任何在 p2 上執行的決策程序在兩者中的行為也必然相同，因此不可能一邊回 v1、一邊回 v2。可用性逼它給出回應，atomicity 又禁止它給出過時值，兩項要求正面相撞。</p></div>
+            <div><h3>完成一次寫入</h3><p>客戶端先向一個元件內的節點提交寫入並收到回應，使該寫入在真實時間上早於後續操作。</p></div>
         </article>
         <article class="block">
             <span class="n" aria-hidden="true">03</span>
-            <div><h3>把論證推廣到非同步</h3><p>現在拿掉網路分割，只保留非同步，也就是送達時間沒有已知上界。把 p1 送往 p2 的訊息延遲得夠久，久到 p2 的可用性義務先到期。為了滿足可用性，p2 必須在還無法排除未見寫入的情況下先行回應，於是即使每則訊息終究都會抵達，它回的仍可能是過時值。實務上的解讀是：沒有任何可實作的判準能區分「慢」與「斷線」，因此系統無法把自身的正確性條件掛在「現在是否正在發生網路分割」之上。</p></div>
+            <div><h3>隔開兩個元件</h3><p>網路接著遺失把已完成值傳到另一個元件所需的訊息。</p></div>
         </article>
         <article class="block">
             <span class="n" aria-hidden="true">04</span>
-            <div><h3>設計取向一：一致性搭配盡力而為的可用性</h3><p>不論網路如何都保證正確性，再盡全力把可用性做到最好；當伺服器都在同一座資料中心、網路分割罕見時，這是正確選擇。論文以 Chubby 為範例：它是一套針對小檔案最佳化的簡易檔案系統，在 Google 基礎設施中被廣泛用於共享 metadata、提供粗粒度鎖，而且越來越常取代 DNS 擔任命名服務。其核心是 primary-backup 式的分散式資料庫，各複本以 Paxos 維持同步的 log，因此只要故障伺服器不超過半數就能運作，網路可靠時就保證有進展；一旦伺服器之間被分割，服務就依設計變成不可用。可用性的工程功夫全下在快速路徑上——唯讀請求被優先處理，且 replicated state machine 協定經過修改，使這類請求不必產生額外網路流量——同時也教育使用者把 primary 切換造成的偶發延遲視為正常而非錯誤。</p></div>
+            <div><h3>在遠端呼叫讀取</h3><p>客戶端向不知情的元件提交讀取。可用性要求非故障接收者即使收不到訊息，也必須最終回應。</p></div>
         </article>
         <article class="block">
             <span class="n" aria-hidden="true">05</span>
-            <div><h3>設計取向二：可用性搭配盡力而為的一致性</h3><p>當使用者要求在任何情況下都必須有回應，而服務又橫跨廣域而非單一資料中心時，強一致設計所能達到的可用性會急速惡化，於是被犧牲的就換成一致性。Akamai 開創的內容遞送是經典案例：影像與影片被快取在全球各地資料中心的伺服器上，每個使用者由鄰近快取服務，靠地理鄰近性同時換到速度與對連線問題的韌性。代價是網頁更新後需要時間才能傳播到所有快取節點，而且無法保證同一時刻讀取的兩位使用者看到相同內容。這筆交易在這裡剛好划算——稍微過時的頁面通常無害，慢一拍的頁面卻會流失使用者，而使用者在地理上分散這件事也讓其他選項並不存在。</p></div>
+            <div><h3>建構兩條不可區分執行</h3><p>選擇兩條只在已完成寫入值上不同的執行。讀取元件的本地狀態與收到的訊息完全相同，因此兩邊行為必須相同。</p></div>
         </article>
         <article class="block">
             <span class="n" aria-hidden="true">06</span>
-            <div><h3>以數值調校取捨</h3><p>兩個角落之間還有一塊地帶，就是把過時程度明確量化：內容舊一小時可以接受、舊一天則不行，只要這段時間內連線狀況良好，系統就能同時夠新且可用。Yu 與 Vahdat 的 continuous consistency 理論與 TACT 工具箱正是這個做法的實作，讓複寫應用以 conit（continuous consistency 的單位）指定期望的一致性程度。這個門檻還能在應用執行中動態調整：機位大多還空著時，訂位系統可以放心依賴稍舊的資料；隨著座位逐漸賣出，它就要求越來越精確的資料以避免超賣。要注意這筆交易的兩面——這樣的系統既不保證強一致性也不保證可用性，但它能在被迫犧牲任一邊之前，撐過大得多的網路擾動。</p></div>
+            <div><h3>導出矛盾</h3><p>Atomic consistency 要求兩條執行回傳不同結果，但不可區分性迫使行為相同。永遠等待雖可避免答錯，卻會違反可用性。</p></div>
         </article>
         <article class="block">
             <span class="n" aria-hidden="true">07</span>
-            <div><h3>把系統切分成各自不同保證的部分</h3><p>實務上最常見的設計，是把服務切成多個各自選擇取捨的元件，於是整體既不保證一致性也不保證可用性，但每一部分都恰好得到它需要的東西。論文列出五種切分軸：資料切分，購物車與商品庫存可以略為過時，但結帳、帳務與出貨紀錄必須強一致；操作切分，讀取維持高可用而寫入在網路分割時可能無法回應，Yahoo 的 PNUTS 就對不同類型的讀寫給出不同保證；功能切分，同一個應用可以用 Chubby 管鎖、用 DNS 做命名、再用另一個子服務做內容遞送；使用者切分，Craigslist 把伺服器分成美東與美西兩座資料中心，讓多數使用者打到在地既一致又可用的副本；階層式切分則把上述手法反覆套用，越靠近葉節點可用性越好、越靠近根節點一致性越弱。註腳點出一個陷阱：若每個讀取都必定回應、每個寫入都必須一致，那麼只要有一台伺服器當機，所有寫入操作就必然變成無回應。</p></div>
+            <div><h3>改變時序模型</h3><p>論文接著加入部分同步並分析額外時序知識所容許的結果。任何可行組合都以更強假設或削弱某項性質為條件。</p></div>
         </article>
     </div>
 </section>
@@ -158,12 +158,12 @@
     <h2>論文證明了什麼 <em>— 量測數據與證明</em></h2>
     <div class="panel panel-tint-green">
         <ul class="tick t-green">
-            <li><span>核心定理是證明出來的，不是量測出來的：在會發生通訊故障的網路中，沒有任何 web service 能實作出保證每個請求都有回應的 atomic read/write shared memory。其假設恰好是：以 sequential specification 定義且操作具 atomicity、可用性定義為最終回應、以及連線可能延遲或永久丟棄訊息。</span></li>
-            <li><span>更強的推論是同樣的失敗在完全沒有訊息遺失時也會發生：在非同步模型下，行程對送達時間沒有先驗上界，於是存在完全沒有網路分割的執行，其中一台維持可用的伺服器回出不一致的答案——因此即使沒有網路分割，一致性同樣無法保證。</span></li>
-            <li><span>論文引用 FLP 作為故障模型更弱的鄰近結果：在完全沒有網路分割、僅有一個身分未知的行程可能當機的系統中，共識不可解；而且對任何保證 agreement 與 validity 的協定，都存在一條完全無故障、演算法卻永不終止的執行。</span></li>
-            <li><span>同步性的界限是量化的。在完全同步的系統中，若最多 f 台伺服器可能當機，共識需要 f+1 輪；在最終同步模型下，Dutta 與 Guerraoui 證明至少需要 f+2 輪的同步視窗，Alistarh 等人則證明 f+2 輪也已足夠。</span></li>
-            <li><span>容錯能力隨時序模型劇烈變化：同步系統可在任意多台當機下解出共識，非同步系統連一台當機都無法解，而最終同步系統只有在 n 台伺服器中當機數少於 n/2 時才可解——一旦達到或超過 n/2，一個與 CAP 類似的分割論證就讓不可能性重新成立。</span></li>
-            <li><span>一致性光譜同樣有緊界：允許最多 k 個相異輸出的 k-set agreement，可解的充分必要條件是最多 k-1 個行程當機；而在有 t 個故障的同步系統中，恰好需要且足夠 floor(t/k)+1 輪。</span></li>
+            <li><span>主要結果是非同步網路模型中的形式不可能性證明，而非實驗效能主張。</span></li>
+            <li><span>反例只需要一次已完成寫入、一次較晚讀取，以及遺失將寫入值帶過網路分割的訊息。</span></li>
+            <li><span>對讀取端而言，寫入不同值的兩條執行不可區分；但 atomic consistency 卻要求不同答案。</span></li>
+            <li><span>證明允許實作採取任意內部行為；矛盾來自三項必要性質，而非某個特定協定。</span></li>
+            <li><span>可用性採刻意最低限度的定義——每個非故障節點最終回應——因此違反它不能歸咎於過於嚴格的延遲上界。</span></li>
+            <li><span>論文另行研究部分同步模型，以找出額外時序假設如何改變可行性。</span></li>
         </ul>
     </div>
 </section>
@@ -172,48 +172,48 @@
     <h2>限制與取捨 <em>— 論文自承的，以及後來被發現的</em></h2>
     <div class="panel panel-tint-yellow">
         <ul class="tick t-yellow">
-            <li><span>論文自承範圍是刻意收窄的。它以簡化為由，只分析具 sequential specification 且操作為 atomic 的簡單服務；瑣碎服務直接排除在外，而具交易語意或無法以 sequential specification 描述的服務，則只被宣稱面臨同樣取捨，未加分析。</span></li>
-            <li><span>論文自承其可用性定義弱於任何人真正想要的：它只要求最終有回應，同時又指出實務上拖得夠久的回應跟永遠不回應一樣糟。因此定理對延遲隻字未提，而延遲恰恰是生產環境設計真正在調的那條軸。</span></li>
-            <li><span>論文自承它所建議的切分策略缺乏乾淨的形式化刻畫：切分後的系統究竟提供什麼保證往往並不清楚，因為這取決於個別應用與具體的切分方式，並明言更深入理解這類切分方案仍是未解問題。</span></li>
-            <li><span>論文自承 CAP 的故障模型涵蓋不了當時正在成長的威脅：denial-of-service 攻擊無法單純被建模成網路分割，伺服器遭惡意入侵需要另一套對取捨的理解，而無線網路呈現的是不可預測的訊息遺失與變動極大的延遲，而非當初催生 CAP 的那種每幾分鐘變動一次的半穩定分割。</span></li>
-            <li><span>後續研究則沿著同一個缺口繼續推進。Brewer 本人在同年同一刊物上的回顧文章主張三選二的框架具誤導性，且網路分割其實罕見到讓真正的設計問題變成「分割期間與分割之後該怎麼辦」；Abadi 的 PACELC 則補上了 CAP 完全沒談的 else-latency 軸——即使網路完全健康，複寫系統仍要在一致性與延遲之間付出代價。</span></li>
+            <li><span>定理針對 read/write object 的 atomic consistency；它不直接刻畫交易、應用不變量或每一種較弱的一致性模型。</span></li>
+            <li><span>可用性只指非故障節點最終回應，未規定實用延遲、錯誤回應或回傳資料的新鮮度。</span></li>
+            <li><span>證明以訊息遺失建模網路分割，並未提供相關性當機、Byzantine 故障或分割癒合後復原的分類。</span></li>
+            <li><span>結果是定性的：它不替系統選設計點、不量測停機機率，也不量化陳舊資料與阻塞操作的商業成本。</span></li>
+            <li><span>部分同步設定中的正面結果仰賴明列的時序與故障假設，不應被解讀為在原始非同步模型中同時滿足三項性質。</span></li>
         </ul>
     </div>
 </section>
 
 <section class="sec" id="legacy">
     <h2>它後來變成什麼 <em>— 繼承這個想法的系統</em></h2>
-    <div class="panel panel-tint-blue"><p class="lead">2002 年 Gilbert 與 Lynch 的證明，等於給了 NoSQL 世代放棄強一致性的正當性，而這篇 2012 年的回顧則是那道更正：它用安全性對存活性的框架取代三選二的口號，而這正是今日教學這個結果的標準方式。它描述的兩條分支在後續系統中清晰可見——Dynamo、Cassandra 與 Riak 走盡力而為的一致性，配上 quorum、hinted handoff 乃至後來的 CRDT；Chubby、ZooKeeper、etcd、Spanner 與 CockroachDB 則走保證一致性，用 Paxos 或 Raft，並接受少數側分割時不可用。文中的最終同步一節，就是這些共識系統實際假設的模型；而「最弱 failure detector Omega 本質上就是 leader 選舉」這個觀察，正是 Raft 的 term leader 或 Multi-Paxos 的 distinguished proposer 在做的事。事後看來最具預測力的是切分那一節：以操作或以請求為單位選擇一致性，如今已是標準的產品介面，體現在 DynamoDB 的最終一致與強一致讀取、Cassandra 的每查詢一致性層級、Cosmos DB 的五種具名一致性層級，以及 PNUTS 自己的 per-record timeline consistency。它透過 conit 與 k-set agreement 所整理的量化中間地帶，後來延續成 CRDT、CALM 定理與 coordination avoidance 等研究，追問的都是同一個問題：不做協調到底還能留下多少一致性。它與 Brewer 的 CAP Twelve Years Later 及 Abadi 的 PACELC 幾乎同時問世，標記了整個領域停止爭論該挑哪兩個字母、轉而認真設計分割復原行為的那個時刻。</p></div>
+    <div class="panel panel-tint-blue"><p class="lead">這篇論文把 Brewer 猜想轉化為今日稱為 CAP 的形式化結果。它最持久的貢獻是明確模型與不可區分性證明：網路分割下，linearizable 操作可能必須等待；被要求回應的操作則可能缺少維持 linearizability 所需的資訊。後續系統雖暴露出更細緻的一致性與可用性選項，仍應依本文實際證明的定義與故障模型評估，而不是套用寬鬆的「三選二」口號。</p></div>
 </section>
 
 <section class="sec" id="quotes">
     <h2>論文原文 <em>— 逐字引用</em></h2>
     <blockquote class="quote">
-        <p>“In a network subject to communication failures, it is impossible for any web service to implement an atomic read/write shared memory that guarantees a response to every request.”</p>
-        <footer>§2</footer>
+        <p>“It is impossible in the asynchronous network model to implement a read/write data object that guarantees the following properties: Availability and atomic consistency, in all fair executions (including those in which messages are lost).”</p>
+        <footer>定理 1</footer>
     </blockquote>
     <blockquote class="quote">
-        <p>“Thus it is even impossible to guarantee consistency when there are no partitions, and return a bad (inconsistent) answer only when partitions occur.”</p>
-        <footer>§2</footer>
+        <p>“In this note, we prove Brewer&#x27;s conjecture in the asynchronous network model, and then discuss solutions to this dilemma in the partially synchronous model.”</p>
+        <footer>摘要</footer>
     </blockquote>
     <blockquote class="quote">
-        <p>“The CAP Theorem, in this light, is simply one example of the fundamental fact that you cannot achieve both safety and liveness in an unreliable distributed system.”</p>
-        <footer>§1</footer>
+        <p>“When a partition occurs, it is impossible to provide both consistent data and availability.”</p>
+        <footer>§3</footer>
     </blockquote>
 </section>
 
 <section class="sec" id="terms">
     <h2>術語 <em>— 依本篇論文的用法</em></h2>
     <dl class="terms">
-        <div class="term"><dt>Consistency（一致性）</dt><dd>在本文中指語意由 sequential specification 給定的服務具備 atomicity：每個回應相對於先前的操作都是正確的，彷彿所有請求都由一台集中式伺服器依序處理。它是一個安全性性質，並不是 ACID 裡的那個 C。</dd></div>
-        <div class="term"><dt>Availability（可用性）</dt><dd>要求每個請求最終都會收到回應，且對耗時不設任何上界。它是一個存活性性質；論文也指出這刻意比實務需求更弱，因為拖得夠久的回應跟沒有回應一樣沒用。</dd></div>
-        <div class="term"><dt>Partition tolerance（分割容錯）</dt><dd>不是服務提供的保證，而是它所處環境的性質：伺服器之間的通訊不可靠，訊息可能被延遲、有時永久遺失，伺服器也可能被切成彼此無法通訊的群組。</dd></div>
-        <div class="term"><dt>Safety property（安全性性質）</dt><dd>宣稱壞事永遠不會發生的性質，必須在每條執行的每個時點都成立。一致性要求幾乎都是安全性性質，共識中的 agreement 與 validity 條件亦然。</dd></div>
-        <div class="term"><dt>Liveness property（存活性性質）</dt><dd>宣稱好事終究會發生的性質；它不限制任何單一時點，只規定執行持續得夠久之後必然出現什麼。可用性與共識的 termination 條件就是論文舉的例子。</dd></div>
-        <div class="term"><dt>Atomic（sequential specification）</dt><dd>若對每個操作而言，在其請求與回應之間存在某個瞬間、該操作看起來就在那一刻發生，這個服務就是 atomic 的。sequential specification 則是用來判斷那個瞬間的參照定義：一台集中式伺服器，一次處理一個請求。</dd></div>
-        <div class="term"><dt>Eventual synchrony（最終同步）</dt><dd>Dwork、Lynch 與 Stockmeyer 的部分同步模型：網路可以在同步與非同步期間之間交替，但最終會穩定下來並維持同步夠久，久到足以解出共識。論文指出大多數實務共識實作都以這個模型為目標。</dd></div>
-        <div class="term"><dt>Failure detector Omega</dt><dd>由 Chandra、Hadzilacos 與 Toueg 確立，是在非同步且可能當機的系統中足以解出共識的最弱 oracle。它本質上封裝了一個 leader 選舉服務，這也是為什麼真實協定都以 master 或 primary 為核心。</dd></div>
-        <div class="term"><dt>k-set agreement</dt><dd>共識的鬆弛版本：各行程整體最多可以輸出 k 個相異值，validity 與 termination 條件不變。1-set agreement 就是共識，n-set agreement 則是瑣碎的；k-set agreement 可解的充分必要條件是最多 k-1 個行程當機。</dd></div>
+        <div class="term"><dt>Atomic consistency</dt><dd>read/write object 必須看似在 invocation 與 response 之間某一瞬間執行每個操作，且順序符合真實時間的先後。</dd></div>
+        <div class="term"><dt>Availability</dt><dd>非故障節點收到的每個請求最終都必須得到回應，即使執行中發生訊息遺失。</dd></div>
+        <div class="term"><dt>Partition tolerance</dt><dd>即使網路在元件之間任意遺失訊息，實作仍須符合它所宣稱的規格。</dd></div>
+        <div class="term"><dt>Read/write data object</dt><dd>證明使用的簡單複寫抽象：客戶端寫入值並在之後讀值，且操作受 atomic 語意約束。</dd></div>
+        <div class="term"><dt>非同步網路</dt><dd>訊息延遲與行程相對速度沒有已知上界的模型；模型允許訊息延遲或遺失。</dd></div>
+        <div class="term"><dt>不可區分執行</dt><dd>對某節點而言，本地狀態與收到訊息完全相同的執行；即使正確性要求不同結果，該節點仍被迫採取相同行為。</dd></div>
+        <div class="term"><dt>Fair execution</dt><dd>符合模型公平條件的執行；定理 1 要求 availability 與 atomic consistency 在所有 fair execution（包含訊息遺失）中成立。</dd></div>
+        <div class="term"><dt>部分同步模型</dt><dd>對部分處理或通訊設定時序上界的較強模型；論文藉此找出可行的折衷。</dd></div>
+        <div class="term"><dt>網路分割</dt><dd>把節點隔成多個元件的通訊故障，使一個元件產生的資訊可能無法抵達另一個元件。</dd></div>
     </dl>
 </section>
 
