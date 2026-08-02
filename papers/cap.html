@@ -239,28 +239,36 @@
 </div>
 
 <aside class="paper-aside">
-    <div class="side-panel">
-        <h2>On this page</h2>
-        <ul class="toc">
-            <li><a href="#tldr">In one breath</a></li>
-            <li><a href="#context">Before this paper</a></li>
-            <li><a href="#problem">The problem</a></li>
-            <li><a href="#ideas">Core ideas</a></li>
-            <li><a href="#mechanics">How it works</a></li>
-            <li><a href="#evidence">What the paper showed</a></li>
-            <li><a href="#limits">Limits and trade-offs</a></li>
-            <li><a href="#legacy">What it became</a></li>
-            <li><a href="#quotes">In the paper’s words</a></li>
-            <li><a href="#terms">Vocabulary</a></li>
-            <li><a href="#timeline">On the timeline</a></li>
-        </ul>
-    </div>
-    <div class="side-panel">
-        <h2>Elsewhere</h2>
-        <div class="side-links">
-            <a class="ext" href="https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer2.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
-            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
-            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+    <button class="toc-toggle" id="tocToggle" type="button" aria-expanded="false" aria-controls="tocBody">
+        <span>On this page</span>
+        <span class="toggle-icon" aria-hidden="true">▼</span>
+    </button>
+    <div class="toc-body" id="tocBody">
+        <div>
+            <div class="side-panel">
+                <h2>On this page</h2>
+                <ul class="toc">
+                    <li><a href="#tldr">In one breath</a></li>
+                    <li><a href="#context">Before this paper</a></li>
+                    <li><a href="#problem">The problem</a></li>
+                    <li><a href="#ideas">Core ideas</a></li>
+                    <li><a href="#mechanics">How it works</a></li>
+                    <li><a href="#evidence">What the paper showed</a></li>
+                    <li><a href="#limits">Limits and trade-offs</a></li>
+                    <li><a href="#legacy">What it became</a></li>
+                    <li><a href="#quotes">In the paper’s words</a></li>
+                    <li><a href="#terms">Vocabulary</a></li>
+                    <li><a href="#timeline">On the timeline</a></li>
+                </ul>
+            </div>
+            <div class="side-panel">
+                <h2>Elsewhere</h2>
+                <div class="side-links">
+                    <a class="ext" href="https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer2.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+                    <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+                    <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+                </div>
+            </div>
         </div>
     </div>
 </aside>
@@ -287,6 +295,27 @@
         if (wantsZh !== isZh) {
             location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
         }
+    });
+})();
+
+// Compact widths (<=1080px) lift this sidebar above the prose and fold it
+// behind a toggle, so a long paper opens on its table of contents instead of
+// pushing eleven sections' worth of links between you and the text.
+(function () {
+    var toggle = document.getElementById('tocToggle');
+    var body = document.getElementById('tocBody');
+    if (!toggle || !body) return;
+    toggle.addEventListener('click', function () {
+        var open = body.classList.toggle('open');
+        toggle.classList.toggle('open', open);
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    // Tapping a section closes it again, so the jump lands on the section.
+    body.addEventListener('click', function (e) {
+        if (!e.target.closest('.toc a')) return;
+        body.classList.remove('open');
+        toggle.classList.remove('open');
+        toggle.setAttribute('aria-expanded', 'false');
     });
 })();
 

@@ -146,6 +146,35 @@ html[lang^="zh"] .hero h1 { line-height: 1.14; letter-spacing: -0.005em; }
     letter-spacing: .06em; text-transform: uppercase; color: var(--muted2);
 }
 
+/* ============ Collapsibles (compact widths) ============
+   Two things fold away on narrow screens, both on the same mechanism as the
+   timeline site: the index's filter bar (which is sticky, so a stacked search +
+   two selects + reset would eat most of a phone screen) and each paper's
+   sidebar (which carries the TOC). A grid whose single row animates between
+   0fr and 1fr gives a height transition without hard-coding a max-height. */
+.nav-bar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 10px 0; }
+.filter-toggle, .toc-toggle {
+    display: none; width: 100%;
+    border: 2px solid var(--line); background: var(--paper); color: var(--ink);
+    padding: 11px 14px; cursor: pointer;
+    font: inherit; font-size: 12.5px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase;
+    align-items: center; justify-content: space-between;
+    box-shadow: 3px 3px 0 var(--shadow);
+}
+html[lang^="zh"] .filter-toggle, html[lang^="zh"] .toc-toggle { text-transform: none; letter-spacing: .04em; }
+.filter-toggle:hover, .toc-toggle:hover { background: var(--tint-blue); }
+.filter-toggle:focus-visible, .toc-toggle:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.filter-toggle .toggle-icon, .toc-toggle .toggle-icon {
+    display: inline-block; font-size: .8rem; transition: transform .25s ease;
+}
+.filter-toggle.open .toggle-icon, .toc-toggle.open .toggle-icon { transform: rotate(180deg); }
+.filter-body, .toc-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .3s ease; }
+.toc-body > div { display: grid; gap: 14px; }
+@media (prefers-reduced-motion: reduce) {
+    .filter-body, .toc-body { transition: none; }
+    .filter-toggle .toggle-icon, .toc-toggle .toggle-icon { transition: none; }
+}
+
 /* ============ Controls (index) ============ */
 .controls-wrap {
     position: sticky; top: 0; z-index: 20;
@@ -368,12 +397,35 @@ mark { background: var(--yellow); color: var(--ink); padding: 0 .12em; }
 
 @media (max-width: 1080px) {
     .paper-layout { grid-template-columns: 1fr; gap: 0; }
-    .paper-aside { position: static; margin-bottom: 24px; }
+    /* order:-1 lifts the sidebar above the prose — the TOC is what you want at
+       the top of a long paper, and in source order it trails the body so the
+       desktop grid can put it in the right-hand column. */
+    .paper-aside { position: static; order: -1; margin-bottom: 24px; }
     .toc { grid-template-columns: repeat(auto-fill, minmax(150px,1fr)); display: grid; }
+    .toc-toggle { display: flex; }
+    .toc-body { grid-template-rows: 0fr; }
+    .toc-body.open { grid-template-rows: 1fr; }
+    /* Clipping the collapsed rows would cut the panels' offset shadows too, so
+       the wrapper keeps a few pixels of room for them. */
+    .toc-body > div { overflow: hidden; padding: 0 4px 4px 0; }
+    /* The toggle already says "On this page"; the panel repeating it directly
+       underneath reads as a stutter. "Elsewhere" keeps its heading. */
+    .toc-body .side-panel:first-child > h2 { display: none; }
 }
 @media (max-width: 980px) {
     .stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
     .controls { grid-template-columns: 1fr; }
+    .nav-bar { justify-content: space-between; }
+    .nav-bar .filter-toggle { flex: 1; width: auto; }
+    .filter-toggle { display: flex; }
+    .filter-body { grid-template-rows: 0fr; }
+    .filter-body.open { grid-template-rows: 1fr; }
+    .filter-body > div { overflow: hidden; padding: 0 4px 4px 0; }
+}
+@media (min-width: 981px) {
+    /* The language switch is moved into .chips (next to the Timeline link) by
+       JS at this width, so the nav bar has nothing left to show. */
+    .nav-bar { padding: 0; }
 }
 @media (max-width: 640px) {
     .stats { grid-template-columns: 1fr; }

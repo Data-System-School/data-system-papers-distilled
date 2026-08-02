@@ -235,28 +235,36 @@
 </div>
 
 <aside class="paper-aside">
-    <div class="side-panel">
-        <h2>本頁內容</h2>
-        <ul class="toc">
-            <li><a href="#tldr">一口氣講完</a></li>
-            <li><a href="#context">在這篇論文之前</a></li>
-            <li><a href="#problem">問題</a></li>
-            <li><a href="#ideas">核心概念</a></li>
-            <li><a href="#mechanics">運作方式</a></li>
-            <li><a href="#evidence">論文證明了什麼</a></li>
-            <li><a href="#limits">限制與取捨</a></li>
-            <li><a href="#legacy">它後來變成什麼</a></li>
-            <li><a href="#quotes">論文原文</a></li>
-            <li><a href="#terms">術語</a></li>
-            <li><a href="#timeline">在時間軸上的位置</a></li>
-        </ul>
-    </div>
-    <div class="side-panel">
-        <h2>其他連結</h2>
-        <div class="side-links">
-            <a class="ext" href="https://www.cs.cornell.edu/projects/ladis2009/papers/lakshman-ladis2009.pdf" target="_blank" rel="noopener noreferrer">閱讀原始論文 PDF</a>
-            <a class="ext" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">時間軸</a>
-            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+    <button class="toc-toggle" id="tocToggle" type="button" aria-expanded="false" aria-controls="tocBody">
+        <span>本頁目錄</span>
+        <span class="toggle-icon" aria-hidden="true">▼</span>
+    </button>
+    <div class="toc-body" id="tocBody">
+        <div>
+            <div class="side-panel">
+                <h2>本頁內容</h2>
+                <ul class="toc">
+                    <li><a href="#tldr">一口氣講完</a></li>
+                    <li><a href="#context">在這篇論文之前</a></li>
+                    <li><a href="#problem">問題</a></li>
+                    <li><a href="#ideas">核心概念</a></li>
+                    <li><a href="#mechanics">運作方式</a></li>
+                    <li><a href="#evidence">論文證明了什麼</a></li>
+                    <li><a href="#limits">限制與取捨</a></li>
+                    <li><a href="#legacy">它後來變成什麼</a></li>
+                    <li><a href="#quotes">論文原文</a></li>
+                    <li><a href="#terms">術語</a></li>
+                    <li><a href="#timeline">在時間軸上的位置</a></li>
+                </ul>
+            </div>
+            <div class="side-panel">
+                <h2>其他連結</h2>
+                <div class="side-links">
+                    <a class="ext" href="https://www.cs.cornell.edu/projects/ladis2009/papers/lakshman-ladis2009.pdf" target="_blank" rel="noopener noreferrer">閱讀原始論文 PDF</a>
+                    <a class="ext" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">時間軸</a>
+                    <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+                </div>
+            </div>
         </div>
     </div>
 </aside>
@@ -283,6 +291,27 @@
         if (wantsZh !== isZh) {
             location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
         }
+    });
+})();
+
+// Compact widths (<=1080px) lift this sidebar above the prose and fold it
+// behind a toggle, so a long paper opens on its table of contents instead of
+// pushing eleven sections' worth of links between you and the text.
+(function () {
+    var toggle = document.getElementById('tocToggle');
+    var body = document.getElementById('tocBody');
+    if (!toggle || !body) return;
+    toggle.addEventListener('click', function () {
+        var open = body.classList.toggle('open');
+        toggle.classList.toggle('open', open);
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    // Tapping a section closes it again, so the jump lands on the section.
+    body.addEventListener('click', function (e) {
+        if (!e.target.closest('.toc a')) return;
+        body.classList.remove('open');
+        toggle.classList.remove('open');
+        toggle.setAttribute('aria-expanded', 'false');
     });
 })();
 
