@@ -159,7 +159,7 @@
     <div class="panel panel-tint-green">
         <ul class="tick t-green">
             <li><span>對標準基準測試的統計顯示聚合是普遍需求而非特例：TPC-D 的 16 個查詢中有 27 個聚合與 15 個 GROUP BY，其中包含一個 6 維與三個 3 維的 GROUP BY；AS3AP 的 23 個查詢中有 20 個聚合；Wisconsin 的 18 個查詢中有 3 個聚合與 2 個 GROUP BY；連 OLTP 基準測試 TPC-C 的 18 個查詢中都有 4 個聚合。</span></li>
-            <li><span>cube 的大小是 N 個維度上 (Ci + 1) 的乘積：2 個車款、3 個年份、3 種顏色的 18 列 SALES 表，會產生 3 x 4 x 4 共 48 列的 cube。若每個維度基數都是 4，4 維 cube 比基底 GROUP BY 大 2.4 倍；但真實基數往往是數十到數百，因此 cube 通常只比核心大一點點，而 N 維 roll-up 更是只多出 N 列。</span></li>
+            <li><span>cube 的大小是 N 個維度上 (Ci + 1) 的乘積：2 個車款、3 個年份、3 種顏色的 18 列 SALES 表，會產生 3 x 4 x 4 共 48 列的 cube。若每個維度基數都是 4，4 維 cube 比基底 GROUP BY 大 2.4 倍；但真實基數往往是數十到數百，因此 cube 通常只比核心大一點點，而 N 維 roll-up 則只多出 N 個超級聚合分組層級。</span></li>
             <li><span>用傳統 SQL 表達六維交叉分析，需要 64 個不同 GROUP BY 運算子的 64 路 UNION；而且這種結果複雜到無法進行最佳化分析，多數 SQL 系統只能掃描資料 64 次、排序或雜湊 64 次。</span></li>
             <li><span>樸素的 cube 演算法在基數為 T 的基底資料表上會呼叫 Iter T x 2^N 次，再對每個 cube 格子各呼叫一次 Final；改由核心 group-by 推算超級聚合，可把呼叫次數約略降低 T 倍。</span></li>
             <li><span>三分法連同其條件都被明確寫出：distributive 指存在 G 使 F({Xij}) = G({F({Xij | i = 1..I}) | j = 1..J})，COUNT、SUM、MIN、MAX 皆成立，其中 COUNT 對應的 G 是 SUM；algebraic 指存在固定大小的 M-tuple 值函式 G 與收尾函式 H，涵蓋平均值、標準差、MaxN、MinN 與質心；holistic 指不存在常數 M 能界定子聚合狀態，如中位數、眾數與 rank，論文對這一類也坦承不知有比 2^N 演算法更好的方法。</span></li>

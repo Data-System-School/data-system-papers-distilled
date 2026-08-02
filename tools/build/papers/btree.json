@@ -75,7 +75,7 @@
       "The height of a page tree holding I keys is bounded on both sides: h is at least log base (2k+1) of (I+1) and at most 1 + log base (k+1) of ((I+1)/2) for I >= 1, with h = 0 for the empty index; these bounds are called sharp, so retrieval cost is logarithmic by construction and not by assumption.",
       "With the chosen k = 60 (120 entries per page), Figure 9 tabulates the reach of each height: height 1 holds 1 to 120 keys, height 2 holds 121 to 14,640, height 3 holds 7,441 to 1,771,560, and height 4 holds 453,961 to 214,358,880, so million-key indices are three or four page fetches deep.",
       "Update costs are bounded per operation: insertion needs f_min = h fetches and w_min = 1 write, worst case f_max = h and w_max = 2h+1; deletion needs at best f = h and w = 1, worst case f_max = 2h-1 and w_max = h+1; for a pure insertion process the average is f_a = h with w_a < 1 + 2/k, and for a pure deletion process f_a < h + 1 + 1/k with w_a < 4 + 2/k.",
-      "Mixed workloads are shown to be genuinely worse: alternately deleting and inserting key 9 between the trees of Figures 2 and 5 forces the maximum cost on every single operation (f = 5 = 2h-1 and w = 5 = 2h+1 in the concrete example), yet the paper bounds this interference at a factor of at most 3 relative to pure insertion or pure deletion.",
+      "Mixed workloads are shown to be genuinely worse: alternately deleting and inserting key 9 between the trees of Figures 2 and 5 forces the maximum cost on every single operation, yet the paper bounds this interference at a factor of at most 3 relative to pure insertion or pure deletion.",
       "The overflow optimization is measured, not just argued: with 120 elements per page and 5,000 uniformly random insertions, storage utilization was 67.1% without overflow (E5) and 86.7% with it (E6); key-sequential insertion of 10,000 elements reached 99.2% (E2) and of 100,000 elements 99.8% (E10), settling to 82.1% after subsequent random insertions, deletions and retrievals.",
       "End-to-end throughput on an IBM 360/44 with a 2311 disc (about 50 ms average access delay, about 90 microseconds transfer per index element): an index of 15,000 keys was maintained at an average of 9 retrievals, insertions and deletions per second and one of 100,000 keys at at least 4 per second, and the analysis projects at least 2 transactions per second for an index of 1,500,000 keys."
     ],
@@ -215,7 +215,7 @@
       "含 I 個鍵的頁樹高度有雙向界限：對 I >= 1，h 至少是 log_(2k+1)(I+1)，至多是 1 + log_(k+1)((I+1)/2)，空索引時 h = 0；論文稱這組界限是緊的，因此查詢成本的對數性質是由結構本身保證，而非靠假設。",
       "以選定的 k = 60（每頁 120 筆項目）為例，Figure 9 列出各高度所能涵蓋的索引大小：高度 1 為 1 到 120 個鍵，高度 2 為 121 到 14,640，高度 3 為 7,441 到 1,771,560，高度 4 為 453,961 到 214,358,880；也就是說百萬級索引只有三到四次讀頁的深度。",
       "更新成本逐項有界：插入最少 f_min = h 次讀取、w_min = 1 次寫入，最壞為 f_max = h、w_max = 2h+1；刪除最好是 f = h、w = 1，最壞為 f_max = 2h-1、w_max = h+1；純插入過程的平均是 f_a = h、w_a < 1 + 2/k，純刪除過程則是 f_a < h + 1 + 1/k、w_a < 4 + 2/k。",
-      "混合工作負載確實比較差：在 Figure 2 與 Figure 5 的兩棵樹之間交替刪除與插入鍵 9，會讓每一次操作都落在最大成本上（該具體例子中 f = 5 = 2h-1、w = 5 = 2h+1）；即便如此，論文仍證明這種交互干擾相對於純插入或純刪除，至多讓效能劣化 3 倍。",
+      "混合工作負載確實比較差：在 Figure 2 與 Figure 5 的兩棵樹之間交替刪除與插入鍵 9，會讓每一次操作都落在最大成本上；即便如此，論文仍證明這種交互干擾相對於純插入或純刪除，至多讓效能劣化 3 倍。",
       "上溢最佳化是實測而非只靠推論：每頁 120 個元素、5,000 次均勻隨機插入的條件下，不允許上溢的儲存利用率為 67.1%（E5），允許上溢則為 86.7%（E6）；依鍵值循序插入 10,000 個元素達到 99.2%（E2），循序插入 100,000 個元素達到 99.8%（E10），在後續的隨機插入、刪除與查詢之後穩定在 82.1%。",
       "在配備 2311 磁碟（平均存取延遲約 50 毫秒、每個索引元素傳輸約 90 微秒）的 IBM 360/44 上的端到端吞吐量：15,000 個鍵的索引維持在平均每秒 9 次查詢、插入與刪除，100,000 個鍵的索引則至少每秒 4 次；理論分析並推估 1,500,000 個鍵的索引仍可達到每秒至少 2 筆交易。"
     ],
