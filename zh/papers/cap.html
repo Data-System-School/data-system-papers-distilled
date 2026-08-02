@@ -28,7 +28,7 @@
     <nav class="crumbs" aria-label="breadcrumb">
         <a href="../index.html">論文精煉</a>
         <span class="sep">/</span>
-        <a href="../index.html#era-2">2000s</a>
+        <a href="../index.html?era=2000s#era-2">2000s</a>
         <span class="sep">/</span>
         <span>CAP 定理／Brewer 猜想的形式化</span>
     </nav>
@@ -298,24 +298,30 @@
     });
 })();
 
-// Compact widths (<=1080px) lift this sidebar above the prose and fold it
-// behind a toggle, so a long paper opens on its table of contents instead of
-// pushing eleven sections' worth of links between you and the text.
+// Compact widths (<=1080px) pin this sidebar to the top of the screen and hang
+// the panel off it, so the table of contents stays in reach at any scroll depth
+// and opening it floats over the prose instead of displacing it.
 (function () {
     var toggle = document.getElementById('tocToggle');
     var body = document.getElementById('tocBody');
     if (!toggle || !body) return;
-    toggle.addEventListener('click', function () {
-        var open = body.classList.toggle('open');
+    function setOpen(open) {
+        body.classList.toggle('open', open);
         toggle.classList.toggle('open', open);
         toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    toggle.addEventListener('click', function () {
+        setOpen(!body.classList.contains('open'));
     });
-    // Tapping a section closes it again, so the jump lands on the section.
-    body.addEventListener('click', function (e) {
-        if (!e.target.closest('.toc a')) return;
-        body.classList.remove('open');
-        toggle.classList.remove('open');
-        toggle.setAttribute('aria-expanded', 'false');
+    // Tapping a section closes it, so the jump lands on a page at rest. So does
+    // reaching for anything outside — the panel is floating over what you read.
+    document.addEventListener('click', function (e) {
+        var el = e.target;
+        if (!el || !el.closest) return;
+        if (el.closest('.toc a') || !el.closest('.paper-aside')) setOpen(false);
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') setOpen(false);
     });
 })();
 

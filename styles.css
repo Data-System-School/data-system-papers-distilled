@@ -170,6 +170,10 @@ html[lang^="zh"] .filter-toggle, html[lang^="zh"] .toc-toggle { text-transform: 
 .filter-toggle.open .toggle-icon, .toc-toggle.open .toggle-icon { transform: rotate(180deg); }
 .filter-body, .toc-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .3s ease; }
 .toc-body > div { display: grid; gap: 14px; }
+/* A deep link opens the filter panel during load. Animating it there is a lurch
+   on arrival, and it leaves the sticky bar mid-height exactly while the browser
+   is working out where an #era-N anchor should land. */
+.filter-body.no-anim, .toc-body.no-anim { transition: none; }
 @media (prefers-reduced-motion: reduce) {
     .filter-body, .toc-body { transition: none; }
     .filter-toggle .toggle-icon, .toc-toggle .toggle-icon { transition: none; }
@@ -212,6 +216,10 @@ input, select, button { font: inherit; }
 }
 
 /* ============ Index: era sections + paper grid ============ */
+/* The controls bar is sticky and edged with a 2px rule, and the era bands are
+   edged the same way — with nothing between them the first band fuses onto the
+   underside of the bar the moment it pins. Hold the list off it. */
+.index-main { padding-top: 26px; }
 .era-section { margin: 0 0 44px; }
 .era-heading {
     display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 18px;
@@ -396,21 +404,50 @@ mark { background: var(--yellow); color: var(--ink); padding: 0 .12em; }
 }
 
 @media (max-width: 1080px) {
-    .paper-layout { grid-template-columns: 1fr; gap: 0; }
+    /* Flex, not a one-column grid: the sidebar below pins itself with sticky,
+       and a grid item's sticky travel is capped at its own grid area — here a
+       row exactly as tall as the item, so it would never move. A flex item
+       sticks against the flex container instead, which spans the whole paper. */
+    .paper-layout { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
     /* order:-1 lifts the sidebar above the prose — the TOC is what you want at
        the top of a long paper, and in source order it trails the body so the
-       desktop grid can put it in the right-hand column. */
-    .paper-aside { position: static; order: -1; margin-bottom: 24px; }
+       desktop grid can put it in the right-hand column. Pinning it keeps the
+       toggle in reach at every scroll depth instead of only at the very top,
+       and align-self goes back to stretch: the desktop rule pins it to start so
+       the sticky column can hug its content, but on a single column that same
+       rule shrink-wraps the bar to the width of its longest link. */
+    .paper-aside {
+        position: sticky; top: 0; z-index: 30; order: -1;
+        align-self: stretch; margin-bottom: 24px;
+    }
     .toc { grid-template-columns: repeat(auto-fill, minmax(150px,1fr)); display: grid; }
     .toc-toggle { display: flex; }
-    .toc-body { grid-template-rows: 0fr; }
+    /* The panel hangs off the pinned toggle rather than sitting in flow, so
+       opening it floats the links over the prose instead of pushing 480px of
+       article down the page. That shove was what broke the links: the browser
+       aimed its smooth scroll at a section the collapse then slid out from
+       under it, landing a screen and a half past the heading you tapped. */
+    .toc-body {
+        position: absolute; top: 100%; left: 0; right: 0;
+        grid-template-rows: 0fr;
+    }
     .toc-body.open { grid-template-rows: 1fr; }
     /* Clipping the collapsed rows would cut the panels' offset shadows too, so
-       the wrapper keeps a few pixels of room for them. */
-    .toc-body > div { overflow: hidden; padding: 0 4px 4px 0; }
+       the wrapper keeps a few pixels of room for them, and carries the page
+       colour: floating over the prose, the seam between the two panels would
+       otherwise be a slot with someone's sentence running through it. Eleven
+       sections plus Elsewhere can outgrow a short viewport, hence the cap. */
+    .toc-body > div {
+        overflow: hidden; padding: 0 4px 4px 0; background: var(--bg);
+        max-height: calc(100vh - 72px);
+        max-height: calc(100dvh - 72px);
+    }
+    .toc-body.open > div { overflow-y: auto; }
     /* The toggle already says "On this page"; the panel repeating it directly
        underneath reads as a stutter. "Elsewhere" keeps its heading. */
     .toc-body .side-panel:first-child > h2 { display: none; }
+    /* Headings have to clear the pinned toggle when a link jumps to them. */
+    .sec { scroll-margin-top: 66px; }
 }
 @media (max-width: 980px) {
     .stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
