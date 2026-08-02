@@ -159,7 +159,7 @@
     <div class="panel panel-tint-green">
         <ul class="tick t-green">
             <li><span>這是一篇回憶錄而非實驗論文，因此它最主要的量尺是採用度：文中指出 PostgreSQL 是全世界最受歡迎的獨立開源資料庫系統，並在整體排名中位居第四，僅次於 Oracle、MySQL 與 MS SQL Server，且在 2017 與 2018 兩年都是全球成長最快的資料庫系統。</span></li>
-            <li><span>把 Postgres 系出同源的公司併購金額加總，超過 26 億美元的真實交易金額：Illustra 於 1997 年被 Informix 以估計 4 億美元收購、Netezza 被 IBM 收購時價值 17 億美元、Greenplum 於 2010 年被 EMC 以估計 3 億美元收購、Aster Data 於 2011 年被 Teradata 以 2.63 億美元收購，而 ParAccel 被 Actian 收購的金額未揭露，也就意味著金額並不重大。</span></li>
+            <li><span>Postgres 系出同源公司已揭露或可估算的併購金額合計超過 26 億美元：Illustra 於 1997 年被 Informix 以估計 4 億美元收購、Netezza 被 IBM 收購時價值 17 億美元、Greenplum 於 2010 年被 EMC 以估計 3 億美元收購、Aster Data 於 2011 年被 Teradata 以 2.63 億美元收購。ParAccel 也被 Actian 收購，但金額未揭露，因此不計入上述總額。</span></li>
             <li><span>架構的延續性是本文另一個量測：25 年後，PostgreSQL 的原始碼目錄結構、行程結構與資料結構，仍與約 1991 年的 Postgres 3.1 版本相近到——熟悉現行原始碼的開發者幾乎可以毫無障礙地在舊程式碼中穿梭。</span></li>
             <li><span>可擴展存取方法這一層至今仍在生產環境承重：PostgreSQL 的 B-tree、GiST、SP-GiST 與 Gin 索引都經由它提供，其中 GiST 支撐 PostGIS 地理資訊系統，Gin 支撐 PostgreSQL 內建的全文索引。</span></li>
             <li><span>Postgres 是第一個把使用者自訂函式的成本與選擇率記入資料庫目錄的 DBMS，而據此打造的昂貴述詞最佳化器完整保留了 System R 那套教科書式的動態規劃架構，只額外付出一小段排序成本來把 selection 排好。</span></li>
