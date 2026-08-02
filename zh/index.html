@@ -729,18 +729,6 @@
         toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
 
-    // A deep link like ?q=aries, or a paper crumb like ?era=2000s#era-2, lands
-    // with filters already applied. Leaving the panel shut would hide why the
-    // list looks short, so open it — instantly, so the sticky bar is already at
-    // its real height when the browser decides where the anchor lands.
-    if (location.search && new URLSearchParams(location.search).toString()) {
-        body.classList.add('no-anim', 'open');
-        toggle.classList.add('open');
-        toggle.setAttribute('aria-expanded', 'true');
-        void body.offsetHeight;
-        body.classList.remove('no-anim');
-    }
-
     var langSwitch = document.querySelector('.lang-switch');
     var navBar = document.querySelector('.nav-bar');
     var chips = document.querySelector('.chips');
