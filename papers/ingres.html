@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="A candid engineering retrospective on building INGRES: what a working relational DBMS actually cost, and which design choices were mistakes." />
+<meta property="og:title" content="Retrospection on a Database System — Papers Distilled" />
+<meta property="og:description" content="A candid engineering retrospective on building INGRES: what a working relational DBMS actually cost, and which design choices were mistakes." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/ingres.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Retrospection on a Database System — Papers Distilled" />
+<meta name="twitter:description" content="A candid engineering retrospective on building INGRES: what a working relational DBMS actually cost, and which design choices were mistakes." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>Retrospection on a Database System — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/ingres.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/ingres.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/ingres.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/ingres.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-0">1960s–1970s</a>
+        <span class="sep">/</span>
+        <span>INGRES research system</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Query processing</span>
+        <h1>Retrospection on a Database System</h1>
+        <p class="one-liner">A candid engineering retrospective on building INGRES: what a working relational DBMS actually cost, and which design choices were mistakes.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>Michael Stonebraker (University of California at Berkeley)</span></span>
+            <span class="fact"><b>Venue</b><span>ACM Transactions on Database Systems 5(2), June 1980, pp. 225-240</span></span>
+            <span class="fact"><b>Year</b><span>1972–1976</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://www.cs.cmu.edu/~natassa/courses/15-721/papers/p225-stonebraker.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/ingres.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/ingres.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">INGRES was one of the first relational database systems that really ran, and this paper is Stonebraker&#x27;s account of what it actually took to build it at Berkeley between 1973 and 1979. It traces three phases -- design seminars, a first implementation demonstrated to Ted Codd in barely working shape, and a multi-year rewrite to make the system efficient, reliable, and maintainable -- and then lists the decisions the author calls flat out mistakes. The technical core is a set of choices made for simplicity: system catalogs stored as ordinary relations, query modification for views, protection, and integrity, decomposition by tuple substitution down to one-variable queries, one QUEL statement as the transaction unit with coarse physical locks, and deferred update for crash recovery. Its most quoted claim is that the running war over data-model efficiency was largely beside the point: with a 400-millisecond fixed overhead per interaction imposed by five UNIX processes and run-time interpretation, INGRES managed about 2.5 interactions per second, and a network-model system in the same environment would have managed the same.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>By 1973 Codd&#x27;s relational model was several years old on paper and the standing objection was that it could not be made efficient. Stonebraker and Wong started reading the relational literature together, agreed they wanted an implementation, and admit they had no experience leading one -- neither had ever written a sizable computer program. They raised about $90,000 for hardware, incurring an obligation to deliver a geodata system for Berkeley&#x27;s Urban Economics Group, and picked UNIX because the software environment mattered more than the machine. That choice meant a PDP-11 with a 64K address space, a file system with a 16-megabyte file limit and 512-byte pages, and no concurrency control or crash recovery underneath them. IBM&#x27;s System R was being built in parallel and made the opposite call on several of these points, including writing its own file system under VM/370.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>The PDP-11&#x27;s 16-bit address space could not hold the system in one image, so INGRES had to be split into five cooperating UNIX processes (six in the Berkeley experimental version), and even a do-nothing interaction had to pass through eight of them.</span></li>
+            <li><span>Every interaction was parsed, validated against the system catalogs, and given an execution strategy at run time, including statements embedded in C programs through EQUEL, where the same simple update is typically executed over and over inside a loop.</span></li>
+            <li><span>Project goals expanded repeatedly -- concurrency control, crash recovery, and distributed databases were nowhere in the original design -- and each expansion forced large parts of the system to be rewritten.</span></li>
+            <li><span>The code had been built haphazardly by several people, each with a personal coding style, naming scheme, and library, so modules were unmaintainable by anyone but their original author and documentation was skipped because nothing was expected to survive.</span></li>
+            <li><span>UNIX supplied no concurrency control and no crash recovery for its file system, capped files at 16 megabytes, used a 512-byte page, and mapped logical to physical pages inefficiently.</span></li>
+            <li><span>Database administrators could not be relied on to make physical design decisions correctly: some never hashed the heavily and predictably accessed system catalogs, so their installations simply ran slower and slower without failing.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>System catalogs as ordinary relations</h3><p>The group first considered a specialized, non-relational structure for the data dictionary because it would be faster. They rejected it once they saw that a private access path for catalogs meant duplicated code and, worse, made it impossible to query the catalogs in QUEL. Storing metadata as ordinary relations gave them a data dictionary system for free and kept a single access-method layer for all data. The price shows up later in the paper: catalog interrogation at run time is roughly 100 milliseconds of the fixed per-interaction overhead, and users who never hash the catalogs pay for it forever.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Query modification</h3><p>Protection, integrity control, and views are all implemented by rewriting the user&#x27;s query before it is executed rather than by filtering results afterwards. A view definition, an authorization rule, and an integrity constraint are all just qualifications to be folded into the incoming QUEL query, so one mechanism in the parser covers three features and the query processor sees a single combined query it can optimize normally. The paper concedes the mechanism was pointed at the wrong object: protecting views, as in the System R authorization work, is cleaner than protecting base relations, and the author blames sheer dogma on his own part for not switching.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Decomposition by tuple substitution</h3><p>A multi-variable QUEL query is processed by rewriting it into simpler commands in QUEL itself, principally by substituting actual tuples for one variable so that the residual query has one fewer variable. The recursion bottoms out at a one-variable query, which is why the system has a distinct one-variable query processor as a level at all -- the layering follows the algorithm, not the other way round. Because everything stays inside the same language, the strategy was easy to implement and easy to optimize. Its blind spot is stated plainly: it cannot express the sort-both-relations-and-merge tactic that is sometimes best for a two-variable equijoin.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Interchangeable access methods</h3><p>From the start the design assumed several implementations of one access-method interface, all with the same calling conventions and interchangeable at will; five existed by the 1975 demo (heap, hash, compressed hash, index, compressed index). Users see nothing of the storage structure and, unlike some contemporary systems, are given no way to reach a lower level of the system, which is what makes physical data independence real rather than nominal. The cost is that the interface had to be frozen before anyone understood how restriction optimization would work, and it turned out not to be what was needed, and that utilities such as the ISAM loader had to break through the abstraction for performance.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>One QUEL statement as the transaction</h3><p>The team deliberated between a System R style locking subsystem, coarse physical locks on files or collections of files, and predicate locks, and settled the question on simplicity rather than power. Making a single QUEL statement the atomic unit means all needed resources can be demanded in advance, which sidesteps deadlock entirely; anything larger would have made that strategy impossible. Given that unit, the hunch that coarse physical locking would win was later confirmed by simulation studies of locking granularity. User experience supported the choice: locking the whole database would have been acceptable to most of their users.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Protection delegated to the operating system</h3><p>The database administrator owns every physical UNIX file holding a database, and the INGRES binary runs with the UNIX set-user-id facility so that it executes on behalf of any user with the DBA&#x27;s effective user id. This was, in the authors&#x27; view, the only way to guarantee that nobody but the DBA could touch a database except by running INGRES; any weaker scheme would let other programs tamper with the files directly. The guarantee therefore rests on the operating system rather than on the correctness of database code. It also forced structure elsewhere: because the terminal monitor lets users edit files directly, it had to be pushed out into a separate process to protect the rest of INGRES from it.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Performance is the operating system, not the data model</h3><p>The paper separates two measures of database performance: the overhead of small transactions, and the cost of one big query. The first, it argues, has nothing to do with the data model in a PDP-11 environment -- it is entirely system call cost, environment switches, and validity checking, so a network-oriented system running as five processes would also do 2.5 transactions per second. The second is somewhat model dependent but is still dominated by system call cost, operating system buffering and scheduling, output formatting, and how much tuning was done. The conclusion is that benchmarking two systems with different data models mostly measures their operating systems and their implementers.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Five processes and the eight-process path</h3><p>The shipped system runs as five UNIX processes and the Berkeley experimental system as six, with decomposition intended to run in parallel with the one-variable query processor and the utilities living in overlays. Processing even a do-nothing interaction moves control through eight processes, which means formatting eight messages, eight calls to the UNIX scheduler, and eight invocations of the pipe mechanism, contributing 150-175 of the 400 milliseconds of fixed overhead. Because code cannot be shared between processes, the access methods are physically duplicated in every process that needs them. Some of the messages carry the internal parse tree of a QUEL command, so the system needs a routine to linearize a tree-structured object into a pipe and its inverse to rebuild the tree on the other side -- where a procedure call would have passed a pointer.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Access methods over the UNIX file system</h3><p>Rather than write their own file system as System R did under VM/370, the team built access methods directly on UNIX files, to avoid duplicating operating system function and to keep the code easy to export. A hash bucket is exactly one 512-byte UNIX page, so a lookup always searches an entire page even when a single tuple is wanted. The original sizing assumption was that INGRES would never need more than 30 milliseconds to process a 512-byte page, roughly the time UNIX needs to fetch one from disk, so on the usual single-controller PDP-11 the system would always be I/O bound; measurement found significant CPU-bound cases instead, at which point per-page and per-tuple waste became visible. Two related inefficiencies were fixed -- an extra copy of a tuple in main memory, and manipulating whole tuples rather than the wanted fields -- but the page-sized hash bucket is called fundamental to the design and a mistake.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Decomposition and the one-variable query processor</h3><p>DECOMP takes the parsed QUEL query and reduces it to a sequence of one-variable queries, using tuple substitution to eliminate variables one at a time, and OVQP executes each single-relation query against whichever access method the relation currently uses. The two live in different UNIX processes, which is exactly why adding a new join tactic is expensive: recognizing that a two-variable equijoin should be done by sorting both relations on the join field and merging is described as not very hard, but implementing it would require restructuring the interface between the two query-processing processes. The first implementation did decomposition by brute force; it was improved substantially during the rewrite phase, and the parser, having become top-heavy from patches, was rewritten from scratch.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Concurrency control by coarse physical locks</h3><p>With one QUEL statement as the atomic operation, a command can claim all the resources it needs before it starts, so deadlock never arises and no waits-for graph is needed. Locks are coarse and physical -- on files or collections of files -- rather than fine-grained record locks or predicate locks, both of which were seriously considered and rejected as too much machinery for the setting. The choice was a hunch at the time and was afterwards validated by simulation experiments on locking granularity. In practice users never pushed back: the paper reports that whole-database locking would be an acceptable alternative for most of them.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Deferred update and crash recovery of the utilities</h3><p>All QUEL statements are routed through a deferred update facility, so a soft crash (one where the disk survives) during statement execution can be undone or completed cleanly. The hard case is a crash while a utility is running, because each utility does its own manipulation of the system catalogs in addition to its real work, and a half-finished utility can leave the catalogs inconsistent. The recovery design is a program that passes over the system catalogs once, or at most twice, finds every inconsistency regardless of which command was in flight, and then either backs that command out or runs it forward. Making such a scan possible required ironclad protocols governing exactly how each utility may touch the catalogs, and installing those protocols was a large amount of unglamorous work in the utility code.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>The EQUEL path and where the 400 milliseconds go</h3><p>EQUEL is a preprocessor that embeds QUEL in C; C was the only candidate host language because it alone supported the interprocess communication INGRES depends on. The interpreter was designed for ad hoc terminal interactions, so an EQUEL program&#x27;s statements are treated exactly like typed-in ones: parsed at run time, then checked against the catalogs to confirm the relation exists, the domains exist, and constants are of the right type or converted correctly. That validity checking costs roughly 100 milliseconds per interaction and the process traversal another 150-175, giving the 400-millisecond floor and a ceiling near 2.5 simple interactions per second. The interpreter also costs space: an EQUEL program&#x27;s working set is about 150 kbytes plus the program, which is punishing on small machines, and the stated fix is to convert INGRES to be alternatively compiled and interpreted.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>The prototype has a fixed overhead of about 400 milliseconds (400,000 instructions) per interaction, which limits throughput on simple statements to roughly 2.5 interactions per second regardless of how trivial the statement is.</span></li>
+            <li><span>That overhead breaks down into roughly 100 milliseconds of run-time validity checking against the system catalogs and 150-175 milliseconds of interprocess traffic across the eight-process control path.</span></li>
+            <li><span>The working set of an EQUEL program is about 150 kbytes plus the program itself, and because code cannot be shared across processes the access methods are duplicated in every process that needs them.</span></li>
+            <li><span>The design assumed INGRES would never need more than 30 milliseconds to process a 512-byte page -- about what UNIX takes to fetch one -- so it should always have been I/O bound on a single-controller PDP-11; in fact significant cases turned out to be CPU bound.</span></li>
+            <li><span>The system is about 500,000 bytes of source code, mostly undocumented apart from comments, supporting roughly 100 users at the time of writing (5-10 serious users plus about 90 casual ones, mostly universities), with 106 users cited elsewhere in the paper, many of them on PDP-11/34s and 11/40s.</span></li>
+            <li><span>In four years every piece of the system went through between two and five incarnations, roughly a major rewrite per year; the equivalent of one entire rewrite is attributed to the initial absence of coding conventions, while users reported building applications as much as ten times faster than originally anticipated.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>Conceded: making a hash bucket exactly one UNIX page means an entire 512-byte page is searched even to find one tuple, and unlike the extra in-memory tuple copy and whole-tuple manipulation (both fixed), the author calls this one fundamental to the design and a mistake.</span></li>
+            <li><span>Conceded: static, load-time index directories instead of B-tree style dynamic ones leave the DBA to rebuild directories periodically and to guess initial page fill factors, and overflow pages make buffer requirements unpredictable in an address space too small to hold them.</span></li>
+            <li><span>Conceded: decomposition cannot express sort-merge for a two-variable equijoin, and adding it would require redrawing the interface between the two UNIX processes that do query processing; likewise, protection is attached to base relations rather than views, which the author blames on his own dogma, and updates are silent, reporting only done without saying which or how many tuples changed.</span></li>
+            <li><span>Conceded: the whole system is interpreted, so repetitive parameterized statements issued from host-language programs pay full parse, validation, and optimization cost every time; the paper says the project was only then starting to convert INGRES to be alternatively compiled and interpreted.</span></li>
+            <li><span>Exposed by later work: the claim that data model choice matters far less than the operating system and implementation effort holds for 2.5-transaction-per-second PDP-11 systems but did not generalize -- System R&#x27;s compiled access plans and cost-based optimization became the industry norm precisely because they attack the overhead this paper treats as environmental; and the evidence base is one project with limited user experience, which the author flags himself by noting that the ultimate jury, real users, had not yet reported.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">INGRES became the second founding lineage of relational systems alongside System R, and this paper is the honest ledger of what that cost. The Berkeley code was commercialized as Ingres by Relational Technology Inc., later sold through Ingres Corporation and Computer Associates and eventually released as open source, while project alumni spread the design: Robert Epstein, one of its chief programmers, co-founded Britton Lee and then Sybase, whose engine Microsoft licensed as the basis of SQL Server, and Eric Allman, another chief programmer, wrote sendmail in the same environment. The Section 6 plans became Distributed INGRES and the MUFFIN database machine, early shared-nothing designs whose ideas carried into Gamma and today&#x27;s MPP engines. Stonebraker&#x27;s next Berkeley system, POSTGRES, was a direct answer to limits catalogued here and became PostgreSQL, which still implements views and row-level security through query rewriting descended from INGRES query modification. QUEL lost to SQL, but the paper&#x27;s other verdicts aged well: prepared and compiled statements are now standard, static ISAM directories lost to B-trees everywhere, and automatic physical design -- which the author says the project converted him to -- is now a product feature. The candid, number-backed system postmortem also became a genre, with Stonebraker&#x27;s later retrospectives, including What Goes Around Comes Around, as direct descendants.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“This paper describes the implementation history of the INGRES database system. It focuses on mistakes that were made in progress rather than on eventual corrections.”</p>
+        <footer>Abstract</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“In four years there were between two and five incarnations of all pieces of the system.”</p>
+        <footer>§3.2</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“In summary, I would allege that a comparison of two systems using different data models would result primarily in a test of the underlying operating system and the implementation skill (or man-years allowed) of the designers and only secondarily in a test of the data models.”</p>
+        <footer>§5.3</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>QUEL</dt><dd>INGRES&#x27;s data sublanguage, whose retrieval portion was loosely based on Codd&#x27;s DSL/Alpha but had no quantifiers. Its original punctuation-oriented syntax was scrapped in 1975 for a keyword-oriented one, the last significant change to the user language.</dd></div>
+        <div class="term"><dt>EQUEL</dt><dd>The preprocessor that embeds QUEL statements in C programs. C was the only viable host language because it alone allowed the interprocess communication INGRES needed to run.</dd></div>
+        <div class="term"><dt>Decomposition</dt><dd>The query processing strategy of rewriting a multi-variable QUEL command into simpler commands expressed in QUEL itself. It is elegant and easy to optimize, but cannot express a sort-merge equijoin.</dd></div>
+        <div class="term"><dt>Tuple substitution</dt><dd>The core step of decomposition: substitute actual tuples for one query variable so the remaining query has one fewer variable. Repeated substitution reduces any query to one-variable queries.</dd></div>
+        <div class="term"><dt>OVQP (one-variable query processor)</dt><dd>The module that executes a query over a single relation through whatever access method that relation uses. It exists as a distinct level of the system only because decomposition required such a level.</dd></div>
+        <div class="term"><dt>Query modification</dt><dd>Rewriting a user&#x27;s query at parse time to incorporate view definitions, protection qualifications, and integrity constraints. One mechanism thereby implements three features, and the optimizer sees a single ordinary query.</dd></div>
+        <div class="term"><dt>System catalogs</dt><dd>INGRES&#x27;s data dictionary, stored as ordinary relations so it can be queried in QUEL and managed by the same access methods. Catalogs begin as heaps and should be hashed once their size stabilizes.</dd></div>
+        <div class="term"><dt>Deferred update</dt><dd>The facility through which all QUEL statements pass so that a soft crash, one that leaves the disk intact, can be recovered from cleanly while a statement is executing.</dd></div>
+        <div class="term"><dt>Static directory</dt><dd>An index directory built at load time and never modified afterwards, as in ISAM. The paper contrasts it with a dynamic directory such as a B-tree and concludes the dynamic choice would have been correct.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>1972–1976</span></div>
+            <div class="tl-row"><b>Milestone</b><span>INGRES research system</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>The relational model was elegant, but skeptics questioned whether relational databases could be practical and performant.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>INGRES implemented a working relational DBMS and query language for real users and research workloads.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Influenced commercial relational systems and the lineage that eventually produced PostgreSQL.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 3: Data Models</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="btree.html"><b>← Previous paper</b><span>Organization and Maintenance of Large Ordered Indices</span></a>
+    <a class="next" href="transaction-concept.html"><b>Next paper →</b><span>The Transaction Concept: Virtues and Limitations</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://www.cs.cmu.edu/~natassa/courses/15-721/papers/p225-stonebraker.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

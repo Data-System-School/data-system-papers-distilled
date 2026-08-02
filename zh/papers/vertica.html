@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="一份對 C-Store 的七年商業化總結：哪些欄式資料庫的研究構想撐過了付費客戶的考驗，哪些沒撐過。" />
+<meta property="og:title" content="The Vertica Analytic Database: C-Store 7 Years Later（Vertica 分析型資料庫：C-Store 七年之後） — 論文精煉" />
+<meta property="og:description" content="一份對 C-Store 的七年商業化總結：哪些欄式資料庫的研究構想撐過了付費客戶的考驗，哪些沒撐過。" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/zh/papers/vertica.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="The Vertica Analytic Database: C-Store 7 Years Later（Vertica 分析型資料庫：C-Store 七年之後） — 論文精煉" />
+<meta name="twitter:description" content="一份對 C-Store 的七年商業化總結：哪些欄式資料庫的研究構想撐過了付費客戶的考驗，哪些沒撐過。" />
+<link rel="icon" type="image/svg+xml" href="../../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../../styles.css" />
+<title>The Vertica Analytic Database: C-Store 7 Years Later（Vertica 分析型資料庫：C-Store 七年之後） — 論文精煉</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/zh/papers/vertica.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/vertica.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/vertica.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/vertica.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">跳至主要內容</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">論文精煉</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-2">2000s</a>
+        <span class="sep">/</span>
+        <span>C-Store 與 Vertica 一系的欄式儲存</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">論文精煉 · Data warehouse / OLAP</span>
+        <h1>The Vertica Analytic Database: C-Store 7 Years Later（Vertica 分析型資料庫：C-Store 七年之後）</h1>
+        <p class="one-liner">一份對 C-Store 的七年商業化總結：哪些欄式資料庫的研究構想撐過了付費客戶的考驗，哪些沒撐過。</p>
+        <div class="paper-facts">
+            <span class="fact"><b>作者</b><span>Andrew Lamb、Matt Fuller、Ramakrishna Varadarajan、Nga Tran 等 7 人，Vertica Systems（HP 旗下公司），美國麻州劍橋</span></span>
+            <span class="fact"><b>發表於</b><span>PVLDB 5(12)，VLDB 2012</span></span>
+            <span class="fact"><b>年份</b><span>2005</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://andrew.nerdnetworks.org/pdf/p1790_andrewlamb_vldb2012.pdf" target="_blank" rel="noopener noreferrer">閱讀原始論文 PDF</a>
+            <a class="btn" href="../index.html">所有論文</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/vertica.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/vertica.html">
+                    <option value="en">English</option>
+                    <option value="zh" selected>繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>一口氣講完 <em>— 整篇論文的濃縮</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Vertica 是 C-Store 欄式儲存原型的商業化成果，程式碼全部重寫，最終累積超過 500 個正式部署，其中至少三個明顯超過一個 PB。它保留了 C-Store 的核心賭注：以 projection 作為唯一的實體儲存結構、在完全排序的資料上做激進的逐欄編碼、用記憶體寫入區餵養不可變的唯讀檔案、以 epoch 為基礎的快照隔離，以及 K-safety 複本；同時捨棄了 join index、C-Store 在讀取儲存區內用 B-tree 建索引的做法、以時間視窗切分的 epoch，還有那個會隨機決定 join 順序的查詢最佳化器。每一項偏離都有營運上的理由：join index 在分散式執行時重組 tuple 的成本，加上顯式儲存 row id 佔掉的磁碟空間，遠超過欄式壓縮省下來的量；而 prejoin projection 根本打不過一個實作良好的 hash join。在同一台單核硬體上、用 C-Store 論文自己的查詢與測試框架，Vertica 跑完整組查詢只要 9.6 秒（C-Store 為 18.7 秒），磁碟用量 949 MB（C-Store 為 1,987 MB）。這篇論文刻意要談的，正是商業化究竟對研究構想做了什麼。</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>在這篇論文之前 <em>— 它所降落的世界</em></h2>
+    <div class="panel panel-tint-neutral"><p>到 2000 年代中期，即使是一般公司的分析型表格也已成長到數百萬、數十億列，而那些為 1970 年代交易型工作負載設計的通用 row store，卻被要求在這麼多列上只掃描少數幾個欄位。Stonebraker 的 one-size-fits-all 批評主張，針對特定工作負載打造的引擎可以把這些系統甩開好幾個數量級；2005 年的 C-Store 就是把欄式儲存論證清楚的原型：排序過的 projection、大量壓縮、讀寫儲存分離、絕不原地更新。但 C-Store 終究是研究產物——只支援 INTEGER、不處理 SQL NULL、不支援更新與刪除、執行引擎是單執行緒，最佳化器則是拿到什麼 projection 就用什麼、join 順序完全隨機。與此同時，業界從 MapReduce 與 NoSQL 浪潮得出的結論是「SQL 本身就是問題」，而 Hive 與 Tenzing 其實已經在否定這個診斷。Vertica Systems 於 2005 年由數位 C-Store 作者創立，就是要驗證這些研究構想有哪些能在正式環境活下來；公司於 2011 年被 HP 併購。</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>問題 <em>— 當時真正壞掉的地方</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>既有的關聯式引擎是為交易型工作負載設計的——每秒數千筆、每筆只碰少數幾列；而分析型工作負載每秒只有數十筆交易，但每一筆都會檢視表格中相當大的比例。</span></li>
+            <li><span>共享磁碟或網路附加儲存幾乎立刻就會成為瓶頸，因此要線性擴展，儲存配置、查詢最佳化器與執行引擎都必須避免大量消耗互連網路頻寬。</span></li>
+            <li><span>分析系統不只要掃得快，還要灌得快：如果載入要花上好幾天，再快的查詢引擎也用處有限，而且大量載入不能擋住或明顯拖慢同時進行的查詢。</span></li>
+            <li><span>所有維運操作——復原、refresh、rebalance、備份、儲存重組——都必須線上進行，因為真實的正式系統不可能為了儲存管理而暫停查詢。</span></li>
+            <li><span>C-Store 原型缺少產品該有的東西：FLOAT 與 VARCHAR 型別、SQL NULL、更新與刪除、ACID 交易、資源管理、64 位元整數型別；投資人擔心把這些補齊之後，原型的效能宣稱就會蕩然無存。</span></li>
+            <li><span>欄式儲存的實體設計是一個極大的搜尋空間（排序順序、segmentation、逐欄編碼），而早期 beta 版把它丟給使用者的結果，就是效能取決於儲存配置，客戶還得自己學會怎麼調。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>核心概念 <em>— 主要貢獻，以及它們為何成立</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>projection 就是唯一的儲存結構</h3><p>Vertica 根本不保留基底表格：表格只在邏輯上存在，實體資料是一組 projection，每個 projection 是表格屬性的一個子集，並依指定的排序順序完全排序。projection 是一種刻意受限的物化檢視——不含彙總、不含 join、不含過濾——而且它是唯一的實體資料結構，不是掛在某份主要副本上的輔助索引。這個限制是教訓而非疏漏：作者指出，在真實的分散式系統中維護含彙總與過濾的傳統物化檢視，其維護成本與實作複雜度並不實際。由於掃描已經被最佳化得非常徹底，使用者不需要為每個述詞建一個 projection；多數客戶只用一個 super projection，再加上零到三個窄的 projection。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>捨棄 join index，改用 super projection</h3><p>C-Store 透過 join index 在互不重疊的部分 projection 之間對應位置，以重組完整 tuple，作者原本預期實務上只會有少數幾個這種索引。Vertica 完全不實作 join index，改為要求每張表至少有一個涵蓋所有欄位的 super projection。理由完全來自營運面：join index 實作複雜，在分散式查詢執行時重組完整 tuple 的執行期成本非常高，而顯式儲存 row id 在大表上會吃掉可觀的磁碟空間。欄式壓縮讓這份冗餘的完整副本便宜到划算，論文並明言沒有計畫取消 super projection 這項要求。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>segmentation 與 partitioning 的分工</h3><p>Vertica 把 C-Store 中界線模糊的「水平分割」拆成兩個職責不同、名字也不同的機制。segmentation 是跨節點的：每個 projection 有一個運算式（最常見是對高基數欄位取 HASH），將每個 tuple 決定性地對應到環狀值域 0 到 CMAX 中的唯一節點，這正是完全在地化的分散式 join 與高基數 distinct 彙總得以成立的關鍵。partitioning 是節點內的：PARTITION BY 強制每個 ROS container 內的 tuple 都具有相同的分割運算式值，使大量刪除退化成刪檔案，也讓 min/max 的容器裁剪更銳利。C-Store 原本把節點內分割當成取得平行度的手段，但 Vertica 改為在執行期把每個磁碟結構切成邏輯區段來平行處理，於是 partitioning 得以專心服務資料生命週期管理。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>編碼依欄位、依 projection 各自選擇</h3><p>每個 projection 中的每一欄都有自己的編碼方式，同一欄在不同 projection 中也可以用不同編碼。可選的編碼包括 RLE、delta value、block dictionary、compressed delta range、compressed common delta，另外還有一個 Auto 模式，會依資料本身的特性自動挑選。論文強調的重點是：這些都是常見的手法，只是被完全排序這件事放大了效果——排序後的低基數欄位用 RLE，可以把上億列塌縮成幾百段。也因為最佳編碼取決於排序順序，Database Designer 必須先決定排序順序，才在取樣資料上跑實測壓縮實驗來挑編碼。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>WOS、ROS 與工作量有界的 tuple mover</h3><p>零星寫入先落在記憶體中的 Write Optimised Store，那裡的資料已依 segmentation 分派，但不編碼也不壓縮；tuple mover 的 moveout 會非同步把它排空，寫成磁碟上不可變、已排序、已編碼的 ROS container。mergeout 接著把小的 ROS container 合併成大的，並在合併時把 Ancient History Mark 之前已刪除的列直接濾掉以回收空間——因為使用者再也查不到它們。與 C-Store 不同，tuple mover 不會把 WOS 與 ROS 的資料混在一起合併，而是依檔案大小把容器量化成指數級距的層級，並保證 mergeout 的輸出至少落在所有輸入之上一層。這一點加上容器大小上限（目前為 2 TB），把任何一個 tuple 被重寫的次數牢牢限制在層級數之內，而且每次 mergeout 對一個 tuple 就是讀一次、寫一次。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>資料加上 epoch 取代交易日誌</h3><p>每個 tuple 都帶有一個隱含的 64 位元 epoch 欄位，記錄它提交時的邏輯時間，每個刪除標記也配上刪除當時的 epoch。所有節點對「某筆交易在哪個 epoch 提交」有一致看法，因此一個 epoch 邊界就是一份全域一致的快照；再加上儲存永不原地修改，查詢稍早的時間點完全不需要任何鎖。這帶來結構性的後果：Vertica 沒有傳統的交易日誌，因為資料加上 epoch 本身就是系統過去活動的日誌。復原機制直接利用這一點——重新加入的節點先截掉自己 Last Good Epoch 之後插入的資料，再從 buddy projection 重播錯過的那段 DML。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>用真的最佳化器來自動化實體設計</h3><p>Database Designer 接收綱要、取樣資料、具代表性的查詢工作負載與空間預算，然後提出一組 projection。第一階段依每個查詢的述詞、group by、order by、彙總與 join 欄位列舉候選的排序順序與 segmentation，接著對每個查詢帶著這些候選去呼叫真正的查詢最佳化器，再從產生的執行計畫判斷哪些 projection 勝出。第二階段則在取樣資料上做實測實驗來決定編碼。直接使用真正的最佳化器與成本模型（而不是另做一份模型）保證了設計工具會隨最佳化器演進而保持同步；論文指出，即使專家使用者會手動微調最大表格的排序順序，他們幾乎不會去推翻工具挑的編碼。</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>運作方式 <em>— 具體的機制</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>ROS container 的實體配置與 position</h3><p>一個 ROS container 在邏輯上存放若干筆完整 tuple，依 projection 的排序順序排列，實體上每欄寫成兩個檔案：欄位資料與 position index。列在容器內的身分就是它的 position，也就是檔案中的序數位置，而 position 是隱含的，從不顯式儲存。position index 大約只有原始欄位資料的千分之一大，記錄每個磁碟區塊的起始 position、最小值與最大值，讓規劃階段能直接裁掉不可能通過述詞的整個容器。由於 ROS container 永不修改，這個索引不需要像 C-Store 那樣用 B-tree；重組完整 tuple 也只是從容器內每個欄位檔案取出相同 position 的值。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>以 position 向量表達刪除</h3><p>Vertica 的資料永遠不會被原地修改。對 WOS 或某個 ROS container 的刪除會產生一個 delete vector，也就是一串被刪除列的 position，而它走的路徑與使用者資料一模一樣：先寫進記憶體中的 DVWOS，再由 tuple mover 搬到磁碟上壓縮過的 DVROS container。WOS 可能有多個 delete vector，任一個 ROS container 也可能有多個。SQL UPDATE 的實作方式是先刪掉被更新的列，再插入帶有新值的列；被刪除的列只有在 Ancient History Mark 越過其刪除 epoch 之後、下一次 mergeout 執行時才會真正消失。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>不用 two-phase commit 的提交</h3><p>Vertica 執行一套分散式共識與群組成員協定，控制訊息以廣播與點對點方式送出，且必須被每個節點成功接收；沒收到訊息的節點會被踢出叢集，其餘節點會被告知這項損失。因此提交不是 2PC：叢集提交訊息一旦送出，每個節點要嘛完成提交、要嘛離開叢集，而只要在法定人數的節點上成功，這次提交就算成功。該交易產生的任何 ROS 或 WOS 資料會在提交完成時對其他交易可見，回滾則只是把它們丟掉。可用性由 K-safety 加上法定人數決定：每個 segment 至少要有 K+1 份副本落在不同節點上，只有當節點失效真的造成資料無法取得時才關閉資料庫，而一旦失去 N/2 個節點就會安全關機——因為共識協定需要 N/2+1 的法定人數，才能在網路分割時避免 split brain。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>為分析工作負載設計的鎖模型</h3><p>由於快照查詢完全不取鎖，鎖管理員只需要協調寫入者與儲存維護作業，因此 Vertica 只用七種表層級鎖：Shared、Insert、SharedInsert、eXclusive、Tuple mover、Usage 與 Owner。關鍵性質是 Insert 鎖與自己相容，因此多個插入與大量載入可以同時進行，卻仍保有交易語意——這對維持高吞吐量的資料灌入至關重要。eXclusive 只有刪除與更新才需要，Shared 用來實作 SERIALIZABLE 隔離，Tuple mover 模式與除 eXclusive 外的所有模式相容、在對 delete vector 做短暫操作時取得，而 Owner 則保留給刪除分割區、新增欄位這類重大 DDL。完整的相容矩陣與轉換矩陣列於表 1 與表 2。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>兩階段的線上復原</h3><p>每個 projection 至少有一個 buddy projection，欄位相同，且 segmentation 保證同一列不會同時落在兩者的同一個節點上，因此故障節點上的列一定能從別處取得。重新加入的節點會先截掉自己 Last Good Epoch 之後插入的所有 tuple，讓自己回到一致的起點。接著 historical phase 在完全不持有鎖的情況下，把 LGE 到某個較早 epoch Eh 之間已提交的資料複製過來，並推進 LGE，視剩餘資料量決定是否再跑一輪；current phase 則對該 projection 的表格取 Shared 鎖，把剩下的小尾巴補完。若兩邊排序順序相同，整個 ROS container 與其 delete vector 可以原封不動整份複製，否則就用類似 INSERT ... SELECT 的執行計畫搬列，delete vector 另用一個計畫搬。refresh 與 rebalance 沿用同一套兩階段結構；節點下線期間 AHM 通常不會推進，以保留可重播的歷史；備份則改為對 catalog 取快照並對資料檔建立 hard link，而這只有在儲存唯讀的前提下才安全。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>向量化的 pull 執行與執行期調整</h3><p>執行計畫是一棵運算子樹——Scan、GroupBy、Join、ExprEval、Sort、Analytic、Send/Recv——採用 pull 模型：下游運算子向上游要資料，而且一次要一整批列而非單列，同時支援管線化與單一運算子多執行緒。運算子盡可能直接在編碼過的資料上運算；Sideways Information Passing 則在最佳化階段用 hash join 內側的雜湊表建出過濾器並放進 Scan，讓不可能 join 成功的列根本不會被送上管線。引擎也會在執行期改變策略：若判斷 hash join 的雜湊表放不進記憶體，就改用 sort-merge join；緊接在掃描之後、以 L1 快取大小雜湊表做部分彙總的 prepass GroupBy，一旦不再有效減少列數就會在查詢中途被放棄。每個運算子在編譯期取得記憶體預算，且都能把緩衝區外溢到磁碟；執行計畫還會被 Sort 這類阻塞式運算子切成互不同時執行的區段，讓下游運算子回收上游釋出的記憶體，而不是所有運算子都保守預留。型別相關的運算式求值則以 just-in-time 方式即時編譯成組合語言，消除逐值的分支判斷。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>三代查詢最佳化器</h3><p>C-Store 的最佳化器是先碰到哪個 projection 就用哪個，join 順序完全隨機；Vertica 前後改寫三次才做出一個真正的最佳化器。第一代 StarOpt 是 Kimball 風格的星狀／雪花綱要最佳化器，會先把 fact table 與選擇性最高的 dimension table 相接，優先挑選述詞與 join 欄位既壓縮又排序的 projection；但它只能處理 projection 已經共置的查詢，也就是要嘛全叢集複製、要嘛在 join 鍵上切在相同範圍。第二代 StarifiedOpt 的做法是把非星狀查詢改寫成看起來像星狀，好讓 StarOpt 演算法仍能套用。第三代 V2Opt 具備分散意識，允許資料在查詢執行期間即時在節點間搬移，並以可擴充模組的方式設計：它先把查詢的實體性質分類（欄位選擇性、projection 排序順序、資料 segmentation、prejoin projection 是否可用、完整性限制是否存在），再用一個涵蓋壓縮感知 I/O、CPU 與網路傳輸成本的成本模型做剪枝，並在 join 列舉階段允許 bushy plan。當有節點下線時，最佳化器會把不可用的 projection 換成 buddy projection 重新估價並重新規劃，結果可能得到完全不同的 join 順序。</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>論文證明了什麼 <em>— 量測數據與證明</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>在同一台單節點 Pentium 4 硬體上，使用 C-Store 論文的查詢與測試框架，Vertica 跑完七題只要 9.6 秒，而 C-Store 需要 18.7 秒——在補上 NULL、FLOAT 與 VARCHAR、更新與刪除、ACID 交易與 64 位元整數型別之後，仍大約快了一倍。</span></li>
+            <li><span>同一組比較中，Vertica 只需 949 MB 磁碟空間，C-Store 則需要 1,987 MB；單題改善最大的是 Q7（2,540 ms 降到 161 ms）、Q4（2,090 ms 降到 280 ms）與 Q2（360 ms 降到 71 ms）。</span></li>
+            <li><span>一百萬個介於 1 到 1,000 萬之間的隨機整數，以文字檔存放為 7.5 MB，gzip 後 3.6 MB，先排序再 gzip 為 2.3 MB，但在 Vertica 中只佔 0.6 MB——壓縮比 12.5 倍，每列 0.6 位元組。</span></li>
+            <li><span>某真實客戶的 2 億筆電表讀數，CSV 格式為 6,200 MB（每列 32.5 位元組），gzip 後 1,050 MB，在 Vertica 中則是 418 MB（14.8 倍，每列約 2.2 位元組）——因為依 metric、meter 與收集時間排序，同時就是好用的查詢順序與好壓縮的順序。</span></li>
+            <li><span>在這 418 MB 之中，只有數百種值的 metric 欄位經 RLE 壓到 5 KB，meter 欄位壓到 35 MB，規律的收集時間戳記壓到 20 MB，而真正雜亂的 64 位元浮點數值佔了 363 MB——幾乎就是剩下的全部。</span></li>
+            <li><span>論文發表時 Vertica 已有超過 500 個正式部署，其中至少三個明顯超過一個 PB；而每欄的 position index 大約只佔它所索引之原始欄位資料的千分之一。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>限制與取捨 <em>— 論文自承的，以及後來被發現的</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>論文自承：與 C-Store 的比較只做到單核心，因為 C-Store 原型是單執行緒程式、無法利用 MPP 硬體，在現代多核叢集上比較被認為不公平——所以那個「快一倍」完全沒有說到 Vertica 的分散式效能。</span></li>
+            <li><span>論文自承：捨棄 join index 意味著每一欄至少要在 super projection 中完整存一份，等於永久用整表冗餘換取便宜的 tuple 重組，作者並明言沒有計畫取消這項要求。</span></li>
+            <li><span>論文自承：有幾個從 C-Store 繼承來的構想實際表現不如預期——prejoin projection 的使用頻率遠低於預期，因為優秀的 hash join 與 merge join 已經夠好，而客戶也不願意為它拖慢大量載入；混合列欄儲存模式因效能與壓縮上的代價，實務上極少使用；partitioning 也只能是表層級而非 projection 層級的屬性，否則快速大量刪除就會失效。</span></li>
+            <li><span>論文自承：留在 WOS 的資料會在節點故障時遺失，這正是 LGE 必須逐 projection 追蹤的原因；而把所有新插入資料都導向 WOS 會浪費記憶體，因此使用者會把數十 GB 的大量載入標記為直接寫入 ROS。後續發展揭露：Vertica 最終棄用並移除了 WOS，全面改為直接載入 ROS。</span></li>
+            <li><span>論文自承：多使用者並行下的資源管理在 Vertica 早期被低估，作者稱這在學術界仍是研究不足的問題；而特例式的最佳化「解決的問題和製造的問題差不多一樣多」，因為使用者無法接受難以預測的效能。後續發展揭露：論文「網路附加儲存幾乎立刻就會變成瓶頸」這個 shared-nothing 前提，後來被雲端物件儲存加上快取式運算層超越（如 Snowflake 與 Redshift RA3），Vertica 自己的 Eon Mode 也走上了同一條路。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>它後來變成什麼 <em>— 繼承這個想法的系統</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Vertica 從 HP 輾轉到 Micro Focus 再到 OpenText，至今仍在出貨；它的 Eon Mode 把同一套引擎搬到 S3 式物件儲存之上，等於承認了本文當年反對共享儲存的論點已被時代推翻。這裡描述的儲存契約——不可變的排序檔案、逐欄編碼、用每個區塊的 min/max 統計在讀取前就裁掉整個容器、以及用 position 向量表達刪除——如今已是分析型儲存的標準形狀：Parquet 與 ORC 的 row group 統計就是 position index 的 min/max 想法，Delta Lake 的 deletion vector 與 Iceberg 的 positional delete 則是換了名字的 delete vector。tuple mover 的指數級距層級與「一個 tuple 被重寫次數有上界」的推理，正是 LSM 壓縮合併的同一套邏輯，如今也支配著 Iceberg、Delta Lake 與 Hudi 的表格格式壓縮合併。Sideways Information Passing 成了 Impala、Presto/Trino 的 runtime filter 與 Spark 的動態分割裁剪；而 Database Designer「拿真正的最佳化器來調校、而不是另做一份模型」的做法，也重現在 Redshift 的 automatic table optimization 與 Snowflake 的 automatic clustering 之中。Amazon Redshift、Snowflake、BigQuery、ClickHouse 與 DuckDB 全都提供本文主張才是勝負關鍵的那套東西：向量化、直接處理編碼資料、成本模型能感知壓縮的執行引擎；而論文引用的老牌廠商——SQL Server 2012 columnstore、Oracle Hybrid Columnar Compression——則是被逼著在 row engine 上補掛欄式儲存。最持久的是，它至今仍是「研究原型被自己的商業化者親手稽核」的標準範例，明白說出哪些構想真的划算、哪些不划算。</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>論文原文 <em>— 逐字引用</em></h2>
+    <blockquote class="quote">
+        <p>“In practice and experiments with early prototypes, we found that the costs of using join indices far outweighed their benefits.”</p>
+        <footer>§3.2</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“Vertica has no need of traditional transaction logs because the data+epoch itself serves as a log of past system activity.”</p>
+        <footer>§5.2</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“We trade CPU cycles (which are cheap) for human wizard cycles (which are expensive) whenever possible.”</p>
+        <footer>§2.1.1</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>術語 <em>— 依本篇論文的用法</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>projection</dt><dd>表格屬性的一個排序子集，也是 Vertica 中唯一的實體資料結構。表格只在邏輯上存在，因此每個查詢都是在讀某個 projection；projection 是受限形式的物化檢視，不含彙總與 join。</dd></div>
+        <div class="term"><dt>super projection</dt><dd>涵蓋其錨定表格所有欄位的 projection。Vertica 要求每張表至少有一個，這正是 C-Store 的 join index 變得不必要的原因。</dd></div>
+        <div class="term"><dt>segmentation（跨節點切分）</dt><dd>節點之間的資料分派：每個 projection 有一個運算式（通常是對高基數欄位取 HASH），決定性地把每個 tuple 對應到 0 到 CMAX 環狀值域中的唯一節點。它是完全在地化分散式 join 得以成立的前提。</dd></div>
+        <div class="term"><dt>partitioning（節點內分割）</dt><dd>以 PARTITION BY 宣告的節點內資料隔離，讓每個 ROS container 內的 tuple 都具有相同的分割運算式值。它讓大量刪除退化成刪檔案，也讓 min/max 的容器裁剪更有效。</dd></div>
+        <div class="term"><dt>ROS container 與 position</dt><dd>磁碟上不可變的儲存單位，內含已排序的 tuple，每欄寫成兩個檔案：資料與 position index。列以 position 定址，也就是它在容器內的隱含序數位置，從不顯式儲存。</dd></div>
+        <div class="term"><dt>Write Optimised Store（WOS）</dt><dd>純記憶體的寫入緩衝區，用來累積零星的插入、更新與刪除，好讓寫到磁碟的每一批都有足夠列數來攤提成本。其中的資料已依 segmentation 分派，但不編碼也不壓縮，節點故障時會遺失。</dd></div>
+        <div class="term"><dt>delete vector</dt><dd>一串被刪除列的 position，以與使用者資料相同的方式儲存：先進記憶體中的 DVWOS，再落到磁碟上的 DVROS container。它存在的理由是 Vertica 永不原地修改儲存；UPDATE 就是刪除加插入。</dd></div>
+        <div class="term"><dt>epoch、LGE 與 AHM</dt><dd>epoch 是蓋在每個 tuple 與刪除標記上的 64 位元邏輯提交時間，因此一個 epoch 邊界就是全域一致的快照。Last Good Epoch 是某節點上資料已完全從 WOS 移入 ROS 的最新 epoch；Ancient History Mark 則是在資料重組時可以丟棄歷史的分界點。</dd></div>
+        <div class="term"><dt>K-safety 與 buddy projection</dt><dd>K-safety 指的是在 K 個以內的節點失效時叢集仍保證可用，這要求每個 segment 至少有 K+1 份副本落在不同節點上。buddy projection 是欄位相同、且切分方式保證同一列不會落在同一節點的另一份副本，也是復原時的資料來源。</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>在時間軸上的位置 <em>— 這篇論文在整段故事中的座標</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>年份</b><span>2005</span></div>
+            <div class="tl-row"><b>里程碑</b><span>C-Store 與 Vertica 一系的欄式儲存</span></div>
+            <div class="tl-row"><b>解決的問題</b><span>分析查詢往往只掃描少數欄位，row store 卻為此浪費大量 I/O。</span></div>
+            <div class="tl-row"><b>解決方式</b><span>欄式儲存改善了壓縮、欄位裁剪（column pruning）、向量化掃描與分析效能。</span></div>
+            <div class="tl-row"><b>重要性</b><span>影響了現代雲端資料倉儲與分析引擎。</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 4: Storage &amp; Retrieval</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">在時間軸上查看</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="上一篇 / 下一篇">
+    <a class="prev" href="cstore.html"><b>← 上一篇</b><span>C-Store: A Column-oriented DBMS</span></a>
+    <a class="next" href="cassandra.html"><b>下一篇 →</b><span>Cassandra - A Decentralized Structured Storage System（Cassandra：一套去中心化的結構化儲存系統）</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>本頁內容</h2>
+        <ul class="toc">
+            <li><a href="#tldr">一口氣講完</a></li>
+            <li><a href="#context">在這篇論文之前</a></li>
+            <li><a href="#problem">問題</a></li>
+            <li><a href="#ideas">核心概念</a></li>
+            <li><a href="#mechanics">運作方式</a></li>
+            <li><a href="#evidence">論文證明了什麼</a></li>
+            <li><a href="#limits">限制與取捨</a></li>
+            <li><a href="#legacy">它後來變成什麼</a></li>
+            <li><a href="#quotes">論文原文</a></li>
+            <li><a href="#terms">術語</a></li>
+            <li><a href="#timeline">在時間軸上的位置</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>其他連結</h2>
+        <div class="side-links">
+            <a class="ext" href="https://andrew.nerdnetworks.org/pdf/p1790_andrewlamb_vldb2012.pdf" target="_blank" rel="noopener noreferrer">閱讀原始論文 PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">時間軸</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>為 <strong>Data System School</strong> 精煉自原始論文。每一頁都是完整讀過原始 PDF 之後才動筆；有疑義時，一律以連結的 PDF 原文為準。與<a href="https://datasystem.school/data-system-timeline/zh/index.html">資料系統發展時間軸</a>互為姊妹站。</p>
+        <p>本站以 MIT 授權釋出。論文內文與圖表之著作權仍屬原作者及出版單位所有。</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

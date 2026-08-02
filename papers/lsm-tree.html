@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Defer and batch index inserts through a memory component and cascading merges, cutting disk arm cost by nearly two orders of magnitude." />
+<meta property="og:title" content="The Log-Structured Merge-Tree (LSM-Tree) — Papers Distilled" />
+<meta property="og:description" content="Defer and batch index inserts through a memory component and cascading merges, cutting disk arm cost by nearly two orders of magnitude." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/lsm-tree.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="The Log-Structured Merge-Tree (LSM-Tree) — Papers Distilled" />
+<meta name="twitter:description" content="Defer and batch index inserts through a memory component and cascading merges, cutting disk arm cost by nearly two orders of magnitude." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>The Log-Structured Merge-Tree (LSM-Tree) — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/lsm-tree.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/lsm-tree.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/lsm-tree.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/lsm-tree.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-1">1980s–1990s</a>
+        <span class="sep">/</span>
+        <span>Log-Structured Merge Tree (LSM-tree)</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Storage engine</span>
+        <h1>The Log-Structured Merge-Tree (LSM-Tree)</h1>
+        <p class="one-liner">Defer and batch index inserts through a memory component and cascading merges, cutting disk arm cost by nearly two orders of magnitude.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>Patrick O&#x27;Neil (UMass/Boston), Edward Cheng (Digital Equipment Corporation), Dieter Gawlick (Oracle Corporation), Elizabeth O&#x27;Neil (UMass/Boston)</span></span>
+            <span class="fact"><b>Venue</b><span>Acta Informatica 33(4), 1996</span></span>
+            <span class="fact"><b>Year</b><span>1996</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://dsf.berkeley.edu/cs286/papers/lsm-acta1996.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/lsm-tree.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/lsm-tree.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">High-volume transaction systems want a real-time index on their History table, but a B-tree on a randomly distributed key costs two random disk I/Os per insert, which in the paper&#x27;s modified TPC-A example doubles the disk hardware and raises total system cost by up to fifty percent. The LSM-tree replaces immediate placement with deferred, batched placement: new entries land in a memory-resident C0 tree at zero I/O cost, and a continuously circulating rolling merge cursor merge-sorts contiguous key ranges of C0 into the disk-resident C1 tree using 256 KByte multi-page block reads and writes. Two multiplicative savings result: a page I/O inside a multi-page block costs about one tenth of a random page I/O, and each C1 leaf page absorbs M new entries per trip to disk instead of one, so the insert cost ratio against a B-tree is roughly 0.67 times COSTpi/COSTP times 1/M, nearly two orders of magnitude. Generalizing to K+1 components with equal geometric size ratios minimizes total merge I/O, and the paper&#x27;s worked cost examples put a three-component LSM-tree at $11,300 against $506,400 for the equivalent B-tree at 160,000 index bytes per second. The price is that finds requiring immediate response must consult every component, so the structure suits insert-mostly workloads such as history tables and log files.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>By the mid-1990s the standard answer for any disk-based index was a B-tree, and commercial transaction systems were running the TPC-A benchmark at a thousand transactions per second against a 100,000,000-row Account table. The Five Minute Rule of Gray and Putzolu governed what could be cached: at 1995 prices a page was worth buffering only if referenced more often than roughly once every 60 seconds, which meant the Account table pages, re-referenced about once every 2,500 seconds, stayed on disk. Meanwhile activity flow and workflow systems, sagas, electronic mail and networking gear were producing huge logs and history tables that users now wanted to query in real time, while the number of active events had outgrown the memory-resident structures that used to track them. The binding cost was not disk capacity but disk arms: disk was about half of total system cost, and a warm index had to be spread thinly over disks that were only a fifth full. Rosenblum and Ousterhout had shown with the Log-Structured File System that always writing sequentially to fresh locations was far cheaper than updating in place, but nobody had applied that discipline to an ordered, immediately queryable index.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>Adding an Acct-ID concatenated with Timestamp B-tree index to the TPC-A History table demands 2000 additional random I/Os per second on top of the 2000 already needed for the Account table, doubling the disk requirement and increasing total system cost by up to fifty percent.</span></li>
+            <li><span>Because Acct-ID values are drawn at random from 100,000,000 possibilities, each insert lands on an essentially random one of the 2.3 million index leaf pages, so a given page is touched only about once every 2,300 seconds and the Five Minute Rule says it cannot economically stay in buffer.</span></li>
+            <li><span>Any access method that places a new entry immediately into its final collation order, which the paper names a Continuum Structure and which covers B-trees, SB-trees, Bounded Disorder files and extendible hashing alike, must read a page in and later write it back, costing at least two I/Os per index insert.</span></li>
+            <li><span>The limiting resource is the disk arm rather than disk capacity, so an index that is merely warm in temperature terms must be spread across far more disks than its bytes require, paying for capacity it never uses.</span></li>
+            <li><span>Keeping the History index bounded at 20 days requires mass deletes, which the B-tree design can only afford to run as a batch job during slack periods rather than continuously alongside the insert traffic.</span></li>
+            <li><span>As activity flow management systems take on longer-lived transactions, the number of active events outgrows the memory-resident structures that used to track logs, so log and history access must become indexed and disk-based while remaining queryable in real time.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Defer and batch index placement</h3><p>The LSM-tree refuses to put a new index entry where it ultimately belongs. An insert goes only into C0, a tree that lives entirely in memory and therefore costs no I/O at all, and the entry migrates outward later in the company of many of its key neighbours. This works because the expensive part of a B-tree insert is not the write itself but the fact that the write is random and solitary: one page is fetched, one entry is added, one page is written back. Deferral converts a stream of unrelated random page updates into a small number of large, sorted, sequential passes, and the longer placement is deferred the more entries share the cost of each page trip to disk and back.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>The rolling merge cursor</h3><p>Rather than flushing C0 wholesale, a conceptual cursor circulates continuously through the key space in quantized steps, drawing a contiguous segment of C0 entries out and merge-sorting them with the corresponding leaf nodes of C1. Old C1 nodes are read into an emptying block, merged output accumulates in a filling block, and the filling block is written to a fresh disk location once packed; the old blocks are only invalidated afterwards, which is exactly what makes crash recovery possible. When the cursor reaches the maximum key value it wraps around and restarts from the smallest. The steady motion spreads merge I/O evenly over time instead of producing flush storms, and every read and write in the pass is a contiguous multi-page block.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Two multiplicative batching factors</h3><p>The paper factors the insert cost advantage into exactly two terms, which is what makes the design tunable. COSTpi/COSTP, about 1/10, is the saving from doing all merge I/O in multi-page blocks so seek and rotational latency amortize over 64 pages instead of one; it is a hardware constant the structure cannot change. 1/M is the saving from the batch-merge parameter M, the average number of C0 entries merged into a single C1 leaf page per trip to memory and back, given by (Sp/Se) times (S0/(S0+S1)); it is bought with memory. Since COSTB-ins = COSTP times (De+1) and COSTLSM-ins = 2 times COSTpi/M, the ratio is K1 times COSTpi/COSTP times 1/M with K1 = 2/(De+1) near 0.67, and the product typically gives nearly two orders of magnitude.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Multi-component geometric sizing</h3><p>Making M large in a two-component tree means making C0 large, and memory cost $100 per MByte against $1 per MByte for disk, so the two-component optimum can still be painfully memory-heavy. Inserting intermediate disk components turns one big size ratio into several smaller ones, and Theorem 3.1 proves that for fixed S0, SK and insert rate R the total merge page I/O rate H = (2R/Sp) times (K(1+r) - 1/2) is minimized when every adjacent ratio ri = Si/Si-1 equals the same constant r = (SK/S0)^(1/K). Because batching efficiency compounds geometrically across levels, the memory component shrinks dramatically: in Example 3.4 the three-component tree needs only 17 MBytes of C0 where the two-component tree needed 135 MBytes. This equal-ratio result is the direct ancestor of the level size multiplier in every modern LSM engine.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Mergeable operations beyond insert</h3><p>Deletes get the same deferral treatment: if the key is not found in C0, a delete node entry is placed at that key position carrying the RID to remove, and it annihilates the real entry when the rolling merge eventually brings the two together, with finds filtered through delete node entries in the meantime. An update to an indexed value is treated as a delete followed by an insert. Predicate deletion generalizes further, asserting once that all entries with timestamps more than 20 days old are gone so that the largest component simply drops them as the merge passes over. A long-latency find inserts a find note entry into C0 and accumulates RIDs as the note circulates outward, so even queries can ride the merge when the caller can wait for the cursor.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Guaranteed, not probabilistic, memory residence</h3><p>Section 5 argues that the other deferring structures of the day, the Time-Split B-tree, the MD/OD R-tree and the Differential File, missed the LSM-tree&#x27;s insert advantage for one specific reason: their small dynamic component is described as disk resident with some buffering rather than as guaranteed memory resident. If memory residence is only a probabilistic side effect of buffering, then under pressure a growing fraction of inserts start causing I/O and performance decays back toward the two I/Os per insert of a B-tree. The LSM-tree&#x27;s advantage therefore rests on exactly two properties: C0 is memory resident by definition, and placement into the larger continuum is carefully deferred in stages so that C0 cannot grow without control in the expensive memory medium.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Lowering the effective data temperature</h3><p>The paper reframes index cost as an economics problem. Temperature is defined as H/S, random accesses per second per MByte, with a freezing point Tf = COSTd/COSTP = 0.04 and a boiling point Tb = COSTm/COSTP = 4 separating cold, warm and hot data. What matters is the actual disk access rate, not the logical insert rate, so batching literally cools the data: an index that is hot in inserts per second can be merely warm in physical I/Os per second and therefore stay on cheap disk. Put this way, a B-tree is already a hybrid structure that buys expensive memory for its popular directory nodes, and the LSM-tree simply extends that hybrid hierarchy to more than one level and adds the advantage of merge I/O.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Component layout and the write path</h3><p>C0 lives entirely in memory and need not look like a B-tree at all: since it never sits on disk there is no reason to insist on page-sized nodes, so a (2-3) tree or an AVL tree is appropriate. C1 and any further disk components have a B-tree-like directory but with nodes packed 100% full, and runs of single-page nodes on every level below the root are laid out contiguously in multi-page blocks envisioned at 256 KBytes, the root always being a single page. Multi-page blocks are read and written for the rolling merge and long range retrievals, while single-page nodes are used for exact-match finds to keep buffer requirements small. For each new History row the system first writes its ordinary sequential log record, then inserts the index entry into C0; those transactional insert logs serve as logical logs from which lost index entries can be reconstructed.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>What one merge step does</h3><p>A read of a multi-page block makes a range of C1 leaf entries buffer resident. The merge step then takes one page-sized C1 leaf node from that emptying block, merges it with the matching entries from the leaf level of C0, which shrinks C0, and writes the newly merged leaf node into a filling block. When the filling block has been packed full it is written to a new free area of disk, never over the old blocks, so the pre-merge state survives for crash recovery until a checkpoint retires it. Parent directory nodes in C1 are updated in buffer and usually stay there for a while to minimize I/O, and the old C1 leaf nodes are invalidated and dropped from the directory once the step completes. Leftovers are the norm, since a merge step rarely exhausts a node exactly and a filling block rarely fills exactly as the emptying block empties, so partially full nodes and blocks simply remain in buffer.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Growing the tree and forcing directory nodes</h3><p>The first threshold crossing has no C1 to merge with: a leftmost run of C0 entries is deleted in one efficient batch, reorganized into C1 leaf nodes packed 100% full, laid left to right into a buffered multi-page block, and written out, with the C1 directory being built in buffers as leaves are added. Successive blocks extend the C1 leaf level in increasing key order until the rightmost entry has been written, after which every subsequent pass is a true merge. C1 directory nodes are forced to new disk positions in only three situations: when a directory multi-page block buffer fills, when the root splits and the tree grows deeper than two levels, or when a checkpoint runs, the last two flushing every block and directory buffer. Free space is tracked in a memory table, and because the trailing edge of the rolling merge frees whole blocks at once, block reuse costs no extra I/O, unlike the Log-Structured File System where partially freed segments must be read and rewritten.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Finds and component skipping</h3><p>A find searches C0 first, then C1, and in general must reach every component through its own index structure to be certain it has seen all entries, which costs an extra directory search and, for three or more components, typically one extra page I/O per disk component. Several optimizations cut the search short. Where index values are unique by construction, for example when timestamps are guaranteed distinct, a match found in an early component completes the find. Where the criterion references recent timestamps, the entry cannot yet have migrated far outward, and if the merge deliberately retains entries inserted in the last tau-i seconds in Ci rather than pushing them onward, then queries about recent activity, such as UNDO log lookups for transactions started in the last tau-0 seconds, can be answered entirely from C0 without touching disk.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Deletes, predicate deletes and long-latency finds</h3><p>A delete of a key not present in C0 inserts a delete node entry at that key position recording the RID to remove; it rides the rolling merge outward and annihilates the matching index entry when it encounters it. Until then finds must filter their results through delete node entries, which is cheap because the delete node entry sits in an earlier and smaller component than the entry it cancels and so is met first during the key search. Predicate deletion asserts a condition once, for example that everything with a timestamp more than 20 days old is deleted, and the affected entries are simply dropped as the merge passes through the oldest and largest component, which is how the index stays a fixed 20 days deep without a nightly batch job. A long-latency find inserts a find note entry into C0 and returns its accumulated RID list only once the note has circulated out to the appropriate region of the largest relevant component.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Concurrency at node granularity</h3><p>Three physical conflicts must be mediated: a find reading a disk-component node that a rolling merge is rewriting; a find or insert in C0 touching the range a merge is currently draining out to C1; and the cursor of the (Ci-1, Ci) merge needing to pass the cursor of the (Ci, Ci+1) merge, since the inner component always circulates at least as fast as the outer one. Nodes are the unit of locking, write locks for nodes being merged and read locks for nodes being read, and read locks are released as soon as the leaf entries sought have been scanned. In the most general case the cursor holds write locks on four nodes at once, the inner and outer emptying nodes and the inner and outer filling nodes, and releases them each time a node in the emptying block of the outer component is completely depleted, which is the quantized instant when a faster cursor may pass. For the C0 to C1 merge the entry range is pre-calculated and write-locked in advance, entries are deleted from C0 in a batch without rebalancing after each one, and the C0 tree is fully rebalanced after the step completes.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Checkpoint and recovery</h3><p>A checkpoint at time T0 first completes all merge steps in operation so node locks are released, then postpones new inserts. It writes the contents of C0 to a known disk location, after which inserts to C0 may resume while merge steps stay deferred; it flushes every dirty memory-buffered node of the disk components; and it writes a checkpoint log holding LSN0, the log sequence number of the last inserted indexed row at T0, the disk addresses of the roots of all components, the location of every merge cursor, and the current dynamic allocation state for new multi-page blocks. Restart locates the checkpoint, loads C0 and the buffered blocks back, then reads logs starting with the first LSN after LSN0 and re-enters their index entries, reconstructing the index logically rather than from index-specific log records. This is safe precisely because merged blocks always go to new disk positions, so nothing the checkpoint pointed at has been overwritten. The cost is bookkeeping: every emptying block and every newly created node must be assigned a disk address the moment it is buffered and its parent directory pointers corrected immediately, so that a checkpoint never waits on I/O to fix directories.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>The modified TPC-A example: 1000 transactions per second over 20 days of eight-hour days with 16-byte entries yields 576,000,000 index entries, 9.2 GBytes and about 2.3 million 4 KByte leaf pages; maintaining that B-tree index adds 2000 random I/Os per second to the 2000 already required, needing 50 more disk arms at the 1995 nominal rate of 40 I/Os per disk-arm-second and thereby doubling the disk requirement.</span></li>
+            <li><span>Multi-page block I/O is measured at about one tenth the per-page cost of random I/O, and the paper checks it twice: a 1989 IBM analysis of DB2 on 3380 disk gives 20 ms for a single random page read against 125 ms for a 64-page sequential prefetch, roughly 2 ms per page, while a SCSI-2 disk gives 16 ms for a random 4 KByte page against 95 ms for 64 contiguous pages, roughly 1.5 ms per page.</span></li>
+            <li><span>Formula (3.4) gives COSTLSM-ins/COSTB-ins = K1 times COSTpi/COSTP times 1/M, with K1 = 2/(De+1) about 0.67 for an effective B-tree depth De of 2; with typical values Sp/Se = 200 and S1 = 40 times S0 giving M = 5, the product of the two ratios yields nearly two orders of magnitude of improvement.</span></li>
+            <li><span>Example 3.3, at an insert rate R of 16,000 index bytes per second: the B-tree costs $50,000 in disk arms plus $6,400 of memory to buffer the level above the leaves, $56,400 in total, while the two-component LSM-tree costs $9,200 for 9.2 GBytes of densely packed disk plus $2,000 for a 20 MByte C0 at ratio r = S1/S0 = 460 plus $200 of merge buffers, $11,400 in total.</span></li>
+            <li><span>Example 3.4, at ten times that insert rate: the B-tree needs 500 GBytes of disk to supply 20,000 random I/Os per second, of which 491 GBytes go unused, for $506,400; the best two-component LSM-tree costs $27,200 because t = 2.2 exceeds 1 so the optimum follows s = t^(1/2); and a three-component tree with r = 23, S0 = 17 MBytes, C1 = 400 MBytes and C2 = 9.2 GBytes costs $11,300.</span></li>
+            <li><span>Theorem 3.1 proves that with S0, SK and R fixed, the total merge page I/O rate H = (2R/Sp) times (K(1+r) - 1/2) is minimized when all adjacent size ratios equal r = (SK/S0)^(1/K); the resulting two-component optimum COSTmin = 2 times the square root of (COSTm times S1) times (2 times COSTpi times R/Sp) grows as the square root of the insert rate R, where B-tree cost grows linearly in R.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>The paper concedes that finds requiring immediate response lose I/O efficiency: every component must be searched, an LSM-tree of three or more components typically pays one extra page I/O per disk component, and buying back B-tree find latency by buffering all non-leaf directory nodes raises the Example 3.4 three-component cost from $11,300 to $17,700.</span></li>
+            <li><span>The paper concedes that its cost model optimizes for a pure insert workload: find operations are excluded from the I/O balancing, as are deletes occurring before entries reach CK, and extending the analysis to a mixed update-and-retrieval workload is listed explicitly as open research item (1).</span></li>
+            <li><span>The paper concedes the structure is not universally better: if M falls below K1 times COSTpi/COSTP the batching advantage is cancelled and an ordinary B-tree is the better choice, and insert-on-the-right workloads with ever-increasing key values are already handled efficiently by B-trees so gain nothing here.</span></li>
+            <li><span>The paper concedes that this is an analysis rather than an implementation: formal correctness proofs for the concurrency and recovery algorithms, the details of reorienting a cursor that has been passed by a faster one, and the handling of higher directory levels are all deferred to later work, and the checkpoint introduces a possibly large pause while C0 and the dirty buffers are written to disk.</span></li>
+            <li><span>Later work exposed what the paper did not model: it has no Bloom filters, which appear only in its discussion of Differential Files, so point lookups of absent keys must touch every component until LevelDB-style per-file filters were added; the single continuously circulating merge cursor over one monolithic C1 was replaced everywhere by immutable sorted files with leveled or tiered compaction; and write amplification, space amplification and compaction stalls, all invisible in a 1995 disk-arm cost model, became the dominant operational concerns.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">For roughly a decade the LSM-tree was a paper nobody had built, and then it became the default shape of write-optimized storage. Google&#x27;s Bigtable adopted the structure almost directly, with a memtable playing C0, immutable SSTables playing the disk components and compaction playing the rolling merge, and from there it passed into HBase, Hypertable and Cassandra. LevelDB turned it into a reusable embedded library, replacing the paper&#x27;s single circulating cursor with immutable files organized into levels whose sizes grow by a constant multiplier, which is Theorem 3.1&#x27;s equal geometric ratio r rediscovered as a tuning knob; RocksDB then industrialized that for SSDs and now sits beneath TiKV, CockroachDB via Pebble, MyRocks, Kafka Streams and Flink state backends. Cassandra, ScyllaDB, InfluxDB, WiredTiger&#x27;s LSM mode in MongoDB and SQLite4 all took the same insert-mostly bargain the paper described. Later research picked up precisely the analysis the paper left unfinished: the leveling-versus-tiering taxonomy, Monkey&#x27;s optimal allocation of Bloom filter bits across levels, and Dostoevsky&#x27;s read-write-space amplification tuning are all descendants of the ri size-ratio optimization of Section 3.4, while the authors&#x27; own follow-up with Weikum, LHAM, extended the structure to time-key archival indexing. The deeper contribution has outlived the hardware assumptions: that index cost should be reasoned about as a data temperature, and that batching can literally cool data onto cheaper media, is still the argument every write-optimized storage engine makes.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“The LSM-tree uses an algorithm that defers and batches index changes, cascading the changes from a memory-based component through one or more disk components in an efficient manner reminiscent of merge sort.”</p>
+        <footer>Abstract</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“Thus we are able to state that a Continuum Structure that does not defer updates will require at least two I/Os for each index insert, approximately the same as a B-tree.”</p>
+        <footer>§5</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“These considerations put a strong constraint on the appropriate number of components, and three components are probably the most that will be seen in practice.”</p>
+        <footer>§3.4</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>C0 component (C0 tree)</dt><dd>The smallest component of an LSM-tree, held entirely in memory, into which every new index entry is first inserted at no I/O cost. Because it never sits on disk it is free to use non-page-sized nodes such as a (2-3) tree or an AVL tree.</dd></div>
+        <div class="term"><dt>C1 through CK components</dt><dd>The disk-resident components of geometrically increasing size, each with a B-tree-like directory but with nodes packed 100% full and runs of nodes laid contiguously in multi-page blocks. A long-lived entry migrates from C0 out to CK through a series of K asynchronous rolling merges.</dd></div>
+        <div class="term"><dt>Rolling merge</dt><dd>The continuous background process in which a conceptual cursor circulates through the key space in quantized steps, drawing a contiguous range of entries out of Ci-1 and merge-sorting them into Ci. It is what converts random single-page index inserts into large sequential block writes.</dd></div>
+        <div class="term"><dt>Emptying block and filling block</dt><dd>The two buffered multi-page blocks that define the merge cursor&#x27;s position on a component: the emptying block holds pre-merge nodes the cursor has not yet reached, and the filling block accumulates newly merged nodes until it is full and written to a fresh disk location.</dd></div>
+        <div class="term"><dt>Multi-page block</dt><dd>A contiguous run of page-sized nodes, envisioned at 256 KBytes, read or written in a single I/O during rolling merges and long range scans. Amortizing seek and rotational latency across the whole block makes its per-page cost COSTpi about one tenth of the random page cost COSTP.</dd></div>
+        <div class="term"><dt>Batch-merge parameter M</dt><dd>The average number of C0 entries merged into each single-page C1 leaf node during one rolling-merge visit, equal to (Sp/Se) times (S0/(S0+S1)). It is the second of the two batching factors and it grows as C0 grows relative to C1.</dd></div>
+        <div class="term"><dt>Data temperature (H/S)</dt><dd>Random page I/Os per second per MByte of stored data, dividing data into cold below the freezing point Tf = COSTd/COSTP, warm where disk arms are the limiting cost, and hot above the boiling point Tb = COSTm/COSTP where memory residence pays. The paper states the LSM-tree&#x27;s achievement as reducing actual disk accesses and thus the effective temperature of indexed data.</dd></div>
+        <div class="term"><dt>Continuum Structure</dt><dd>The paper&#x27;s name for any disk-based access method that places a newly inserted entry immediately in its ultimate collation order among all entries already present. B-trees, SB-trees, Bounded Disorder files and extendible hashing are all Continuum Structures, and all pay at least two I/Os per index insert.</dd></div>
+        <div class="term"><dt>Delete node entry and predicate deletion</dt><dd>A delete node entry is a tombstone placed at a key position in an earlier component, carrying the RID to remove and annihilating the real entry when the rolling merge brings them together. Predicate deletion instead asserts a condition, such as older than 20 days, whose matching entries are dropped as the merge sweeps the largest component.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>1996</span></div>
+            <div class="tl-row"><b>Milestone</b><span>Log-Structured Merge Tree (LSM-tree)</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>Traditional disk indexes were inefficient for high-write workloads because random in-place updates were expensive.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>LSM-trees batch writes in memory and merge sorted components over time, trading write efficiency against controlled read amplification.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Became foundational for Bigtable, Cassandra, HBase, LevelDB, RocksDB, and many key-value stores.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 4: Storage &amp; Retrieval</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="data-cube.html"><b>← Previous paper</b><span>Data Cube: A Relational Aggregation Operator Generalizing Group-By, Cross-Tab, and Sub-Totals</span></a>
+    <a class="next" href="paxos-parliament.html"><b>Next paper →</b><span>The Part-Time Parliament</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://dsf.berkeley.edu/cs286/papers/lsm-acta1996.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

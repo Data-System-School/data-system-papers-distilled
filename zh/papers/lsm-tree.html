@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="以記憶體元件搭配層層串接的合併，將索引寫入延遲並批次化，把磁碟臂成本壓低近兩個數量級。" />
+<meta property="og:title" content="The Log-Structured Merge-Tree (LSM-Tree) — 論文精煉" />
+<meta property="og:description" content="以記憶體元件搭配層層串接的合併，將索引寫入延遲並批次化，把磁碟臂成本壓低近兩個數量級。" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/zh/papers/lsm-tree.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="The Log-Structured Merge-Tree (LSM-Tree) — 論文精煉" />
+<meta name="twitter:description" content="以記憶體元件搭配層層串接的合併，將索引寫入延遲並批次化，把磁碟臂成本壓低近兩個數量級。" />
+<link rel="icon" type="image/svg+xml" href="../../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../../styles.css" />
+<title>The Log-Structured Merge-Tree (LSM-Tree) — 論文精煉</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/zh/papers/lsm-tree.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/lsm-tree.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/lsm-tree.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/lsm-tree.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">跳至主要內容</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">論文精煉</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-1">1980s–1990s</a>
+        <span class="sep">/</span>
+        <span>Log-Structured Merge Tree (LSM-tree)</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">論文精煉 · Storage engine</span>
+        <h1>The Log-Structured Merge-Tree (LSM-Tree)</h1>
+        <p class="one-liner">以記憶體元件搭配層層串接的合併，將索引寫入延遲並批次化，把磁碟臂成本壓低近兩個數量級。</p>
+        <div class="paper-facts">
+            <span class="fact"><b>作者</b><span>Patrick O&#x27;Neil（UMass/Boston）、Edward Cheng（Digital Equipment Corporation）、Dieter Gawlick（Oracle Corporation）、Elizabeth O&#x27;Neil（UMass/Boston）</span></span>
+            <span class="fact"><b>發表於</b><span>Acta Informatica 33(4)，1996</span></span>
+            <span class="fact"><b>年份</b><span>1996</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://dsf.berkeley.edu/cs286/papers/lsm-acta1996.pdf" target="_blank" rel="noopener noreferrer">閱讀原始論文 PDF</a>
+            <a class="btn" href="../index.html">所有論文</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/lsm-tree.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/lsm-tree.html">
+                    <option value="en">English</option>
+                    <option value="zh" selected>繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>一口氣講完 <em>— 整篇論文的濃縮</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">高流量交易系統希望對 History 表維護即時索引，但在隨機分布的鍵上使用 B-tree，每筆插入就要付出兩次隨機磁碟 I/O；在論文改寫的 TPC-A 例子中，這使磁碟硬體需求整整加倍，總系統成本最多上升五成。LSM-tree 把「立即定位」換成「延後而批次的定位」：新項目先落在完全常駐記憶體的 C0 樹，成本為零 I/O，再由持續巡迴的 rolling merge 游標，以 256 KByte 的 multi-page block 讀寫，將 C0 的連續鍵值區段合併排序進磁碟上的 C1 樹。由此得到兩個相乘的節省：multi-page block 內的單頁 I/O 成本約為隨機單頁 I/O 的十分之一，而每個 C1 葉節點每趟磁碟往返可吸收 M 筆新項目而非一筆，於是相對 B-tree 的插入成本比約為 0.67 乘上 COSTpi/COSTP 再乘上 1/M，接近兩個數量級。將結構推廣到 K+1 個元件、各層維持相同的幾何比例可使合併 I/O 總量最小；論文的成本試算顯示，在每秒 160,000 索引位元組的寫入率下，三元件 LSM-tree 只要 11,300 美元，對應的 B-tree 卻要 506,400 美元。代價是需要立即回應的查找必須逐一走訪每個元件，因此這個結構最適合 history 表與日誌這類以插入為主的工作負載。</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>在這篇論文之前 <em>— 它所降落的世界</em></h2>
+    <div class="panel panel-tint-neutral"><p>到 1990 年代中期，磁碟索引的標準答案仍然是 B-tree，商用交易系統已能以每秒一千筆交易的速率跑 TPC-A，Account 表有一億列。Gray 與 Putzolu 的 Five Minute Rule 決定了什麼值得快取：以 1995 年的價格，一個頁面必須大約每 60 秒被參照一次以上才值得留在記憶體，而 Account 表的頁面約每 2,500 秒才被重新參照一次，只能留在磁碟。與此同時，活動流程管理系統、sagas、電子郵件與網路設備產生了龐大的日誌與 history 表，使用者開始希望即時查詢它們，而活躍事件的數量也早已超出過去用來追蹤日誌的記憶體常駐結構所能負荷。真正吃緊的成本不是磁碟容量而是磁碟臂：磁碟約佔系統總成本的一半，而一個溫資料（warm）索引必須攤在只裝了五分之一滿的磁碟上。Rosenblum 與 Ousterhout 的 Log-Structured File System 已經證明，永遠循序寫到新位置遠比原地更新便宜，但還沒有人把這套紀律用在一個有序、可即時查詢的索引上。</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>問題 <em>— 當時真正壞掉的地方</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>為 TPC-A 的 History 表加上 Acct-ID 串接 Timestamp 的 B-tree 索引，會在 Account 表原本就需要的每秒 2000 次隨機 I/O 之上再加 2000 次，使磁碟需求加倍、總系統成本最多上升五成。</span></li>
+            <li><span>由於 Acct-ID 是從一億個可能值中隨機取出，每筆插入幾乎都落在 230 萬個索引葉頁中的隨機一頁，因此單一頁面大約每 2,300 秒才被碰一次；依 Five Minute Rule，把它們留在快取並不划算。</span></li>
+            <li><span>任何把新項目立即放到最終排序位置的存取方法，論文稱之為 Continuum Structure，涵蓋 B-tree、SB-tree、Bounded Disorder file 與 extendible hashing，都必須先讀入一頁、之後再寫回，每筆索引插入至少兩次 I/O。</span></li>
+            <li><span>受限的資源是磁碟臂而非磁碟容量，因此一個只算「溫」的索引必須攤在遠多於其位元組所需的磁碟上，等於付錢買了永遠用不到的容量。</span></li>
+            <li><span>要把 History 索引維持在 20 天的長度就需要大量刪除，而 B-tree 的設計只能把這些刪除排成離峰時段的批次工作，無法與插入流量持續並行。</span></li>
+            <li><span>隨著活動流程管理系統承接愈來愈長壽的交易，活躍事件數量超出過去追蹤日誌用的記憶體常駐結構，日誌與 history 的存取被迫走向磁碟索引，卻又必須保持即時可查。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>核心概念 <em>— 主要貢獻，以及它們為何成立</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>延後並批次化索引定位</h3><p>LSM-tree 刻意不把新索引項目放到它最終該去的位置。插入只寫進完全常駐記憶體的 C0 樹，因此完全不產生 I/O，項目稍後才與大量鍵值相鄰的同伴一起往外遷移。這之所以有效，是因為 B-tree 插入昂貴的部分不在寫入本身，而在於這個寫入既隨機又孤單：讀進一頁、加一筆、再寫回一頁。延後把一串互不相干的隨機頁面更新，轉換成少數幾次大型、已排序的循序掃過；而且延後得愈久，分攤每次頁面往返成本的項目就愈多。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>rolling merge 游標</h3><p>LSM-tree 不是把 C0 整批刷出，而是讓一個概念上的游標以量化的步伐持續巡迴整個鍵值空間，取出 C0 的一段連續區間，與 C1 對應的葉節點做合併排序。舊的 C1 節點被讀進 emptying block，合併結果累積在 filling block，填滿後寫到磁碟上全新的空白區；舊區塊要等之後才失效，這正是當機復原得以成立的關鍵。游標走到最大鍵值後就繞回最小鍵值重新開始。這種穩定的移動讓合併 I/O 平均分散在時間軸上，而不是形成一陣陣的刷寫風暴，而且整趟的讀寫都是連續的 multi-page block。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>兩個相乘的批次化因子</h3><p>論文把插入成本優勢拆解成剛好兩項，這正是這個設計可被調校的原因。COSTpi/COSTP 約為 1/10，來自所有合併 I/O 都以 multi-page block 進行，使尋道與旋轉延遲攤在 64 頁而非一頁上；這是結構無法改變的硬體常數。1/M 來自 batch-merge 參數 M，也就是每趟往返中平均有多少 C0 項目被併進單一 C1 葉節點，其值為 (Sp/Se) 乘上 (S0/(S0+S1))；這一項是用記憶體買來的。由於 COSTB-ins = COSTP 乘 (De+1)、COSTLSM-ins = 2 乘 COSTpi/M，兩者比值為 K1 乘 COSTpi/COSTP 乘 1/M，其中 K1 = 2/(De+1) 約 0.67，乘積通常帶來接近兩個數量級的改善。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>多元件的幾何級數配置</h3><p>在兩元件的樹裡要把 M 做大，就得把 C0 做大，而當時記憶體每 MByte 要 100 美元、磁碟只要 1 美元，因此兩元件的成本最佳解仍可能過度偏重記憶體。插入中間層的磁碟元件，等於把一個大比例拆成數個小比例；Theorem 3.1 證明在 S0、SK 與插入率 R 固定時，合併的總頁面 I/O 率 H = (2R/Sp) 乘 (K(1+r) - 1/2) 會在所有相鄰比例 ri = Si/Si-1 都等於同一個常數 r = (SK/S0)^(1/K) 時取得最小值。因為批次效率會沿層數以幾何方式累乘，記憶體元件可以大幅縮小：在 Example 3.4 中，三元件樹的 C0 只需 17 MBytes，兩元件樹卻要 135 MBytes。這個等比例結果，正是今日所有 LSM 引擎中「層級大小倍率」的直系祖先。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>可合併操作不只有插入</h3><p>刪除同樣享有延後的好處：若鍵值不在 C0 中，就在該鍵值位置放一個 delete node entry，記錄要刪除的 RID，等 rolling merge 把兩者帶到一起時再抵銷真正的索引項目；在此之前，查找必須先經過 delete node entry 過濾。對索引欄位的更新則視為一次刪除加一次插入。predicate deletion 更進一步：只要斷言一次「所有 timestamp 超過 20 天的項目都刪除」，這些項目就會在合併掃過最大元件時被直接丟棄。long-latency find 則把一個 find note entry 插入 C0，隨著它往外巡迴逐步累積 RID，只要呼叫端願意等待游標一圈，連查詢都能搭上這班合併列車。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>記憶體常駐是保證而非機率</h3><p>第 5 節指出，當年其他同樣採取延後策略的結構，Time-Split B-tree、MD/OD R-tree 與 Differential File，之所以拿不到 LSM-tree 的插入優勢，原因非常具體：它們的小型動態元件在原論文中被描述成磁碟常駐、只是部分被快取，而不是保證常駐記憶體。若記憶體常駐只是快取的機率性副作用，一旦壓力上升，愈來愈高比例的插入就會開始產生 I/O，效能便退回 B-tree 每筆插入兩次 I/O 的水準。因此 LSM-tree 的優勢恰恰建立在兩件事上：C0 依定義常駐記憶體，而往更大連續體的定位則被分階段謹慎延後，使 C0 不會在昂貴的記憶體介質中失控成長。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>降低資料的有效溫度</h3><p>論文把索引成本重新框架成一個經濟問題。溫度定義為 H/S，即每 MByte 每秒的隨機存取次數，並以冰點 Tf = COSTd/COSTP = 0.04 與沸點 Tb = COSTm/COSTP = 4 區分冷、溫、熱資料。真正重要的是實際磁碟存取率而非邏輯插入率，因此批次化等於把資料「降溫」：一個以每秒插入數來看很熱的索引，以實體 I/O 率來看可能只是溫的，於是能繼續留在便宜的磁碟上。這樣看，B-tree 本身已經是混合結構，用昂貴記憶體買下熱門的目錄節點；LSM-tree 只是把這個混合階層擴展到不只一層，並加上合併 I/O 的優勢。</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>運作方式 <em>— 具體的機制</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>元件配置與寫入路徑</h3><p>C0 完全住在記憶體裡，也因此根本不必長得像 B-tree：既然它從不落到磁碟，就沒有理由堅持使用頁面大小的節點，(2-3) 樹或 AVL 樹都是合適的選擇。C1 與其他磁碟元件則有類似 B-tree 的目錄結構，但節點裝到 100% 滿，且根節點以下每一層的連續單頁節點都被緊密排在約 256 KBytes 的 multi-page block 中，根節點依定義永遠是單頁。rolling merge 與長距離範圍查詢使用 multi-page block 讀寫，精確比對的查找則走單頁節點，以壓低緩衝需求。每產生一列新的 History 資料，系統先照常寫出循序日誌記錄，再把索引項目插入 C0；這些交易插入日誌可當作邏輯日誌，用來重建遺失的索引項目。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>一個 merge step 到底做了什麼</h3><p>讀入一個 multi-page block，會讓一段 C1 葉層項目進入緩衝區。merge step 從這個 emptying block 取出一個頁面大小的 C1 葉節點，與 C0 葉層對應的項目合併（C0 因此縮小），再把新合併出的葉節點寫進 filling block。當 filling block 被填滿後，會寫到磁碟上一塊全新的空白區，絕不覆蓋舊區塊，因此合併前的狀態會一直保留到 checkpoint 汰除它為止，可供當機復原使用。C1 的父層目錄節點在緩衝區中更新，通常會多留一段時間以減少 I/O；舊的 C1 葉節點在步驟完成後失效並自目錄移除。殘餘是常態：merge step 很少剛好耗盡一個節點，filling block 也很少在 emptying block 剛好清空時填滿，於是未滿的節點與區塊就先留在緩衝區。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>樹的成長與目錄節點的強制寫出</h3><p>第一次跨過門檻時還沒有 C1 可合併：系統以一次高效的批次刪除取出 C0 最左端的一段項目，重組成裝到 100% 滿的 C1 葉節點，由左至右排進緩衝的 multi-page block 後寫出，並在葉節點陸續加入的同時於緩衝區建立 C1 目錄。後續區塊依鍵值遞增順序延伸 C1 葉層，直到最右端的項目也寫出，之後每一輪才是真正的合併。C1 目錄節點只有三種情況會被強制寫到磁碟新位置：目錄的 multi-page block 緩衝滿了、根節點分裂使樹深超過兩層，或執行 checkpoint；後兩種情況會把所有區塊與目錄緩衝一併刷出。可用空間以記憶體中的表格記錄；由於 rolling merge 的尾端會一次釋放整個區塊，區塊重用不需額外 I/O，這一點與 Log-Structured File System 不同，後者部分釋放的段落必須先讀再重寫。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>查找與跳過元件的最佳化</h3><p>查找先搜 C0 再搜 C1，一般而言必須透過各自的索引結構走訪每一個元件才能確保看過所有項目，代價是多一次目錄搜尋；在三個以上元件的情況下，每個磁碟元件通常還要多付一次頁面 I/O。論文提出數種提前結束搜尋的最佳化。若索引值依產生邏輯保證唯一，例如 timestamp 保證互異，在較早的元件命中即可結束查找。若查找條件用的是近期 timestamp，項目就不可能已經遷移到很外層；而若合併刻意把最近 tau-i 秒內插入的項目留在 Ci 而不推往下一層，那麼關於近期活動的查詢，例如查詢最近 tau-0 秒內開始的交易的 UNDO 日誌，就能完全在 C0 內完成而不必碰磁碟。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>刪除、述詞刪除與長延遲查找</h3><p>若要刪除的鍵值不在 C0 中，就在該鍵值位置插入一個 delete node entry，記下要移除的 RID；它會隨 rolling merge 往外移動，遇到對應的索引項目時將其抵銷。在此之前，查找必須讓結果通過 delete node entry 過濾，而這個成本很低，因為 delete node entry 位在比被取消項目更早、更小的元件中，鍵值搜尋時會先遇到它。predicate deletion 則只需斷言一次條件，例如所有 timestamp 超過 20 天的項目均已刪除，這些項目就會在合併掃過最舊、最大的元件時被直接丟棄，索引因此能維持固定 20 天的深度，而不必安排夜間批次工作。long-latency find 把 find note entry 插入 C0，要等這張便條巡迴到最大相關元件的對應區域後，才回傳累積完成的 RID 清單。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>以節點為粒度的並行控制</h3><p>有三種實體衝突必須調停：查找讀取某個正被 rolling merge 改寫的磁碟元件節點；C0 上的查找或插入碰到合併正在抽離、準備送往 C1 的範圍；以及 (Ci-1, Ci) 合併的游標必須超越 (Ci, Ci+1) 合併的游標，因為內層元件的巡迴速度永遠不慢於外層。鎖定的單位是節點，合併中的節點取寫鎖、查找中的節點取讀鎖，而讀鎖在掃過目標葉層項目後立即釋放。最一般的情況下，游標同時對四個節點持有寫鎖：內外元件的 emptying 節點與內外元件的 filling 節點；每當外層元件 emptying block 中的一個節點被完全清空，就釋放這些鎖，這正是允許較快游標超車的量化時點。至於 C0 到 C1 的合併，要先預先計算好項目範圍並提前取得寫鎖，接著以批次方式從 C0 刪除項目而不逐筆再平衡，等步驟結束後再對 C0 樹整體重新平衡。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>checkpoint 與復原機制</h3><p>在時刻 T0 執行 checkpoint 時，先讓所有進行中的 merge step 完成以釋放節點鎖，然後暫停新的插入。接著把 C0 的內容寫到一個已知的磁碟位置，之後就可以恢復對 C0 的插入，而合併步驟仍暫緩；再把磁碟元件所有 dirty 的記憶體緩衝節點刷出；最後寫下一筆 checkpoint 日誌，內含 LSN0（T0 時最後一筆被索引資料列的 log sequence number）、所有元件根節點的磁碟位址、每個合併游標的位置，以及新 multi-page block 的動態配置現況。重新啟動時找到這個 checkpoint，把 C0 與緩衝區塊載回，再從 LSN0 之後的第一個 LSN 開始讀日誌並把索引項目重新填入，也就是以邏輯方式重建索引，而不是靠索引專屬的日誌記錄。這之所以安全，正是因為合併後的區塊永遠寫到磁碟新位置，checkpoint 指向的內容不會被覆蓋。代價是簿記工作：每個 emptying block 與每個新建節點在被緩衝的當下就必須配到磁碟位址，並立即修正父層目錄指標，好讓 checkpoint 永遠不必等待 I/O 去修目錄。</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>論文證明了什麼 <em>— 量測數據與證明</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>改寫版 TPC-A 的試算：每秒 1000 筆交易、連續 20 個工作天（每天八小時）、每筆索引項目 16 位元組，累積出 576,000,000 筆索引項目、9.2 GBytes、約 230 萬個 4 KByte 葉頁；維護這個 B-tree 索引要在原本每秒 2000 次隨機 I/O 之上再加 2000 次，依 1995 年每支磁碟臂每秒 40 次 I/O 的標稱值需再添 50 支磁碟臂，磁碟需求因此加倍。</span></li>
+            <li><span>multi-page block I/O 的每頁成本約為隨機 I/O 的十分之一，論文用兩組數據交叉驗證：1989 年 IBM 對 3380 磁碟上 DB2 的分析指出，單頁隨機讀約 20 ms，而 64 頁的循序預取約 125 ms，換算每頁約 2 ms；較新的 SCSI-2 磁碟則是隨機讀一個 4 KByte 頁 16 ms，讀 64 個連續頁 95 ms，換算每頁約 1.5 ms。</span></li>
+            <li><span>式 (3.4) 給出 COSTLSM-ins/COSTB-ins = K1 乘 COSTpi/COSTP 乘 1/M，其中 K1 = 2/(De+1)，在 B-tree 有效深度 De 約為 2 時約等於 0.67；再取典型值 Sp/Se = 200、S1 = 40 乘 S0 得 M = 5，兩個比值相乘可帶來接近兩個數量級的改善。</span></li>
+            <li><span>Example 3.3，插入率 R = 每秒 16,000 索引位元組：B-tree 需 50,000 美元的磁碟臂，加上 6,400 美元記憶體來快取葉層之上那一層，合計 56,400 美元；兩元件 LSM-tree 則是 9,200 美元買 9.2 GBytes 緊密封裝的磁碟，加上 2,000 美元買 20 MBytes 的 C0（比例 r = S1/S0 = 460），再加 200 美元的合併緩衝，合計 11,400 美元。</span></li>
+            <li><span>Example 3.4，插入率提高十倍：B-tree 需要 500 GBytes 磁碟才能提供每秒 20,000 次隨機 I/O，其中 491 GBytes 完全閒置，成本 506,400 美元；最佳的兩元件 LSM-tree 為 27,200 美元（因 t = 2.2 大於 1，最佳解沿 s = t^(1/2)）；而 r = 23、S0 = 17 MBytes、C1 = 400 MBytes、C2 = 9.2 GBytes 的三元件樹只要 11,300 美元。</span></li>
+            <li><span>Theorem 3.1 證明在 S0、SK 與 R 固定時，合併總頁面 I/O 率 H = (2R/Sp) 乘 (K(1+r) - 1/2) 於所有相鄰大小比例皆等於 r = (SK/S0)^(1/K) 時最小；由此導出的兩元件最佳成本 COSTmin = 2 乘上 (COSTm 乘 S1) 與 (2 乘 COSTpi 乘 R/Sp) 乘積的平方根，隨插入率 R 的平方根成長，而 B-tree 成本則隨 R 線性成長。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>限制與取捨 <em>— 論文自承的，以及後來被發現的</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>論文自承需要立即回應的查找會損失 I/O 效率：每個元件都必須搜尋，三個以上元件的 LSM-tree 通常每個磁碟元件要多付一次頁面 I/O；若要買回 B-tree 等級的查找延遲而把所有非葉層目錄節點都快取起來，Example 3.4 的三元件成本會從 11,300 美元升到 17,700 美元。</span></li>
+            <li><span>論文自承其成本模型是針對純插入工作負載最佳化的：查找操作並未納入 I/O 平衡，項目抵達 CK 之前發生的刪除也沒有計入；把分析延伸到更新與檢索混合的工作負載，被明確列為待研究項目 (1)。</span></li>
+            <li><span>論文自承這個結構並非全面勝出：若 M 掉到 K1 乘 COSTpi/COSTP 以下，批次效果會被抵銷，此時普通 B-tree 才是正確選擇；而鍵值持續遞增的 insert-on-the-right 工作負載，B-tree 本來就處理得很有效率，改用 LSM-tree 沒有好處。</span></li>
+            <li><span>論文自承這是一份分析而非實作：並行與復原演算法的形式化正確性證明、被超車的游標如何重新定位的細節，以及更高層目錄的合併處理，全部留待後續工作；此外 checkpoint 會在寫出 C0 與 dirty 緩衝時造成可能相當長的停頓。</span></li>
+            <li><span>後續工作揭露了論文沒有納入模型的部分：它沒有 Bloom filter（該概念只出現在討論 Differential File 的段落），因此查不存在的鍵值必須走遍每個元件，直到 LevelDB 式的每檔案 filter 出現才解決；單一持續巡迴、面對一個龐大 C1 的合併游標，實務上被不可變的排序檔案加上 leveled 或 tiered compaction 全面取代；而寫入放大、空間放大與 compaction 停頓這些在 1995 年磁碟臂成本模型中完全看不見的問題，後來成了最主要的維運痛點。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>它後來變成什麼 <em>— 繼承這個想法的系統</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">有將近十年，LSM-tree 是一篇沒有人真正實作的論文，之後它卻成了寫入最佳化儲存的預設形狀。Google 的 Bigtable 幾乎原封不動採用了這個形狀：memtable 扮演 C0、不可變的 SSTable 扮演磁碟元件、compaction 扮演 rolling merge，再由此傳入 HBase、Hypertable 與 Cassandra。LevelDB 把它變成可重複使用的嵌入式函式庫，用組織成層級、層級大小以固定倍率成長的不可變檔案，取代論文中單一巡迴游標的設計，而那個倍率正是 Theorem 3.1 的等比例 r 被重新發現成一個調校旋鈕；RocksDB 接著把它針對 SSD 工業化，如今支撐著 TiKV、經由 Pebble 的 CockroachDB、MyRocks、Kafka Streams 與 Flink 的狀態後端。Cassandra、ScyllaDB、InfluxDB、MongoDB 中 WiredTiger 的 LSM 模式與 SQLite4，全都接受了論文所描述的「以插入為主」這筆交易。後續研究更是直接接手論文未竟的分析：leveling 與 tiering 的分類、Monkey 對 Bloom filter 位元在各層的最佳配置、Dostoevsky 對讀取／寫入／空間放大的調校，都是第 3.4 節 ri 大小比例最佳化的後代；而作者自己與 Weikum 合作的後續工作 LHAM，則把這個結構延伸到時間—鍵值的歸檔索引。更深層的貢獻已經活得比它的硬體假設更久：把索引成本當成一種資料溫度來推理，並相信批次化真的能讓資料降溫、搬到更便宜的介質上——這仍是今日每一個寫入最佳化儲存引擎所主張的論點。</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>論文原文 <em>— 逐字引用</em></h2>
+    <blockquote class="quote">
+        <p>“The LSM-tree uses an algorithm that defers and batches index changes, cascading the changes from a memory-based component through one or more disk components in an efficient manner reminiscent of merge sort.（中譯：LSM-tree 使用一種延後並批次化索引異動的演算法，讓這些異動以近似合併排序的高效方式，從記憶體元件層層串接到一個或多個磁碟元件。）”</p>
+        <footer>Abstract</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“Thus we are able to state that a Continuum Structure that does not defer updates will require at least two I/Os for each index insert, approximately the same as a B-tree.（中譯：因此我們可以斷言，任何不延後更新的 Continuum Structure，每筆索引插入至少需要兩次 I/O，與 B-tree 大致相同。）”</p>
+        <footer>§5</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“These considerations put a strong constraint on the appropriate number of components, and three components are probably the most that will be seen in practice.（中譯：這些考量對元件數量的合適值構成強烈限制，實務上大概最多只會看到三個元件。）”</p>
+        <footer>§3.4</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>術語 <em>— 依本篇論文的用法</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>C0 component（C0 樹）</dt><dd>LSM-tree 中最小的元件，完全常駐記憶體，所有新索引項目都先插入這裡且不產生任何 I/O。因為它從不落到磁碟，可以自由採用非頁面大小的節點，例如 (2-3) 樹或 AVL 樹。</dd></div>
+        <div class="term"><dt>C1 到 CK 元件</dt><dd>常駐磁碟、大小依幾何級數遞增的元件，各自有類似 B-tree 的目錄，但節點裝到 100% 滿，且成串的節點緊密排在 multi-page block 中。一筆長壽的項目會經過 K 次非同步 rolling merge，從 C0 一路遷移到 CK。</dd></div>
+        <div class="term"><dt>Rolling merge</dt><dd>持續在背景進行的程序：一個概念上的游標以量化步伐巡迴鍵值空間，把 Ci-1 中一段連續範圍的項目取出，合併排序進 Ci。它正是把隨機的單頁索引插入轉換成大型循序區塊寫入的關鍵。</dd></div>
+        <div class="term"><dt>Emptying block 與 filling block</dt><dd>定義合併游標在某個元件上位置的兩個緩衝 multi-page block：emptying block 存放游標尚未走到的合併前節點，filling block 則累積新合併出的節點，填滿後寫到磁碟上的全新位置。</dd></div>
+        <div class="term"><dt>Multi-page block</dt><dd>一串連續的頁面大小節點，論文設想為 256 KBytes，在 rolling merge 與長距離範圍掃描時以單次 I/O 讀寫。尋道與旋轉延遲被攤在整個區塊上，使其每頁成本 COSTpi 約為隨機單頁成本 COSTP 的十分之一。</dd></div>
+        <div class="term"><dt>Batch-merge 參數 M</dt><dd>在一次 rolling merge 走訪中，平均有多少 C0 項目被併進單一頁面大小的 C1 葉節點，其值為 (Sp/Se) 乘上 (S0/(S0+S1))。它是兩個批次化因子中的第二個，會隨著 C0 相對於 C1 變大而上升。</dd></div>
+        <div class="term"><dt>資料溫度（H/S）</dt><dd>每 MByte 儲存資料每秒的隨機頁面 I/O 次數，把資料分為冷（低於冰點 Tf = COSTd/COSTP）、溫（磁碟臂為成本瓶頸）與熱（高於沸點 Tb = COSTm/COSTP，值得常駐記憶體）三種。論文把 LSM-tree 的成就表述為降低實際磁碟存取次數，因而降低被索引資料的有效溫度。</dd></div>
+        <div class="term"><dt>Continuum Structure</dt><dd>論文用來指稱任何會把新插入項目立即放進既有全部項目最終排序位置的磁碟存取方法。B-tree、SB-tree、Bounded Disorder file 與 extendible hashing 都屬於 Continuum Structure，也都要為每筆索引插入付出至少兩次 I/O。</dd></div>
+        <div class="term"><dt>Delete node entry 與 predicate deletion</dt><dd>delete node entry 是放在較早元件某個鍵值位置的墓碑標記，攜帶要移除的 RID，等 rolling merge 讓它與真正的索引項目相遇時將其抵銷。predicate deletion 則改以斷言一個條件（例如超過 20 天者），合併掃過最大元件時就直接丟棄符合條件的項目。</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>在時間軸上的位置 <em>— 這篇論文在整段故事中的座標</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>年份</b><span>1996</span></div>
+            <div class="tl-row"><b>里程碑</b><span>Log-Structured Merge Tree (LSM-tree)</span></div>
+            <div class="tl-row"><b>解決的問題</b><span>傳統磁碟索引在高寫入工作負載下效率不佳，因為隨機的原地更新（in-place update）成本高昂。</span></div>
+            <div class="tl-row"><b>解決方式</b><span>LSM-tree 先在記憶體中批次累積寫入，再隨時間合併已排序的區段，以可控的讀取放大換取寫入效率。</span></div>
+            <div class="tl-row"><b>重要性</b><span>成為 Bigtable、Cassandra、HBase、LevelDB、RocksDB 等眾多鍵值儲存系統的基礎。</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 4: Storage &amp; Retrieval</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">在時間軸上查看</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="上一篇 / 下一篇">
+    <a class="prev" href="data-cube.html"><b>← 上一篇</b><span>Data Cube：一個一般化 Group-By、Cross-Tab 與小計的關聯式聚合運算子</span></a>
+    <a class="next" href="paxos-parliament.html"><b>下一篇 →</b><span>The Part-Time Parliament（兼職議會）</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>本頁內容</h2>
+        <ul class="toc">
+            <li><a href="#tldr">一口氣講完</a></li>
+            <li><a href="#context">在這篇論文之前</a></li>
+            <li><a href="#problem">問題</a></li>
+            <li><a href="#ideas">核心概念</a></li>
+            <li><a href="#mechanics">運作方式</a></li>
+            <li><a href="#evidence">論文證明了什麼</a></li>
+            <li><a href="#limits">限制與取捨</a></li>
+            <li><a href="#legacy">它後來變成什麼</a></li>
+            <li><a href="#quotes">論文原文</a></li>
+            <li><a href="#terms">術語</a></li>
+            <li><a href="#timeline">在時間軸上的位置</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>其他連結</h2>
+        <div class="side-links">
+            <a class="ext" href="https://dsf.berkeley.edu/cs286/papers/lsm-acta1996.pdf" target="_blank" rel="noopener noreferrer">閱讀原始論文 PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">時間軸</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>為 <strong>Data System School</strong> 精煉自原始論文。每一頁都是完整讀過原始 PDF 之後才動筆；有疑義時，一律以連結的 PDF 原文為準。與<a href="https://datasystem.school/data-system-timeline/zh/index.html">資料系統發展時間軸</a>互為姊妹站。</p>
+        <p>本站以 MIT 授權釋出。論文內文與圖表之著作權仍屬原作者及出版單位所有。</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

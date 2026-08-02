@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="A SQL-like warehouse over Hadoop: HiveQL compiles into map-reduce DAGs, backed by a catalog, partitions, buckets and pluggable SerDes." />
+<meta property="og:title" content="Hive - A Warehousing Solution Over a Map-Reduce Framework — Papers Distilled" />
+<meta property="og:description" content="A SQL-like warehouse over Hadoop: HiveQL compiles into map-reduce DAGs, backed by a catalog, partitions, buckets and pluggable SerDes." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/hive.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Hive - A Warehousing Solution Over a Map-Reduce Framework — Papers Distilled" />
+<meta name="twitter:description" content="A SQL-like warehouse over Hadoop: HiveQL compiles into map-reduce DAGs, backed by a catalog, partitions, buckets and pluggable SerDes." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>Hive - A Warehousing Solution Over a Map-Reduce Framework — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/hive.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/hive.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/hive.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/hive.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-2">2000s</a>
+        <span class="sep">/</span>
+        <span>Hive</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Big data processing</span>
+        <h1>Hive - A Warehousing Solution Over a Map-Reduce Framework</h1>
+        <p class="one-liner">A SQL-like warehouse over Hadoop: HiveQL compiles into map-reduce DAGs, backed by a catalog, partitions, buckets and pluggable SerDes.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>Ashish Thusoo, Joydeep Sen Sarma, Namit Jain, Zheng Shao, et al. (Facebook Data Infrastructure Team)</span></span>
+            <span class="fact"><b>Venue</b><span>VLDB 2009, Lyon, France (demonstration paper)</span></span>
+            <span class="fact"><b>Year</b><span>2009</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://www.vldb.org/pvldb/vol2/vldb09-938.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/hive.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/hive.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Facebook&#x27;s data had outgrown what commercial warehouses could economically hold, but Hadoop offered only a raw map-reduce API in which every report was a hand-written Java program. Hive puts a warehouse on top of Hadoop: tables, partitions and hash buckets that are really just HDFS directories and files, a SQL-like language called HiveQL, and a Metastore catalog that holds schemas, storage locations and serialization classes. A driver hands each HiveQL statement to a compiler that parses it, type-checks it against the metastore, builds a tree of logical operators, applies rule-based rewrites such as predicate pushdown and partition pruning, and then cuts the tree into a DAG of map-reduce jobs at repartition and union-all markers. Because arbitrary file formats are read through pluggable SerDes and arbitrary logic can be spliced in as streaming map-reduce scripts, the SQL layer never becomes a cage around the data. At the time of writing, the Facebook instance held several thousand tables and over 700 terabytes, serving more than 100 users and over 5000 queries a day.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>By 2009 the data sets being collected for business intelligence were growing fast enough that traditional warehousing solutions had become prohibitively expensive, and Facebook had already moved its log processing onto Hadoop, an open-source map-reduce implementation running on commodity hardware. The catch was the interface: map-reduce is a very low-level programming model, so each new business question meant a developer writing, debugging and then maintaining a bespoke job. Those programs were hard to reuse, baked the physical layout of the files into code, and left the data unreachable for the analysts who knew SQL but not Java. Other map-reduce front ends existed, notably Pig and Microsoft&#x27;s Scope, but they were dataflow languages without a system catalog, so schemas and storage formats lived inside individual scripts instead of a shared, queryable place. Hive was built to make a Hadoop cluster behave like the warehouse Facebook could no longer afford to buy.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>Traditional warehousing solutions had become prohibitively expensive at the data volumes industry was collecting for business intelligence.</span></li>
+            <li><span>The map-reduce programming model is very low level and requires developers to write custom programs that are hard to maintain and reuse.</span></li>
+            <li><span>An analyst who could state a question in SQL could not run it against Hadoop data at all without a programmer translating it into map-reduce code.</span></li>
+            <li><span>Warehouse data arrives in many different serialization formats, so a system with one fixed IO library cannot read all the files it is asked to query.</span></li>
+            <li><span>Comparable map-reduce front ends such as Pig and Scope carry no system catalog, leaving nowhere to record schemas and statistics for data exploration and query optimization.</span></li>
+            <li><span>Running several different aggregations over the same input would naively rescan that input once per query, which dominates cost at warehouse scale.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>HiveQL compiled to map-reduce</h3><p>Hive exposes a SQL-like declarative language supporting select, project, join, aggregate, union all and sub-queries in the from clause, plus DDL to create tables with specific serialization formats and partitioning and bucketing columns, and DML load and insert statements. The compiler turns each statement into a plan, so the user states what they want and Hive decides how many map-reduce jobs it takes. This is the classic argument for declarative querying transplanted onto a batch execution engine: the physical decisions, such as where a shuffle boundary goes and which partitions to read, become the compiler&#x27;s job rather than the analyst&#x27;s. The immediate payoff at Facebook was that people who could write SQL stopped needing a Java programmer as an intermediary.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>The Metastore as a real system catalog</h3><p>Hive keeps a system catalog holding databases, tables and partitions, with columns and types, owner, storage location, bucketing information and the class names of the serializer and deserializer for that data. The paper is explicit that this is what distinguishes Hive as a traditional warehousing solution, in the manner of Oracle or DB2, from other map-reduce front ends like Pig and Scope. A catalog means the schema is declared once at table creation and reused on every reference, so type checking, select-star expansion and partition pruning are all possible at compile time. It also makes the warehouse browsable: a user can discover what tables exist and what they contain without opening a single file.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Tables, partitions and buckets as directory structure</h3><p>A table is an HDFS directory, a partition is a subdirectory named by its column values, such as /wh/T/ds=20090101/ctry=US, and a bucket is a single file inside a partition directory chosen by hashing a column. The whole physical data model is therefore encoded in path names that both Hive and Hadoop can interpret without any index. This is why partition pruning is so cheap: eliminating a predicate range means not listing a directory, and it needs no auxiliary structure to maintain. Bucketing gives the same trick one level down, letting sampling queries skip whole files, and gives joins a pre-hashed layout to exploit.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>SerDe: pluggable serialization, schema on read</h3><p>Rather than requiring data to be loaded into a proprietary format, Hive associates each table with a serialization format and stores that association in the catalog; builtin formats exploit compression and lazy de-serialization, and users can add new formats by writing custom serialize and de-serialize methods in Java. Because the SerDe class is metadata rather than code inside a query, the compiler and the execution engine pick it up automatically at compile and run time. The consequence is that files can be registered as external tables, over HDFS, NFS or local directories, and queried where they already sit. This is the schema-on-read posture that separates a Hadoop warehouse from a loading-first relational warehouse.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Multi-table insert over a shared scan</h3><p>A single HiveQL statement may contain a from clause followed by several insert clauses, so several different queries over the same input are expressed together. Hive optimizes this by sharing the scan of the input data, which in the paper&#x27;s example means the expensive join of status updates against profiles happens exactly once while both the gender summary and the school summary are produced from it. On a system where reading the input is the dominant cost and every stage boundary means writing to HDFS, amortizing the scan across output tables is one of the largest wins available. It is effectively a hand-declared form of multi-query optimization, which the paper lists as future work in its general form.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Escape hatches for what SQL cannot say</h3><p>HiveQL admits user defined column transformation and aggregation functions written in Java, and, more radically, lets users embed custom map-reduce scripts in any language through MAP and REDUCE clauses with a row-based streaming interface, reading rows from standard input and writing rows to standard output. The paper&#x27;s own example uses a Python meme-extractor as a mapper and a Python top10.py as a reducer, precisely because Hive did not yet have a rank aggregation function. This admits that a young SQL dialect will not cover every need, and turns that gap into a plug-in point instead of a wall. The paper is candid that the flexibility costs the conversion of rows to and from strings.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Physical layout on HDFS</h3><p>Each table has a corresponding HDFS directory, and the rows are serialized into files within it using the format recorded in the catalog. Partition columns are not stored in the data at all: they are encoded in the subdirectory path, so a table T partitioned on ds and ctry stores the rows with ds=20090101 and ctry=US in files under /wh/T/ds=20090101/ctry=US. Within a partition, data may be divided into buckets by the hash of a column, with each bucket materialized as one file in the partition directory. Column types may be primitives (integers, floating point numbers, generic strings, dates, booleans) or nestable collections, array and map, and users can define their own types programmatically.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>The Metastore and why it is not on HDFS</h3><p>The metastore holds Database objects as namespaces (the default database is named default), Table objects with columns and types, owner, storage information including data location, format and bucketing, plus SerDe implementation classes and arbitrary user key-value pairs intended to later carry statistics, and Partition objects that may carry their own columns, SerDe and storage information as a hook for future schema evolution. Its storage engine must be optimized for online transactions with random access and updates, which HDFS is not, being optimized for sequential scans, so the metastore runs on a relational database such as MySQL or Oracle, or on a plain file system such as local, NFS or AFS. The payoff is that HiveQL statements touching only metadata execute with very low latency. The cost is that data and metadata now live in two systems, and Hive has to explicitly maintain consistency between them.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Driver, Thrift server and the request path</h3><p>External interfaces include a command line, a web UI, and JDBC and ODBC APIs, all of which reach Hive through a Thrift server that exposes a simple client API for executing HiveQL; because Thrift generates clients in many languages, the same Java server backs JDBC in Java, ODBC in C++, and scripting drivers in php, perl and python. The Driver receives the statement, creates a session handle used to track statistics such as execution time and number of output rows, and manages the statement&#x27;s life cycle through compilation, optimization and execution. Once the compiler returns a DAG, the driver submits the individual map-reduce jobs to the execution engine in topological order. The execution engine is Hadoop, and every other component of Hive interacts with the metastore.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Compiler front end: parser and semantic analyzer</h3><p>The parser turns the query string into a parse tree, and the semantic analyzer turns that parse tree into a block-based internal query representation. To do so it goes to the metastore for the schemas of the input tables, then verifies column names, expands select star into the actual column list, and does type checking, inserting implicit type conversions where needed. This is where catalog and query meet: without the metastore this stage would have nothing to check against. For DDL statements the resulting plan contains only metadata operations, and for LOAD statements only HDFS operations, so only inserts and queries go on to produce map-reduce work.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Logical plan and the rule-based optimizer</h3><p>The logical plan generator converts the internal representation into a tree of logical operators, and the optimizer then makes multiple passes over it. It combines multiple joins that share a join key into a single multi-way join so they collapse into one map-reduce job; it inserts repartition operators, also called ReduceSinkOperators, in front of join, group-by and custom map-reduce operators to mark where a map phase must end and a reduce phase begin; it prunes columns early and pushes predicates down toward the table scans to shrink the data moving between operators; and it prunes unneeded partitions for partitioned tables and unneeded buckets for sampling queries. Users can additionally hint the optimizer to add partial aggregation operators for high-cardinality grouped aggregation, to add repartition operators to spread skew in grouped aggregation, or to perform a join in the map phase rather than the reduce phase.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Physical plan generation: cutting the tree into jobs</h3><p>The physical plan generator turns the logical plan into a DAG of map-reduce jobs by creating a new job for each marker operator, namely repartition and union all, and assigning the slices of the logical plan lying between markers to the mappers and reducers of those jobs. Within one job, the part of the operator tree below the ReduceSinkOperator runs in the mapper and the part above it runs in the reducer, while the repartitioning itself is performed by the execution engine rather than by an operator. Figure 2 shows the multi-table insert example compiled into three jobs: the first performs the join and writes two temporary HDFS files, tmp1 and tmp2, which the second and third jobs consume to produce the gender and school summaries. That materialization is also the synchronization point, since the second and third jobs must wait for the first to finish.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>At the time of the paper the Facebook Hive warehouse contained several thousand tables and over 700 terabytes of data, used extensively for reporting and ad-hoc analysis by more than 100 users (Section 1).</span></li>
+            <li><span>The same warehouse instance supported over 5000 queries on a daily basis, with an active user and developer community inside and outside Facebook (Section 5).</span></li>
+            <li><span>In preliminary experiments running the benchmark of Pavlo et al. (SIGMOD 2009), the team improved the performance of Hadoop itself by 20 percent over the published numbers, largely by using faster Hadoop data structures, for example Text instead of String.</span></li>
+            <li><span>The same queries expressed in HiveQL carried a 20 percent overhead relative to that optimized hand-written Hadoop implementation, which the authors read as Hive being on par with the Hadoop code in the comparison study.</span></li>
+            <li><span>The multi-table insert example compiles to a DAG of exactly three map-reduce jobs (Figure 2), in which one join scan feeds two temporary HDFS files consumed by the two aggregation jobs.</span></li>
+            <li><span>HiveQL statements that access only metadata objects execute with very low latency, because the metastore is backed by a relational database or ordinary file system rather than HDFS (Section 3.1).</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>Conceded by the paper: HiveQL accepts only a subset of SQL as valid queries, with no support for updating or deleting rows in existing tables, and no rank aggregation function, which is exactly why the running example computes top-10 memes with an external Python reduce script.</span></li>
+            <li><span>Conceded by the paper: the optimizer is a naive rule-based one with a small number of simple rules, so there is no cost-based plan selection and users must supply hints to get map-side joins, partial aggregation or skew handling; a cost-based and adaptive optimizer is listed as future work.</span></li>
+            <li><span>Conceded by the paper: the streaming interface for custom map-reduce scripts requires converting every row to and from strings, and storage is row-oriented, with columnar storage and smarter data placement only being explored at the time.</span></li>
+            <li><span>Conceded by the paper: because the metastore deliberately lives outside HDFS on a transactional store, Hive must explicitly maintain consistency between metadata and the data files, a split that later caused real problems with concurrent writers and stale partition listings.</span></li>
+            <li><span>Exposed by later work: every stage boundary materializes to HDFS and downstream jobs simply wait for their predecessors, so even small queries take minutes, and the paper&#x27;s only performance numbers are preliminary and self-reported; this latency floor is precisely what Tez, Spark, Impala and Presto were built to remove.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Hive made SQL the default interface to big data, and almost every SQL-on-Hadoop engine that followed either copied its interfaces or plugged directly into them. The Hive Metastore in particular outlived Hive&#x27;s own execution engine and became the de facto catalog standard: Spark SQL, Presto and Trino, Impala, Drill and Flink SQL all read table, partition and SerDe metadata from it, and AWS Glue Data Catalog is deliberately Hive-metastore API compatible. Hive-style partitioning, the directory naming convention of column=value, became the interchange layout for object-store data lakes, and the modern table formats Iceberg, Delta Lake and Hudi were designed largely to fix what this layout could not do: atomic multi-partition commits, file-level statistics and snapshot isolation that directory listing alone cannot provide. The SerDe idea generalized into the schema-on-read stance of the whole ecosystem, with columnar formats such as RCFile, ORC and Parquet arriving as the columnar storage the paper says it is exploring. Hive itself was rebuilt around the paper&#x27;s admitted weaknesses, moving from map-reduce to Tez, adding vectorization, cost-based optimization through Calcite, ACID transactions and LLAP caching. The deeper inheritance is architectural: a declarative language, a shared catalog, and a pluggable execution engine underneath is now the standard shape of a data-lake query system.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“However, the map-reduce programming model is very low level and requires developers to write custom programs which are hard to maintain and reuse.”</p>
+        <footer>§1 Introduction</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“The metastore distinguishes Hive as a traditional warehousing solution (ala Oracle or DB2) when compared with similar data processing systems built on top of map-reduce like architectures like Pig [7] and Scope [2].”</p>
+        <footer>§3.1 Metastore</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“Hive currently has a naïve rule-based optimizer with a small number of simple rules.”</p>
+        <footer>§5 Future Work</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Table</dt><dd>A named relation whose data lives in one HDFS directory, serialized into files using a format recorded in the catalog. Hive also supports external tables over data already sitting in HDFS, NFS or local directories.</dd></div>
+        <div class="term"><dt>Partition</dt><dd>A subdivision of a table whose values are encoded in the directory path rather than stored in the rows, for example /wh/T/ds=20090101/ctry=US. Partitions determine data distribution within the table directory and let the optimizer prune whole directories.</dd></div>
+        <div class="term"><dt>Bucket</dt><dd>A further division of a partition based on the hash of a column, with each bucket stored as one file in the partition directory. Buckets let sampling queries skip files and give joins a pre-hashed layout.</dd></div>
+        <div class="term"><dt>SerDe</dt><dd>The pair of custom serialize and de-serialize methods, written in Java, that let Hive read and write a data format. The SerDe implementation class is stored in the catalog and applied automatically during query compilation and execution.</dd></div>
+        <div class="term"><dt>Metastore</dt><dd>Hive&#x27;s system catalog of databases, tables and partitions, holding columns and types, owner, storage location, bucketing and SerDe information. It runs on a relational database or ordinary file system rather than HDFS because it needs random-access updates.</dd></div>
+        <div class="term"><dt>HiveQL</dt><dd>Hive&#x27;s SQL-like declarative language, covering select, project, join, aggregate, union all, sub-queries in the from clause, DDL for tables with serialization and partitioning options, and load and insert DML. It is compiled to a plan rather than interpreted row by row.</dd></div>
+        <div class="term"><dt>Multi-table insert</dt><dd>A single HiveQL statement that runs several queries over the same input and inserts each result into a different table or partition. Hive optimizes it by sharing one scan of the input data across all the outputs.</dd></div>
+        <div class="term"><dt>Repartition operator (ReduceSinkOperator)</dt><dd>The marker operator the optimizer inserts before joins, group-bys and custom map-reduce operators to denote a shuffle. It marks the boundary between the map phase and the reduce phase, and the physical plan generator starts a new map-reduce job at each such marker.</dd></div>
+        <div class="term"><dt>External table</dt><dd>A table whose data Hive queries in place, on HDFS, NFS or a local directory, rather than data loaded into the warehouse directory. It is the mechanism by which existing files become queryable without a copy.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>2009</span></div>
+            <div class="tl-row"><b>Milestone</b><span>Hive</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>MapReduce was too low-level for analysts and BI users who wanted SQL-like access to Hadoop data.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>Hive introduced a SQL-like warehouse layer over Hadoop datasets.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Helped SQL become the common interface for big-data systems.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 11: Batch Processing</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="cassandra.html"><b>← Previous paper</b><span>Cassandra - A Decentralized Structured Storage System</span></a>
+    <div class="spacer"></div>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://www.vldb.org/pvldb/vol2/vldb09-938.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

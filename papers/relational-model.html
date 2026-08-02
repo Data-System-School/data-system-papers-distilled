@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Data as time-varying n-ary relations queried by predicate calculus, so programs survive changes in storage, indexes, and access paths." />
+<meta property="og:title" content="A Relational Model of Data for Large Shared Data Banks — Papers Distilled" />
+<meta property="og:description" content="Data as time-varying n-ary relations queried by predicate calculus, so programs survive changes in storage, indexes, and access paths." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/relational-model.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="A Relational Model of Data for Large Shared Data Banks — Papers Distilled" />
+<meta name="twitter:description" content="Data as time-varying n-ary relations queried by predicate calculus, so programs survive changes in storage, indexes, and access paths." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>A Relational Model of Data for Large Shared Data Banks — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/relational-model.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/relational-model.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/relational-model.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/relational-model.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-0">1960s–1970s</a>
+        <span class="sep">/</span>
+        <span>Relational model</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Data model</span>
+        <h1>A Relational Model of Data for Large Shared Data Banks</h1>
+        <p class="one-liner">Data as time-varying n-ary relations queried by predicate calculus, so programs survive changes in storage, indexes, and access paths.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>E. F. Codd, IBM Research Laboratory, San Jose, California</span></span>
+            <span class="fact"><b>Venue</b><span>CACM 13(6), June 1970</span></span>
+            <span class="fact"><b>Year</b><span>1970</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://www.seas.upenn.edu/~zives/03f/cis550/codd.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/relational-model.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/relational-model.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Formatted data systems of the late 1960s exposed their users to tree and network structures, so application programs broke whenever the stored ordering, an index, or an access path changed. Codd proposes that the totality of data in a data bank be viewed as a collection of time-varying n-ary relations, presented to users as domain-unordered relationships whose columns are identified by domain and role names rather than by position. He gives a normalization procedure that removes nonsimple (repeating-group) domains by copying the parent primary key down into each subordinate relation, leaving a set of flat arrays that contain no pointers, no hash addressing, and no indices or ordering lists. On top of this he defines operations on relations — permutation, projection, join, composition, tie, restriction — that let relations be derived from other relations, and uses derivability to define strong and weak redundancy and the consistency constraints a system can actually check. Because the normalized model is flat, a first-order predicate calculus suffices as a universal data sublanguage, which Codd offers as a yardstick of linguistic power and as the basis for maximal independence between programs and machine representation.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>By 1970 the commercially available formatted data systems — IMS/360, IDS, TDMS, GIS — gave users either hierarchic files or slightly more general network models, and data description tables were regarded as the major recent advance toward data independence. In those systems the records of a parts file might be stored in ascending order by part serial number, and application programs were permitted to assume that the order of presentation was identical to the stored ordering. Indexing policy varied wildly: TDMS unconditionally indexed all attributes, the released IMS offered either no indexing or indexing on the primary key only, while IDS let file designers weave indices into the file as extra chains that programs had to refer to by name and that broke those programs when removed. Codd notes that several existing systems, IMS/360 among them, could not even represent a relation with two or more identical domains, such as a part/subpart bill of materials. The remedy on offer — never retiring a user access path until every program using it is obsolete — was impractical because the number of access paths in the total model for a community of users would eventually become excessively large.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>Ordering dependence: systems store elements in at least one total ordering closely associated with the hardware-determined ordering of addresses, and programs that exploit it are likely to fail to operate correctly once that ordering has to be replaced.</span></li>
+            <li><span>Indexing dependence: an index is informationally redundant and purely performance-oriented, so it must be created and destroyed as activity patterns change, yet in IDS a program that names an indexing chain stops working when the chain is later removed.</span></li>
+            <li><span>Access path dependence: the same parts, projects, and commitment data admits at least five different tree structurings, and a program written for one of them fails on at least three of the other four, because it references a nonexistent file or fails to reference a file holding needed information.</span></li>
+            <li><span>Nonsimple domains — repeating groups such as an employee salary history — cannot be held in a two-dimensional column-homogeneous array and force a more complicated stored data structure.</span></li>
+            <li><span>Systems designers fall into the connection trap: they follow every pointer path from a supplier via the parts he supplies to the projects using those parts and wrongly conclude they have obtained the true supplier-to-project relation.</span></li>
+            <li><span>Redundancy among the named relations is nowhere characterized, so a system has no basis for saying whether an insertion, deletion, or key update has left the data bank in a consistent state, and path-based views additionally force users to coin far more names than necessary because names attach to paths rather than to relations.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Data as time-varying n-ary relations</h3><p>Codd takes relation in its accepted mathematical sense: given sets S1 through Sn, R is a set of n-tuples whose jth element comes from the jth domain, equivalently a subset of the Cartesian product, and n is its degree. The totality of data in a data bank is then a collection of such relations of assorted degrees, each subject over time to insertion, deletion, and alteration of tuples. This works because a relation carries the natural structure of the data and nothing else: no ordering, no pointers, no access paths are smuggled in as part of the description. Everything a stored representation needs is thereby pushed below the user model, where the system is free to change it.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Relationships: dropping column order</h3><p>A relation of degree 30 is said to be not at all uncommon, and no user should have to remember the domain ordering of such a thing. Codd therefore proposes that users deal not with relations but with relationships, their domain-unordered counterparts, formally equivalence classes of relations under permutation of domains. This requires only that domains be uniquely identifiable within a relation without using position, which is achieved by qualifying a repeated domain with a distinctive role name: the two part columns of the relation component become sub.part and super.part. A user then needs to know nothing about a relationship beyond its name and the names of its domains, and even that can be served up in menu style by the system.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Normal form by normalization</h3><p>Some domains may have relations as elements, and those relations may in turn be defined on nonsimple domains, giving a tree of nesting such as employee containing jobhistory containing salaryhistory. Codd gives a mechanical elimination procedure, normalization, that flattens this tree by copying each parent primary key down into its subordinate relations and then striking the nonsimple domains out of the parent. The payoff is that every relation becomes storable as a plain two-dimensional column-homogeneous array, which is why a first-order predicate calculus then suffices as the query language and why a compressed array becomes a viable interchange format between systems. The procedure is valid whenever the graph of interrelationships among nonsimple domains is a collection of trees and no primary key has a nonsimple component domain.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Primary and foreign keys instead of pointers</h3><p>A domain or combination of domains whose values uniquely identify each tuple is a primary key; it is nonredundant if none of its participating simple domains is superfluous, and when a relation has several nonredundant keys one is arbitrarily chosen as the primary key. A domain combination of R that is not R&#x27;s primary key but whose elements are values of the primary key of some relation S is a foreign key, and S may be R itself. Cross-references between tuples are therefore expressed in values that the user can see and write, rather than in machine addresses the user must traverse. Codd draws the consequence that the traditional split between entity descriptions and relations between entities becomes untenable and, in the user model, pointless: everything is just a relation.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>A universal data sublanguage on predicate calculus</h3><p>Because normalized relations are flat, an applied first-order predicate calculus suffices to describe any subset of the data bank, and Codd proposes such a sublanguage R embeddable in any host language H. R declares relations and their primary keys into a system catalog subject to authorization, and specifies retrievals, insertions, and deletions without regard to any ordering present in the machine representation; H supplies the storage-representation declarations and any arithmetic functions R needs to invoke. The universality claimed is descriptive, not computational: the class of qualification expressions must have the power of the well-formed formulas of the calculus, though a subset such as prenex normal form is enough to preserve it. Codd offers this language as a yardstick of linguistic power against which any other proposed data language can be measured.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Symmetric exploitation of relations</h3><p>Once a user knows a relation is stored, he will expect to exploit it — query, update, delete — using any combination of its arguments as knowns and the rest as unknowns, because the information is there. Codd names this logically symmetric exploitation and points out that path-based systems cannot deliver it at reasonable cost: a single binary relation already needs two directed paths, and a relation of degree n needs n factorial paths to be named and controlled. He is careful to concede that symmetry in performance is not to be expected, which quietly hands the whole problem of access-path selection to the system. Nesting binary relations instead of using direct n-ary notation makes it worse, costing 2n-1 names instead of n+1 and making some bases of interrogation very awkward to express.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Derivability, redundancy, and consistency</h3><p>Codd defines a relation R to be O-derivable from a set S if some sequence of operations from a collection O yields R from members of S for all time, admitting only operations that produce a unique result — natural join qualifies, join does not. A set of relations is strongly redundant when a projection of one of them is derivable from projections of the others, which can be written as an equation, and weakly redundant when such a projection is not derivable but is at all times a projection of some join of other projections. Strong redundancy is useful and removable — it buys user convenience and lets semi-obsolete relationships stay in the named set so old programs keep running — whereas weak redundancy is inherent in the logical needs of the user community and cannot be removed. Since the system lacks the semantics to deduce these facts, the redundancies must be declared as constraint statements, and consistency is then defined as the instantaneous value satisfying that constraint set.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>The array representation and its five rules</h3><p>A relation is exhibited as a two-dimensional array in which each row is an n-tuple, the ordering of rows is immaterial, all rows are distinct, the ordering of columns is significant because it corresponds to the ordering of the domains, and each column is labeled with the name of its domain. Codd is explicit that the array is expository only and not an essential part of the relational view, which is exactly the line separating the logical model from any stored representation. Column order matters at this level because two columns may carry identical headings and still have distinct meanings: in the ternary relation component(part, part, quantity), the meaning of component(x, y, z) is that part x is an immediate component of part y and z units of x are needed per unit of y. Role names sub and super qualify the repeated domain so that users can address the columns by name and forget position entirely.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>The normalization procedure</h3><p>Start at the top of the tree of nonsimple-domain interrelationships. Take the parent relation&#x27;s primary key and expand each immediately subordinate relation by inserting that primary key domain or combination; the expanded relation&#x27;s primary key is its old key augmented by the key copied down from the parent. Then strike all nonsimple domains out of the parent, remove the top node of the tree, and repeat the same sequence on each remaining subtree. Applied to employee(man#, name, birthdate, jobhistory, children) with jobhistory(jobdate, title, salaryhistory), the result is employee&#x27;(man#, name, birthdate), jobhistory&#x27;(man#, jobdate, title), salaryhistory&#x27;(man#, jobdate, salarydate, salary), and children&#x27;(man#, childname, birthyear) — every relation flat, and every descendant now carrying explicitly the ancestor keys that physical containment used to imply.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>The selection operator: permutation and projection</h3><p>For an index list L = i1 through ik and an n-ary relation R with n at least k, πL(R) is the k-ary relation whose jth column is column ij of R, with duplicate rows removed. Pure permutation is the case where L reorders all n indices; the degree-4 relation supply has 4 factorial, that is 24, permutations counting the identity. Pure projection strikes columns out, and because duplicates are then removed a projection may have strictly fewer tuples than the relation it came from, as the permuted projection π31(supply) does. Permutation is irrelevant to the user model of relationships considered in isolation, but it matters for stored representations, since in a system with symmetric exploitation the set of queries answerable by a stored relation is identical to the set answerable by any permutation of it — storing both is logically unnecessary but may be advisable for performance.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Join, natural join, and points of ambiguity</h3><p>Binary R is joinable with binary S if there exists a ternary U with π12(U) = R and π23(U) = S, and any such U is called a join of R with S. A sufficient condition is π2(R) = π1(S), and in that case the natural join R*S = {(a,b,c) : R(a,b) and S(b,c)} always exists and satisfies π12(R*S) = R and π23(R*S) = S. Joins are not unique in general: an element of the joining domain that has more than one relative under R and also more than one under S is a point of ambiguity, and it is precisely such an element that gives rise to a plurality of joins. If π1(R) or S is a function — one-one or many-one but not one-many — no point of ambiguity can occur and the natural join is the only join of R with S; note that S being joinable with R is an entirely separate question.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Cyclic joins and the tie operator</h3><p>Three binary relations R on supplier and part, S on part and project, T on project and supplier can be joined into a cyclic 3-join, a ternary U with π12(U) = R, π23(U) = S, π31(U) = T, provided five projection and implication conditions hold among them; a linear 3-join instead yields a quaternary V with π12(V) = R, π23(V) = S, π34(V) = T. To derive cyclic joins from linear ones Codd introduces the tie operator γ, which takes an n-ary relation to a degree n-1 relation by keeping only the tuples whose first and last components are equal, so the natural cyclic 3-join is γ(R*S*T); parentheses are unnecessary in R*S*T because natural join is associative. A plurality of cyclic 3-joins requires far more severe conditions than a plurality of 2-joins: each of the three pairings must have a point of ambiguity, and those three points must chain around the cycle. Relations of arbitrary degree are handled by taking Cartesian products of their domains into groups A, B, C so that each can be treated as if it were binary.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Composition, restriction, and the derivation set</h3><p>T is a composition of R with S if there is a join U of R with S such that T = π13(U), so two relations are composable exactly when they are joinable; the natural composition is R·S = π13(R*S). Several distinct joins can collapse to a single composition when unambiguous associations through other points pin the answer down, so the number of distinct compositions ranges from one up to the number of distinct joins. The restriction of R by S, written with equal-length index lists L and M, is the maximal subset R&#x27; of R such that πL(R&#x27;) = πM(S), a generalization of restricting a function to a subset of its domain, defined only where the compared elements admit equality. For the named set in noninferential systems Codd claims an adequate derivation collection is projection, natural join, tie, and restriction; permutation is irrelevant there and natural composition is omitted because it is just a natural join followed by a projection.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Declaring redundancy and checking consistency</h3><p>Strong redundancy is exhibited by an equation: in employee(serial#, name, manager#, managername), with the active domain of manager# contained in that of serial# and of managername in that of name for all time, the projection π14(employee) is written as a composition of the projections π12(employee) and π13(employee), so the managername domain is unnecessary. Weak redundancy has no such equation, only a statement such as: for all time, π12(P) is some composition of π12(Q) with π21(R), where the composition in question might be the natural one at one instant and a nonnatural one at another. Since the system lacks detailed semantic information it cannot deduce these constraints and may only fallibly induce them, so a set Z of constraint statements is declared alongside the collection C of relations, and the state (C, Z, V) is consistent exactly when the instantaneous value V satisfies Z. Checking a composition constraint on R, S, T reduces to three tests: π1(T) = π1(R), π2(T) = π2(S), and for every pair (a,c) in π12(T) there is a b with (a,b) in π12(R) and (b,c) in π12(S). Checking on every insertion, deletion, or key update slows those operations; the alternative is a daily batch check, with offending inputs tracked down through a journal of all state-changing transactions.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>With five plausible tree structurings of the same parts, projects, and commitment data, a program P that assumes one structure and makes no test fails on at least three of the remaining four: if P succeeds with structure 5 it fails with all the others, if with structure 3 or 4 it fails with at least 1, 2, and 5, and if with 1 or 2 it fails with at least 3, 4, and 5.</span></li>
+            <li><span>Symmetric exploitation is combinatorially hopeless under path-based models: a single binary relation needs two directed paths, a relation of degree n needs n factorial paths to be named and controlled, and relations of degree 30 are stated to be not at all uncommon in commercial, governmental, and scientific data banks.</span></li>
+            <li><span>Expressing an n-ary relation as nested binary relations costs 2n-1 coined names instead of n+1; the 4-ary relation supply, which entails 5 names in n-ary notation, needs 7 in the nested form P(supplier, Q(part, R(project, quantity))).</span></li>
+            <li><span>Normalization is stated to be applicable whenever the graph of interrelationships of the nonsimple domains is a collection of trees and no primary key has a nonsimple component domain, and Codd reports knowing of no application that would require relaxing these two conditions.</span></li>
+            <li><span>The natural join always exists when π2(R) = π1(S) and provably satisfies π12(R*S) = R and π23(R*S) = S; moreover, if π1(R) or S is a function, no point of ambiguity can occur and the natural join is the unique join of R with S.</span></li>
+            <li><span>A normalized set of relations admits a compressed array communication form that is devoid of pointers, address-valued or displacement-valued, avoids all dependence on hash addressing schemes, and contains no indices or ordering lists — making it usable for bulk data exchange between systems with widely different internal representations.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>The paper concedes that implementations of systems to support the relational model are not discussed at all, and that translating requests in a high level data language into corresponding and efficient actions on the current stored representation is a challenging and unsolved design problem. (conceded by the paper; closed only later by System R and INGRES)</span></li>
+            <li><span>Only projection, natural join, tie, and restriction are offered as an adequate derivation collection, and Codd writes that further operations of a normalizing kind are possible but are not discussed in this paper — the gap his own later normal forms and Boyce-Codd normal form filled. (conceded, then addressed by later work)</span></li>
+            <li><span>Symmetric exploitation is promised only logically, with the explicit caveat that symmetry in performance is not to be expected; choosing an efficient plan for an arbitrary declarative request became the cost-based query optimization problem, which this paper does not attempt. (conceded; exposed by later work)</span></li>
+            <li><span>Consistency is defined purely as a property of the instantaneous state, independent of how that state came about, so the system cannot distinguish a user error from a half-finished multi-relation update and normally has no way to resolve the question without interrogating its environment; the paper also admits practical problems in taking an instantaneous snapshot of relations that may be very large and highly variable, and says nothing about concurrency control or recovery. (conceded)</span></li>
+            <li><span>Weak redundancies are declared inherent in the logical needs of the community of users and not removable by the system or data base administrator, so some cross-relation constraints must be carried and checked indefinitely rather than designed away. (conceded)</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">IBM&#x27;s System R turned this paper into a running system: SEQUEL, later SQL, is a concrete syntax for Codd&#x27;s universal data sublanguage, and System R&#x27;s cost-based optimizer is the answer to the efficiency question Codd deliberately left open. Berkeley&#x27;s INGRES built a second, independent implementation with QUEL, and that lineage runs through Postgres to PostgreSQL, while Oracle, DB2, Informix, and Sybase commercialized the same model; Codd received the 1981 Turing Award for it. The operations defined in Section 2 — projection, restriction, natural join, composition — became the physical operator vocabulary of essentially every query engine since, from System R&#x27;s nested-loop and sort-merge joins to modern vectorized and distributed engines such as Spark SQL, Presto, and BigQuery. What this paper calls normal form is what later became first normal form; the copy-the-parent-key procedure of Figure 3 is the direct ancestor of Codd&#x27;s second and third normal forms, of Boyce-Codd normal form, and of the fourth and fifth normal forms, while the primary and foreign key pair became SQL&#x27;s referential integrity constraints. The connection trap has aged remarkably well: it is precisely the argument against assuming that pointer traversal in hierarchical, object, document, or graph stores computes a correct join, replayed in every subsequent navigational-versus-relational debate. Even systems that abandoned SQL syntax largely came back to relational semantics — Google&#x27;s Spanner and F1, Cassandra&#x27;s CQL, and the SQL layers over Hadoop all reintroduced tables, declared keys, and declarative queries over the navigational alternatives.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“Future users of large data banks must be protected from having to know how the data is organized in the machine (the internal representation).”</p>
+        <footer>Abstract</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“It provides a means of describing data with its natural structure only — that is, without superimposing any additional structure for machine representation purposes.”</p>
+        <footer>§1.1</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“A lack of understanding of relational composition has led several systems designers into what may be called the connection trap.”</p>
+        <footer>§2.1.4</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>relation (of degree n)</dt><dd>A set of n-tuples drawn from n named domains S1 through Sn, equivalently a subset of their Cartesian product. Degree 1, 2, and 3 relations are called unary, binary, and ternary.</dd></div>
+        <div class="term"><dt>relationship</dt><dd>The domain-unordered counterpart of a relation, formally an equivalence class of relations that are equivalent under permutation of domains. This is what users are meant to interact with, so column position never appears in their model.</dd></div>
+        <div class="term"><dt>primary key</dt><dd>A domain or combination of domains whose values uniquely identify each n-tuple of a relation. It is nonredundant if no participating simple domain is superfluous, and one nonredundant key is chosen arbitrarily when a relation has several.</dd></div>
+        <div class="term"><dt>foreign key</dt><dd>A domain or domain combination of relation R that is not the primary key of R but whose elements are values of the primary key of some relation S, where S may be R itself. In the relation supply, supplier, part, and project are each foreign keys.</dd></div>
+        <div class="term"><dt>nonsimple domain</dt><dd>A domain whose elements are themselves relations rather than atomic values, roughly what existing terminology called a repeating group. Codd&#x27;s example is salary history as a domain of the employee relation.</dd></div>
+        <div class="term"><dt>normal form</dt><dd>The state in which every relation is defined only on simple domains, so that each is representable as a two-dimensional column-homogeneous array. It is reached by the normalization procedure that copies parent primary keys into subordinate relations.</dd></div>
+        <div class="term"><dt>natural join</dt><dd>For binary R and S with π2(R) = π1(S), the ternary relation consisting of all (a,b,c) with R(a,b) and S(b,c). It is the join that always exists in that case, it is associative, and its projections recover R and S exactly.</dd></div>
+        <div class="term"><dt>point of ambiguity</dt><dd>An element of the joining domain that has more than one relative under R and also more than one under S. Its presence is what allows several distinct joins of R with S to exist.</dd></div>
+        <div class="term"><dt>connection trap</dt><dd>The erroneous conclusion that following all pointer paths from a supplier through parts to projects yields the valid set of projects supplied by that supplier. It is correct only when the target relation is, for all time, the natural composition of the other two.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>1970</span></div>
+            <div class="tl-row"><b>Milestone</b><span>Relational model</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>Users had to navigate physical record links; applications were tightly coupled to access paths and storage details.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>Codd proposed representing data as relations/tables and using formal logic so users specify what they want, not how to traverse records.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Established logical data independence, declarative querying, and the foundation for SQL databases.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 3: Data Models</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <div class="spacer"></div>
+    <a class="next" href="btree.html"><b>Next paper →</b><span>Organization and Maintenance of Large Ordered Indices</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://www.seas.upenn.edu/~zives/03f/cis550/codd.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

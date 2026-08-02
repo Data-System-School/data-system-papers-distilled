@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="A seven-year commercial post-mortem on C-Store, naming which column-store research ideas survived contact with paying customers and which died." />
+<meta property="og:title" content="The Vertica Analytic Database: C-Store 7 Years Later — Papers Distilled" />
+<meta property="og:description" content="A seven-year commercial post-mortem on C-Store, naming which column-store research ideas survived contact with paying customers and which died." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/vertica.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="The Vertica Analytic Database: C-Store 7 Years Later — Papers Distilled" />
+<meta name="twitter:description" content="A seven-year commercial post-mortem on C-Store, naming which column-store research ideas survived contact with paying customers and which died." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>The Vertica Analytic Database: C-Store 7 Years Later — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/vertica.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/vertica.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/vertica.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/vertica.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-2">2000s</a>
+        <span class="sep">/</span>
+        <span>C-Store and Vertica-style column stores</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Data warehouse / OLAP</span>
+        <h1>The Vertica Analytic Database: C-Store 7 Years Later</h1>
+        <p class="one-liner">A seven-year commercial post-mortem on C-Store, naming which column-store research ideas survived contact with paying customers and which died.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>Andrew Lamb, Matt Fuller, Ramakrishna Varadarajan, Nga Tran et al. (7 authors), Vertica Systems, An HP Company, Cambridge, MA</span></span>
+            <span class="fact"><b>Venue</b><span>PVLDB 5(12), VLDB 2012</span></span>
+            <span class="fact"><b>Year</b><span>2005</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://andrew.nerdnetworks.org/pdf/p1790_andrewlamb_vldb2012.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/vertica.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/vertica.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Vertica is the commercial realisation of the C-Store column-store prototype, rewritten from scratch and shipped into over 500 production deployments, at least three substantially over a petabyte. It keeps C-Store&#x27;s core bets — projections as the only physical storage, aggressive per-column encoding over totally sorted data, an in-memory write store drained into immutable read-optimised files, epoch-based snapshot isolation and K-safe replication — while discarding join indices, C-Store&#x27;s B-tree index inside the read store, time-window epochs, and an optimizer that chose join orders at random. Every divergence is explained with an operational reason: join indices cost more in distributed tuple reconstruction and stored row ids than columnar compression saves, and prejoin projections lose to a well-implemented hash join. On the same single-core hardware and using the C-Store paper&#x27;s own queries and harness, Vertica runs the query set in 9.6 s versus 18.7 s and occupies 949 MB versus 1,987 MB. It is, deliberately, a paper about what commercialisation does to research ideas.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>By the mid-2000s analytic tables at ordinary companies had grown to millions and billions of rows, and general-purpose row-store RDBMSs designed for 1970s transactional workloads were being asked to scan a few columns across all of them. Stonebraker&#x27;s one-size-fits-all critique argued a workload-specific engine could beat those systems by orders of magnitude, and C-Store in 2005 was the prototype that made the column-store case: sorted projections, heavy compression, read/write store separation, no in-place updates. C-Store was nonetheless a research artefact — INTEGER only, no SQL NULLs, no updates or deletes, a single-threaded executor, and an optimizer that took the first projections it found and joined them in random order. Meanwhile the industry conclusion drawn from MapReduce and the NoSQL wave was that SQL itself was the problem, a diagnosis Hive and Tenzing were already contradicting. Vertica Systems was founded in 2005 by several C-Store authors to find out which of those research ideas would survive production, and was acquired by HP in 2011.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>Legacy relational engines were built for transactional workloads of thousands of small single-row transactions per second, whereas analytic workloads run tens of transactions per second that each examine a significant fraction of a table.</span></li>
+            <li><span>Shared disk or network-attached storage becomes a bottleneck almost immediately, so linear scale-out requires the storage layout, the optimizer and the execution engine to all avoid consuming large amounts of interconnect bandwidth.</span></li>
+            <li><span>Analytic systems must ingest rows at enormous rates as well as scan them, because a super-fast query engine is of limited use if loading takes days, and bulk loads must not block or unduly slow concurrent queries.</span></li>
+            <li><span>Every maintenance operation — recovery, refresh, rebalance, backup, storage reorganisation — has to run online, since a real production system cannot suspend queries for storage management.</span></li>
+            <li><span>The C-Store prototype lacked what a product needs — FLOAT and VARCHAR types, SQL NULLs, updates and deletes, ACID transactions, resource management, 64-bit integral types — and investors feared adding them would destroy the prototype&#x27;s performance claims.</span></li>
+            <li><span>Physical design in a column store is an enormous search space of sort orders, segmentations and per-column encodings, and leaving it to users made early beta performance a function of storage layout that customers had to learn to tune.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Projections are the only storage</h3><p>Vertica keeps no base table at all: tables exist logically, and the physical data is a set of projections, each a subset of the table&#x27;s attributes totally sorted on a chosen order. A projection is a deliberately restricted materialised view — no aggregation, no joins, no filtering — and it is the only physical data structure rather than an auxiliary index over some primary copy. The restriction is a lesson, not an oversight: the authors report that the maintenance cost and implementation complexity of classical materialised views with aggregation and filtering is not practical in real distributed systems. Because scans are so heavily optimised, users do not need one projection per predicate; most customers run one super projection plus zero to three narrow ones.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Join indices dropped for super projections</h3><p>C-Store reconstructed full tuples from disjoint partial projections through a join index that mapped positions between them, and expected only a few such indices in practice. Vertica does not implement join indices at all, and instead requires at least one super projection containing every column of the anchoring table. The reasons are entirely operational: join indices were complex to implement, reconstructing full tuples during distributed query execution was very expensive at runtime, and explicitly storing row ids consumed significant disk space on large tables. Columnar compression made the redundant full copy cheap enough that the trade was clearly worth taking, and the paper states there are no plans to lift the super projection requirement.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Segmentation versus partitioning</h3><p>Vertica splits C-Store&#x27;s loose notion of horizontal partitioning into two mechanisms with different jobs and different names. Segmentation is inter-node: a per-projection expression, most often a hash of a high-cardinality column, deterministically maps each tuple to exactly one node along a ring covering 0 to CMAX, which is what enables fully local distributed joins and efficient high-cardinality distinct aggregates. Partitioning is intra-node: PARTITION BY forces every ROS container to hold tuples with a single value of the partition expression, turning bulk deletion into a file removal and sharpening min/max container pruning. C-Store had proposed intra-node partitioning as the route to parallelism, but Vertica gets parallelism by dividing each on-disk structure into logical regions at runtime, which frees partitioning to serve data lifecycle management instead.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Encoding chosen per column, per projection</h3><p>Each column in each projection carries its own encoding, and the same column may be encoded differently in every projection it appears in. The catalogue is RLE, delta value, block dictionary, compressed delta range and compressed common delta, plus an Auto mode that picks based on properties of the data itself. The point the paper stresses is that these are ordinary schemes made unusually effective by total sort order: RLE over a sorted low-cardinality column collapses hundreds of millions of rows into a few hundred runs. Because the right encoding depends on the sort order, the Database Designer only chooses encodings after sort orders are fixed, and does so by running empirical compression experiments on sample data.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>WOS, ROS and a bounded-work tuple mover</h3><p>Small writes land in an in-memory Write Optimised Store which is segmented but neither encoded nor compressed; the tuple mover&#x27;s moveout drains it into immutable, sorted, encoded ROS containers on disk. Mergeout then merges small ROS containers into larger ones, reclaiming space by eliding rows deleted before the Ancient History Mark, since no user can query them. Unlike C-Store, the tuple mover never intermixes WOS and ROS data, and it quantises containers into exponentially sized strata such that a mergeout output lands at least one stratum above every input. That plus a maximum container size (currently 2 TB) strongly bounds how many times any tuple is rewritten to the number of strata, and each mergeout reads a tuple once and writes it once.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Data plus epoch replaces the log</h3><p>Every tuple carries an implicit 64-bit epoch column recording the logical time it committed, and every delete marker is paired with the epoch of its deletion. All nodes agree on the epoch in which a transaction commits, so an epoch boundary is a globally consistent snapshot, and because storage is never modified in place a query executing in the recent past needs no locks at all. The consequence is structural: Vertica has no traditional transaction log, because the data plus its epochs already is the history of system activity. Recovery exploits that directly — a returning node truncates everything inserted after its Last Good Epoch and then replays the missed DML range from a buddy projection.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Physical design automated against the real optimizer</h3><p>The Database Designer takes a schema, sample data, a representative query workload and a space budget, and proposes a set of projections. Its first phase enumerates candidate sort orders and segmentations from each query&#x27;s predicates, group-by, order-by, aggregate and join columns, then invokes the actual query optimizer on each query with those candidates and reads the resulting plan to decide which projections win. Its second phase fixes encodings by empirical experiment on the sample data. Using the real optimizer and cost model rather than a separate model of them guarantees the designer stays synchronised as the optimizer evolves, and the paper reports it is extremely rare for users to override its encoding choices even when they hand-adjust sort orders on their largest tables.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>ROS container layout and positions</h3><p>A ROS container logically holds some number of complete tuples in the projection&#x27;s sort order, written as a pair of files per column: the column data and a position index. A row&#x27;s identity within a container is its position, simply its ordinal offset in the file, and positions are implicit and never stored explicitly. The position index is roughly 1/1000 the size of the raw column data and stores per-disk-block metadata such as start position, minimum value and maximum value, which lets the planner prune whole containers that cannot pass a predicate. Because ROS containers are never modified, this index needs no B-tree, unlike C-Store&#x27;s design, and tuple reconstruction is simply fetching the same position from each column file within the container.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Deletes as position vectors</h3><p>Data in Vertica is never modified in place. A delete against the WOS or a ROS container creates a delete vector, a list of positions of deleted rows, which travels the same path as user data: written first to an in-memory DVWOS, then moved by the tuple mover into compressed DVROS containers on disk. There may be several delete vectors for the WOS and several for any particular ROS container. SQL UPDATE is implemented as a delete of the row being updated followed by an insert of the row with new values, and deleted rows physically disappear only when a mergeout runs after the Ancient History Mark has passed their delete epoch.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Commit without two-phase commit</h3><p>Vertica runs a distributed agreement and group membership protocol whose control messages, sent by broadcast and point-to-point, must be received by every node; a node that fails to receive one is ejected and the survivors are informed. Commit is therefore not 2PC: once the cluster commit message is sent, each node either completes the commit or leaves the cluster, and the commit succeeds if it succeeds on a quorum of nodes. Any ROS or WOS created by the transaction becomes visible to others when the commit completes, and rollback is simply discarding it. Availability is governed by K-safety plus quorum: at least K+1 copies of each segment on distinct nodes, shutdown only when failures actually make data unavailable, and a safety shutdown if N/2 nodes are lost, since the agreement protocol needs N/2+1 to avoid split brain under a network partition.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Locking tuned for analytics</h3><p>Because snapshot queries take no locks, the lock manager only arbitrates writers and storage maintenance, so Vertica uses seven table-level modes: Shared, Insert, SharedInsert, eXclusive, Tuple mover, Usage and Owner. The critical property is that the Insert lock is compatible with itself, so many concurrent inserts and bulk loads proceed simultaneously while still offering transactional semantics — essential to sustaining high ingest rates. eXclusive is required only for deletes and updates, Shared implements SERIALIZABLE isolation, the Tuple mover mode is compatible with every mode except eXclusive and is taken during short operations on delete vectors, and Owner is reserved for significant DDL such as dropping partitions or adding columns. Full compatibility and conversion matrices are given in Tables 1 and 2.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Two-phase online recovery</h3><p>Each projection has at least one buddy projection with the same columns and a segmentation guaranteeing no row is stored on the same node by both, so a down node&#x27;s rows are always sourceable elsewhere. A rejoining node first truncates every tuple inserted after its Last Good Epoch to reach a consistent starting state. The historical phase then copies committed data from the LGE up to some earlier epoch Eh while holding no locks, advancing the LGE and possibly repeating; the current phase takes a Shared lock on the projection&#x27;s tables and copies the small remaining tail. If the buddy sort orders match, whole ROS containers and their delete vectors are copied verbatim, otherwise an INSERT ... SELECT style plan moves the rows with a separate plan for delete vectors. Refresh and rebalance reuse the same two-phase structure, the AHM normally stops advancing while nodes are down so replayable history survives, and backup instead snapshots the catalog and hard-links data files, which is only safe because storage is read-only.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Vectorised pull execution with runtime adaptation</h3><p>A plan is a tree of operators — Scan, GroupBy, Join, ExprEval, Sort, Analytic, Send/Recv — driven by a pull model in which the downstream operator requests blocks of rows rather than single rows, with pipelining and multiple threads per operator. Operators are written to work directly on encoded data wherever possible, and Sideways Information Passing builds filters from a hash join&#x27;s inner hash table at planning time and places them in the Scan, so rows that cannot join are never carried up the pipeline. The engine adapts at runtime: a hash join whose hash table will not fit in memory becomes a sort-merge join, and prepass GroupBy operators that aggregate into an L1-cache-sized hash table right after the scan are abandoned mid-query if they stop reducing row counts. Each operator gets a compile-time memory budget and can externalise its buffers to disk, and the plan is cut into zones separated by blocking operators such as Sort, so downstream operators reclaim upstream memory instead of every operator reserving pessimistically. Type-dependent expression evaluation is just-in-time compiled to assembly to remove per-value branching.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Three generations of query optimizer</h3><p>C-Store&#x27;s optimizer chose whichever projections it reached first and joined them in completely random order; Vertica needed three rewrites to reach a real one. StarOpt was a Kimball-style star and snowflake optimizer that joined a fact table with its most selective dimensions first, choosing projections with compressed, sorted predicate and join columns — but it only handled queries whose projections were co-located, that is replicated everywhere or segmented on the same ranges of their join keys. StarifiedOpt bridged the gap by rewriting non-star queries to look like stars so the StarOpt algorithm could still run on them. V2Opt is distribution-aware, allows data to be transferred between nodes on the fly, and is built as extensible modules: it classifies physical properties such as column selectivity, sort order, segmentation, prejoin availability and integrity constraints, then prunes with a cost model over compression-aware I/O, CPU and network transfer, admitting bushy plans during join enumeration. When nodes go down the optimizer re-plans, re-costing unavailable projections against their buddies, which can produce a different join order entirely.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>On the same single-node Pentium 4 hardware, using the queries and test harness of the C-Store paper, Vertica ran the seven-query set in 9.6 s against C-Store&#x27;s 18.7 s — roughly twice as fast despite adding NULLs, FLOAT and VARCHAR, updates and deletes, ACID transactions and 64-bit integral types.</span></li>
+            <li><span>The same comparison shows Vertica requiring 949 MB of disk against C-Store&#x27;s 1,987 MB, with the largest per-query gains on Q7 (2,540 ms to 161 ms), Q4 (2,090 ms to 280 ms) and Q2 (360 ms to 71 ms).</span></li>
+            <li><span>One million random integers between 1 and 10 million occupy 7.5 MB as text, 3.6 MB gzipped and 2.3 MB when sorted before gzip, but 0.6 MB in Vertica — a 12.5x ratio, 0.6 bytes per row.</span></li>
+            <li><span>A real customer&#x27;s 200 million meter readings take 6,200 MB as CSV (32.5 bytes per row) and 1,050 MB gzipped, but 418 MB in Vertica (14.8x, about 2.2 bytes per row), because sorting on metric, meter and collection time is simultaneously the useful query order and the compressible one.</span></li>
+            <li><span>Within that 418 MB, RLE reduces the few-hundred-value metric column to 5 KB and the meter column to 35 MB, the regular collection timestamps compress to 20 MB, and the genuinely noisy 64-bit float values account for 363 MB — nearly all of what is left.</span></li>
+            <li><span>At publication Vertica had over 500 production deployments, at least three substantially over a petabyte, and its per-column position index costs about 1/1000 of the raw column data it indexes.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>Conceded by the paper: the C-Store comparison is single-core only, because a comparison on a cluster of modern multicore machines was deemed unfair given that the C-Store prototype is single-threaded — so the 2x figure says nothing about Vertica&#x27;s distributed performance.</span></li>
+            <li><span>Conceded by the paper: dropping join indices means every column must be stored at least once in a super projection, so the design permanently pays full-table redundancy in exchange for cheap tuple reconstruction, and the authors state they have no plans to lift the requirement.</span></li>
+            <li><span>Conceded by the paper: several inherited C-Store ideas underperformed expectations — prejoin projections are not used as often as predicted because good hash and merge joins beat them and customers will not slow bulk loads for them, the hybrid row-column storage mode is very rarely used because of its performance and compression penalty, and partitioning has to be a table-level rather than projection-level property or fast bulk deletion breaks.</span></li>
+            <li><span>Conceded by the paper: WOS-resident data is lost if a node fails, which is why the Last Good Epoch is tracked per projection, and directing all newly-inserted data to the WOS wastefully consumes memory for multi-gigabyte loads, so users tag large loads to go straight to the ROS. Exposed later: Vertica eventually deprecated and removed the WOS altogether in favour of direct-to-ROS loading.</span></li>
+            <li><span>Conceded by the paper: resource management across many concurrent users was under-appreciated early in Vertica&#x27;s life and is called an understudied problem, and special-case optimizations caused almost as many problems as they solved because users would not accept unpredictable performance. Exposed later: the shared-nothing premise that network-attached storage almost immediately becomes a bottleneck was overtaken by cloud object storage plus a caching compute tier, as in Snowflake and Redshift RA3 — and by Vertica&#x27;s own Eon Mode.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Vertica passed from HP to Micro Focus and then OpenText and is still shipping; its Eon Mode reworked this same engine over S3-style object storage, conceding the shared-storage argument the paper makes against. The storage contract described here — immutable sorted files, per-column encoding, per-block min/max statistics used to prune whole containers before reading them, and deletes expressed as position vectors — is now the standard shape of analytic storage: Parquet and ORC row-group statistics are the position index&#x27;s min/max idea, and Delta Lake deletion vectors and Iceberg positional deletes are delete vectors under new names. The tuple mover&#x27;s exponentially sized strata and its bound on how many times a tuple is rewritten are the same reasoning that governs LSM compaction and now governs table-format compaction in Iceberg, Delta Lake and Hudi. Sideways Information Passing became the runtime join filter found in Impala, Presto/Trino and Spark&#x27;s dynamic partition pruning, while the Database Designer&#x27;s trick of tuning against the real optimizer rather than a model of it reappears in Redshift&#x27;s automatic table optimization and Snowflake&#x27;s automatic clustering. Amazon Redshift, Snowflake, BigQuery, ClickHouse and DuckDB all ship the vectorised, encoded-data, compression-aware execution this paper argued was the whole game, and the legacy vendors it cites — SQL Server 2012 columnstore, Oracle Hybrid Columnar Compression — bolted columns onto row engines in response. Most durably, it remains the reference example of a research prototype audited by its own commercialisers, stating plainly which ideas paid and which did not.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“In practice and experiments with early prototypes, we found that the costs of using join indices far outweighed their benefits.”</p>
+        <footer>§3.2</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“Vertica has no need of traditional transaction logs because the data+epoch itself serves as a log of past system activity.”</p>
+        <footer>§5.2</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“We trade CPU cycles (which are cheap) for human wizard cycles (which are expensive) whenever possible.”</p>
+        <footer>§2.1.1</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Projection</dt><dd>A sorted subset of a table&#x27;s attributes and the only physical data structure in Vertica. Tables exist only logically, so every query reads some projection, and projections are a restricted form of materialised view without aggregation or joins.</dd></div>
+        <div class="term"><dt>Super projection</dt><dd>A projection containing every column of its anchoring table. Vertica requires at least one per table, which is exactly what makes C-Store&#x27;s join indices unnecessary.</dd></div>
+        <div class="term"><dt>Segmentation</dt><dd>Inter-node distribution: a per-projection expression, usually HASH over high-cardinality columns, that deterministically maps each tuple to exactly one node along a ring spanning 0 to CMAX. It is what makes fully local distributed joins possible.</dd></div>
+        <div class="term"><dt>Partitioning</dt><dd>Intra-node segregation declared with PARTITION BY, which keeps every ROS container to a single value of the partition expression. It makes bulk deletion a file removal and makes min/max container pruning more effective.</dd></div>
+        <div class="term"><dt>ROS container and position</dt><dd>An immutable on-disk unit holding sorted tuples as two files per column, the data and a position index. A row is addressed by its position, the implicit ordinal offset within the container, which is never stored explicitly.</dd></div>
+        <div class="term"><dt>Write Optimised Store (WOS)</dt><dd>The purely in-memory store that buffers small inserts, updates and deletes so that writes to disk contain enough rows to amortise their cost. Its contents are segmented but neither encoded nor compressed, and are lost if the node fails.</dd></div>
+        <div class="term"><dt>Delete vector</dt><dd>A list of positions of deleted rows, stored like user data via a DVWOS in memory and DVROS containers on disk. It exists because Vertica never modifies storage in place; an UPDATE is a delete plus an insert.</dd></div>
+        <div class="term"><dt>Epoch, LGE and AHM</dt><dd>An epoch is the 64-bit logical commit time stamped on every tuple and delete marker, so an epoch boundary is a globally consistent snapshot. The Last Good Epoch is the newest epoch fully moved from WOS to ROS on a node, and the Ancient History Mark is the point before which history may be discarded during reorganisation.</dd></div>
+        <div class="term"><dt>K-safety and buddy projection</dt><dd>K-safety means the cluster stays available with K or fewer nodes down, which requires at least K+1 copies of each segment on different nodes. A buddy projection is a copy with the same columns segmented so that no row lands on the same node twice, and it is the source for recovery.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>2005</span></div>
+            <div class="tl-row"><b>Milestone</b><span>C-Store and Vertica-style column stores</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>Row stores wasted I/O for analytical queries that scanned a few columns across many rows.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>Columnar storage improved compression, column pruning, vectorized scans, and analytical performance.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Influenced modern cloud warehouses and analytical engines.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 4: Storage &amp; Retrieval</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="cstore.html"><b>← Previous paper</b><span>C-Store: A Column-oriented DBMS</span></a>
+    <a class="next" href="cassandra.html"><b>Next paper →</b><span>Cassandra - A Decentralized Structured Storage System</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://andrew.nerdnetworks.org/pdf/p1790_andrewlamb_vldb2012.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

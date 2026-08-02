@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="shared-nothing 平行資料庫的原型：每個關聯都水平分割到所有磁碟，雜湊運算子以自我排程的資料流執行，換得近乎線性的加速。" />
+<meta property="og:title" content="GAMMA - A High Performance Dataflow Database Machine — 論文精煉" />
+<meta property="og:description" content="shared-nothing 平行資料庫的原型：每個關聯都水平分割到所有磁碟，雜湊運算子以自我排程的資料流執行，換得近乎線性的加速。" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/zh/papers/gamma.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="GAMMA - A High Performance Dataflow Database Machine — 論文精煉" />
+<meta name="twitter:description" content="shared-nothing 平行資料庫的原型：每個關聯都水平分割到所有磁碟，雜湊運算子以自我排程的資料流執行，換得近乎線性的加速。" />
+<link rel="icon" type="image/svg+xml" href="../../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../../styles.css" />
+<title>GAMMA - A High Performance Dataflow Database Machine — 論文精煉</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/zh/papers/gamma.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/gamma.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/gamma.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/gamma.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">跳至主要內容</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">論文精煉</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-1">1980s–1990s</a>
+        <span class="sep">/</span>
+        <span>Gamma 與 shared-nothing 平行資料庫研究</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">論文精煉 · Parallel DBMS</span>
+        <h1>GAMMA - A High Performance Dataflow Database Machine</h1>
+        <p class="one-liner">shared-nothing 平行資料庫的原型：每個關聯都水平分割到所有磁碟，雜湊運算子以自我排程的資料流執行，換得近乎線性的加速。</p>
+        <div class="paper-facts">
+            <span class="fact"><b>作者</b><span>David J. DeWitt、Robert H. Gerber、Goetz Graefe、Michael L. Heytens 等人 — 威斯康辛大學資訊科學系</span></span>
+            <span class="fact"><b>發表於</b><span>VLDB 1986（第十二屆 Very Large Data Bases 國際會議論文集，京都，1986 年 8 月），頁 228-237</span></span>
+            <span class="fact"><b>年份</b><span>1986–1990s</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://pages.cs.wisc.edu/~dewitt/includes/paralleldb/vldb86.pdf" target="_blank" rel="noopener noreferrer">閱讀原始論文 PDF</a>
+            <a class="btn" href="../index.html">所有論文</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/gamma.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/gamma.html">
+                    <option value="en">English</option>
+                    <option value="zh" selected>繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>一口氣講完 <em>— 整篇論文的濃縮</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">1980 年代初期的資料庫機器一再失敗，原因有二：CPU 效能十年內已經把磁碟頻寬甩開兩個數量級，而協調平行運算子所需的控制訊息又反過來淹沒了真正有用的工作。Gamma 一次回答這兩個問題——每一顆普通處理器配一台普通磁碟，所有關聯一律水平分割到全部磁碟上，掃描因此天生就是平行的；查詢則被編譯成一棵運算子行程樹，行程之間透過一個叫 split table 的繞送結構交換 tuple 串流。因為所有複雜運算子都以雜湊為基礎，光靠 split table 就能決定每個 tuple 該由哪個行程消化，於是兩個大關聯的 join 塌縮成許多互不相干的小 bucket join，彼此不再需要任何協調。控制成本被壓到每個運算子在每個節點只要三則訊息——兩則啟動、一則結束——中間全是純粹的資料流，沒有集中式排程器介入。在 20 台 VAX 11/750、其中 8 台掛磁碟的原型上，selection 與 join 都呈現近乎線性的加速，而單節點的成績已足以和商用的 IDM500 資料庫機器一較高下。</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>在這篇論文之前 <em>— 它所降落的世界</em></h2>
+    <div class="panel panel-tint-neutral"><p>到 1986 年為止，資料庫機器這個領域已經熱鬧了十年，卻只做出寥寥數個研究原型與三項商用產品，而其中最成功的商用機 Britton-Lee IDM500 根本沒有用到任何平行處理。多數設計把賭注押在特殊硬體上——associative processor、平行讀出式磁碟、專用排序引擎——而且沒有任何一台高度平行的關聯式機器公開過足以佐證的量測資料：Teradata 一再拒絕威斯康辛團隊測試 DBC/1012 的請求，日本的 DELTA 只發表了排序引擎的數字，而那個數字甚至比超級迷你電腦上的商用排序套件還慢。作者自己先前的原型 DIRECT 倒是誠實地被 benchmark 過，結果暴露兩項致命缺陷：它把平行處理當成索引的替代品，因而被 I/O 拖垮；而平行 join 所需的控制訊息量正比於兩個輸入關聯大小的乘積。與此同時，底層技術曲線急速分岔——單晶片 CPU 效能十年內至少提升兩個數量級，商用磁碟頻寬卻只成長三倍。真正的問題已經不是如何做出聰明的硬體，而是如何安排平凡的硬體，讓 I/O 頻寬隨機器規模成長、控制負擔卻不隨之膨脹。</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>問題 <em>— 當時真正壞掉的地方</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>DIRECT 試圖用平行處理取代索引，導致明明可以靠索引解決的查詢也要掃描資料庫的一大片；在 I/O 頻寬本來就是關鍵資源的情況下，這帶來災難性的效能。</span></li>
+            <li><span>DIRECT 執行平行 join 所需的控制動作（訊息）數量正比於兩個輸入關聯大小的乘積，即使訊息傳遞是用共享記憶體實作，收送與處理訊息的時間仍然壓過了實際的運算與 I/O 時間。</span></li>
+            <li><span>處理器與儲存技術的成長曲線已經分岔：十年之內單晶片 CPU 效能至少提升兩個數量級，磁碟頻寬卻只提升三倍，使得一批資料庫機器設計直接變得無用。</span></li>
+            <li><span>光是堆出一套高頻寬的儲存子系統並不能解決問題，因為資料還得穿過一個至少同等頻寬的互連網路；而若那條著名的 90-10 法則成立，搬過去的資料裡大部分根本用不到。</span></li>
+            <li><span>在此之前，從來沒有任何高度平行的關聯式資料庫機器附上公開的效能數據被展示過，整個研究領域的核心前提始終未經驗證。</span></li>
+            <li><span>以雜湊為基礎的 join 演算法假設 build 端的 bucket 放得進記憶體，而真正的實作必須能在雜湊表溢位時活下來，同時不放棄賦予它平行能力的那套分割機制。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>核心概念 <em>— 主要貢獻，以及它們為何成立</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>每顆磁碟配一顆處理器</h3><p>Gamma 不去打造單體式的高頻寬儲存子系統再把資料一股腦推過交換器，而是替每一台普通磁碟掛上一顆普通處理器，處理器之間再以網路相連。這之所以有效，是因為過濾動作發生在碟片旁邊：selection、projection 以及 join 的本地半邊就地消化磁碟頁面，只有合格的 tuple 才會進入網路，互連網路因此不必再去追平磁碟的總頻寬。這個做法也讓 I/O 頻寬可以逐步擴充——磁碟與處理器是成對加入的——並讓設計能吃到通用磁碟技術的進步，而不必依賴平行讀出式磁碟。論文將這條路線的源頭歸給 Goodman 在 X-tree 多處理器上的論文工作。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>所有關聯一律水平分割</h3><p>Gamma 中所有關聯都水平分割到系統裡的每一台磁碟上，查詢語言提供四種分割策略：round robin、雜湊、由使用者指定鍵值範圍的 range 分割，以及自動均勻分佈的 range 分割。分割正是把「每碟一處理器」的硬體轉化成可用平行度的關鍵，因為每一次掃描都自動成為 N 路平行掃描，查詢撰寫者完全不必特別要求。更關鍵的是，Gamma 刻意讓分割屬性與各節點的本地排序脫鉤——這點與 VSAM 或 Tandem 檔案系統不同——所以一個銀行關聯可以按帳號分割，同時在分行編號上建立 clustered 索引，一套實體設計同時服務兩種完全不同的查詢型態。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>多處理器索引</h3><p>當關聯採用 range 分割時，那些磁碟與其處理器就被視為一棵大型 primary clustered 索引的葉層，而這棵索引的根頁面存放在 host 上的 schema 之中。查詢最佳化器讀取這個根頁面，把分割屬性上的述詞轉換成一組節點，於是一個有界的範圍查詢可以只送往單一處理器，而不必廣播給全部節點。這讓分割具備了索引在單機系統上提供的剪枝能力，也正是 DIRECT 教會作者的一課：平行與索引必須互補，而不是拿其中一個去替代另一個。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>自我排程的資料流執行</h3><p>查詢被編譯成一棵運算子樹，每個運算子在每個參與節點上由一個或多個運算子行程執行。排程器行程送出兩則控制訊息啟動一個運算子，並在它結束時收到一則訊息；在這之間，tuple 就只是從生產者行程流向消費者行程，完全沒有集中式控制。這正是對 DIRECT 失敗模式的直接回應：控制成本現在只隨運算子數與節點數成長，是個很小的常數，而不再隨被 join 的資料量成長。關閉輸出串流會順帶送出 end-of-stream 訊息給下游，因此連終止偵測都不需要額外協定。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>split table 作為通用繞送器</h3><p>每個運算子行程讀入一串 tuple、寫出一串 tuple，而輸出串流是透過 split table 解多工的：它把每個輸出 tuple 導出的某個值，對應到目的行程的位址。Gamma 有三種 split table：雜湊式，供 join 與其他雜湊運算使用；range 分割式，以每個分割區間的上界為鍵，用於 split 屬性正好是關聯水平分割屬性的情形；以及 round robin 式，完全忽略鍵值。一張小小的表因此同時表達了分割、重新分割、本地處理與結果落點；而且它在運算子啟動前就已填好，繞送過程不需要行程之間任何執行期協商。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>雜湊分割把 join 化約成許多小 join</h3><p>Gamma 的多處理器 hash join 把兩個來源關聯分割成互斥的 bucket，並保證所有 join 屬性值相同的 tuple 落在同一個 bucket。因為兩邊輸入套用的是同一張 split table，兩個大關聯的 join 就被化約成許多較小關聯 bucket 的個別 join，而這些 bucket join 彼此完全獨立。這份獨立性同時是平行度的來源，也是控制負擔極低的原因：split table 一旦裝好，任何行程都不必再去問另一個行程任何事。它還帶來一個工程上的好處——所有運算子的演算法都可以寫得像是要在單一處理器上執行一樣。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>嵌在 split table 裡的 bit vector filter</h3><p>Gamma 在 split table 中插入一組 bit vector filter，讓沒用的 tuple 在跨越網路之前就被丟掉。在 building 階段，每個 join 行程一邊建雜湊表、一邊把 join 屬性值雜湊進自己的 filter，完成後把 filter 送給排程器；排程器收齊所有 filter 之後，再把它們轉送給負責產生內側關聯的那些行程。那些生產者用這組 filter 剔除不可能產生任何 join 結果的 tuple——這等於用幾個 bit vector 的代價換到一次 semijoin，把互連頻寬從稀缺資源變成餘裕。</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>運作方式 <em>— 具體的機制</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>分割與存放在 host 的索引根頁</h3><p>載入資料時，tuple 依四種策略之一分佈；若採用均勻分佈的 range 分割，關聯會先以 round robin 載入，接著用平行 merge sort 依分割屬性排序，再重新分佈以拉平各節點的 tuple 數量，最後把各節點的最大鍵值回報給 host。之後就可以在每個 fragment 上照常建立 clustered（primary）與 non-clustered（secondary）索引。在這之上，兩種 range 分割策略還會額外得到一個多處理器索引，其根頁面存放在 host 的 schema 中、葉層就是各個節點本身；若磁碟端沒有建立索引，這個多處理器索引可能只有一層。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>六種行程</h3><p>Catalog Manager 是跑在 host 上的常駐行程，把所有概念層與內部層的 schema 存在 UNIX 檔案裡，資料庫首次開啟時載入記憶體，並以自己的 lock manager 維持各使用者快取副本之間的一致性。每個活躍使用者對應一個 Query Manager，負責本地 schema 快取、gdl 的臨時查詢介面、剖析、查詢最佳化與編譯。每個跨節點查詢由一個排程器行程掌控並負責啟動運算子行程；排程器跑在資料庫機器內部而非 host 上，因為兩台查詢處理器之間的訊息速度是與 host 通訊的兩倍——封包送往 host 得穿過 UNIX。集中式的 Deadlock Detection Process 從各 lock manager 收集 wait-for 圖的片段、找出環路並挑選要中止的犧牲者；Log Manager 則收集各查詢處理器的日誌片段並寫入日誌，並依 Agrawal 與 DeWitt 的演算法協調 commit、abort 與 rollback。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>從查詢文字到執行中的運算子</h3><p>Gamma 在剖析、Selinger 式查詢最佳化與程式碼產生上採用傳統關聯式技術，而且因為 join 與其他複雜運算一律只用雜湊演算法，最佳化過程反而被簡化了。最佳化器首先判斷查詢是否只需單一節點：若選擇條件落在某個分割區間之內，多處理器索引的根頁面會指出唯一該執行的處理器，Query Manager 便把查詢直接送過去。否則最佳化器透過 dispatcher 行程取得一個閒置排程器；dispatcher 依各處理器的 CPU 與記憶體使用率控制活躍排程器的數量，藉此實作簡單的負載控制。最佳化器親自指派葉端運算子（只參照永久關聯者）與根端運算子——retrieve into 查詢的 store 運算子會在每台有磁碟的處理器上各放一份，結果要回傳 host 時則指派單一個 spool 運算子，通常放在沒有磁碟的處理器上；其餘則交由排程器指派。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>運算子行程的生命週期</h3><p>運算子行程啟動後，會在一個全域、眾所周知的控制埠上等待控制訊息；收到 operator control packet 後，它回覆一則訊息向排程器表明身分。接著進入迴圈：從輸入串流讀入 tuple、對它做運算、再用 split table 把結果 tuple 繞送到表中指定的行程。偵測到輸入結束時，它關閉輸出串流——這個動作會順帶對每個目的行程送出 end-of-stream 訊息——然後送一則控制訊息通知排程器自己已完成。因為運算子演算法是照單處理器的寫法寫的，split table 是整個系統裡唯一知道這個查詢正在平行執行的元件。通訊軟體另外提供 back-pressure 機制，讓 host 跟不上時可以放慢 tuple 的產生速度。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>兩階段 hash join 與它的五則訊息</h3><p>hash join 分成 building 階段與 probing 階段：前者從第一個來源關聯讀入 tuple，建立記憶體中的雜湊表與 bit vector filter；後者則讓第二個來源關聯的 tuple 去探測那些雜湊表，找出 join 屬性值相符的 tuple。每個 join 運算子在 building 階段結束時通知排程器；只有當所有運算子都回報完畢，排程器才會指示大家一起進入 probing 階段，而 probing 結束時每個運算子再回報一次。把兩個階段當成兩個獨立運算子來計算控制成本，啟動與控制一個 hash join 運算子的淨代價是每個節點五則訊息，中間所有資料傳輸都不再需要排程器介入。排程器另外還得把 join 與查詢樹上相鄰節點同步起來，讓生產各輸入串流的運算子與對應階段同時啟動。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>雜湊表溢位與退路</h3><p>若 building 階段中 bucket 大到無法接受，本地 join 運算子會收窄自己那份 tuple 分割的範圍，實際上把它切成兩個子分割：一個留給雜湊表，另一個傾印到磁碟上的溢位檔（可能在遠端節點），而已經進入雜湊表卻歸屬於溢位子分割的 tuple 會被移出。運算子在通知排程器 building 階段完成時，會一併說明自己採用了哪種重分割方案，排程器因此能改寫 probing 端關聯的 split table，讓對應的溢位子分割直接被 spool 到磁碟、繞過 join 運算子。等非溢位的子分割 join 完成之後，排程器再對那些被 spool 的溢位子分割遞迴套用同一套 join。這個方法只在一種情況下失效：當 join 屬性值完全相同的 tuple 總大小超過可用記憶體時，此時改用 nested loops join 的雜湊變形版本。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>底層的 NOSE 與 WiSS</h3><p>Gamma 跑在 NOSE 之上——一個專為支援資料庫管理系統而開發的作業系統，提供多個共享記憶體的輕量級行程，並刻意採用非搶占式排程以避免 convoy 現象。NOSE 行程之間、以及與 host 上 UNIX 行程之間的可靠通訊，使用以計時器驅動的一位元 stop-and-wait 正向確認協定，並以 deltaT 機制重建序號。檔案、記錄、索引與 scan 服務來自 Wisconsin Storage System（WiSS），其臨界區以 NOSE 的號誌保護。有一項刻意的最佳化影響很大：WiSS 的頁面格式內建了 NOSE 跨處理器通訊所需的訊息格式，因此一個頁面可以從磁碟讀出後直接送往另一台處理器，不必把 tuple 從緩衝池的頁面複製到外送訊息樣板裡。</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>論文證明了什麼 <em>— 量測數據與證明</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>原型由 20 台 VAX 11/750 組成，每台配兩百萬位元組記憶體，以 80 megabit/second 的 Proteon token ring 相連，其中 8 台掛上 160 megabyte 的 Fujitsu 磁碟；所有測試使用 Wisconsin benchmark 的合成關聯，每個關聯一萬筆 208 位元組的 tuple（十三個四位元組整數屬性加三個 52 位元組字串屬性），依 Unique1 做 range 分割，每個 selection 在 10% 選擇率下從一萬筆中取出一千筆。</span></li>
+            <li><span>無索引的 selection 在一到八台磁碟處理器之間呈現接近線性的加速；而且掃遍所有節點的 S3 竟然比只在單一節點執行的 S1 略快，原因是 S3 中每台處理器都分擔了以 round robin 分送結果 tuple 的成本，S1 卻得由單一處理器分送全部結果，而且處理器愈多，兩條曲線的差距愈明顯。</span></li>
+            <li><span>以 IDM500（10 MHz CPU 搭配資料庫加速器與同級磁碟）作為對照基準：IDM500 執行 S1 selection 需 22.3 秒、S2 selection 需 5.2 秒；join 方面 J2 需 84.3 秒、J4 需 14.3 秒。而 Gamma 透過多處理器索引取出單一 tuple 只需 0.14 秒。</span></li>
+            <li><span>完全跑在無磁碟處理器上的 join（remote join）比跑在磁碟處理器上的 join 略快：一來本地 join 會讓 join 與 select 運算子在同一顆 CPU 上互搶運算資源，二來 Gamma 在兩台處理器之間搬移循序 tuple 串流的速度，幾乎與同一台機器內兩個行程之間一樣快——這證明像 join 這樣的複雜運算是可以從資料所在處卸載出去的。</span></li>
+            <li><span>加速比在第七、第八台磁碟時明顯轉壞，論文量到兩個原因：第七、八台是較舊的 14 吋磁碟，效能只有另外六台較新 8 吋磁碟的 82%；同時每台處理器上控制訊息對資料訊息的比例隨處理器增加而上升——在八個 join 運算子的情況下，每個運算子只處理各來源關聯約十四個資料頁，卻要收送五則控制訊息。</span></li>
+            <li><span>S4 從四台到八台處理器幾乎沒有加速，論文診斷為網路介面壅塞而非頻寬不足：重新分送 750 筆 208 位元組的 tuple 共 1.2 million bits，在 80 megabit/second 的環網上約需百分之二秒；但八台處理器時會有 64 個輸出緩衝區幾乎同時填滿，而當時的網路介面只有容納兩個進來封包的緩衝空間，於是往每個節點的五個封包都得重傳，確認訊息又與重傳封包互相碰撞。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>限制與取捨 <em>— 論文自承的，以及後來被發現的</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>論文自承這次評估既不廣泛也不完整：完全沒有做多使用者測試，開發階段的重心是正確性而非絕對速度，而且 aggregate 運算與 aggregate 函式當時尚未實作。</span></li>
+            <li><span>論文自承 update 運算子雖已實作但尚未評估，而納入更複雜查詢與非均勻屬性值分佈的完整評估仍屬未來工作——換言之，所有報告的數字都建立在鍵值均勻分佈、各分割大小均衡的前提上。</span></li>
+            <li><span>論文自承溢位處理有一道硬底線：當 join 屬性值完全相同的 tuple 總大小超過可用記憶體時，遞迴重分割的方案就失效，Gamma 只能退回到 nested loops join 的雜湊變形版本。</span></li>
+            <li><span>這個設計在多處刻意集中化，論文自己也點明：Gamma 沒有節點自治的概念、schema 是集中式的、所有查詢都由單一入口發動、死結偵測是集中式的，而且所有排程器行程都跑在同一顆處理器上，分散化被留給未來。</span></li>
+            <li><span>後續研究揭露了均勻 benchmark 所掩蓋的問題：真正讓雜湊分割崩壞的是資料傾斜（data skew），而論文自己的 S2 曲線——約三台處理器之後就不再改善，因為唯一產生結果關聯的處理器成為瓶頸——正是同一現象的早期徵兆。此外，這個原型完全沒有可用性設計，能撐過磁碟故障的 chained declustering 要到 1990 年的 Gamma 回顧論文才出現。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>它後來變成什麼 <em>— 繼承這個想法的系統</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Gamma 是讓 shared-nothing 成為平行資料處理預設架構的那篇論文，而且它的具體零件幾乎原封不動地流傳了下來。split table 後來被 Gamma 共同作者 Goetz Graefe 在 Volcano 中一般化成 exchange 運算子，而那個運算子如今是幾乎所有平行查詢引擎的執行模型。以 round robin、雜湊、range 三選一的水平分割，至今仍是每一套 MPP 資料倉儲的分割選單；帶 bit vector filter 與遞迴溢位處理的兩階段 hash join，也仍是標準的分散式 join，而 bit vector filter 則以今日的 Bloom filter 與 runtime filter pushdown 的形式存活下來。商業血脈從 Teradata 與 Tandem NonStop SQL 一路延伸到 Bubba、IBM DB2 Parallel Edition、Informix XPS，再到 Netezza、Greenplum、Vertica、Aster Data 與 Amazon Redshift；DeWitt 與 Gray 於 1992 年的 CACM 論文，則把 Gamma 已經實證過的 shared-nothing 主張正式定調。MapReduce 出現時獨立地重新發明了雜湊分割與重分割 join——這點 DeWitt 與 Stonebraker 曾大聲指出——而 Spark、Presto、Trino、Flink 與 Snowflake 裡的 shuffle，正是 Gamma split table 的直系後代。沒有存活下來的，是論文對資料均勻分佈的假設，以及處理器與磁碟的緊密綁定：處理傾斜的運算子，以及運算與儲存分離，正是雲端資料倉儲刻意偏離這張藍圖的兩處。</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>論文原文 <em>— 逐字引用</em></h2>
+    <blockquote class="quote">
+        <p>“Except for 2 messages to initiate each operator of a query tree and 1 message when the operator terminates, the execution of a query is entirely self-scheduling.”</p>
+        <footer>摘要</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“When one looks at indices from the viewpoint of I/O bandwidth and CPU resources, what an index provides is a mechanism to avoid searching a large piece of the database to answer certain types of queries.”</p>
+        <footer>§1</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“The design provides almost linear speedup for both selection and join operations as the number of processors used to execute an operation is increased.”</p>
+        <footer>§6</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>術語 <em>— 依本篇論文的用法</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Database machine（資料庫機器）</dt><dd>專為執行關聯式資料庫管理系統而打造的電腦系統。Gamma 的主張是：勝出的形態應該是大量使用通用處理器與通用磁碟，而不是 associative processor 或平行讀出式磁碟。</dd></div>
+        <div class="term"><dt>Horizontal partitioning（水平分割 / declustering）</dt><dd>把一個關聯的 tuple 以 round robin、雜湊或鍵值範圍分散到機器裡的所有磁碟上。Gamma 中每個關聯都經過水平分割，這正是把「每碟一處理器」的硬體轉化成查詢層級平行度的關鍵。</dd></div>
+        <div class="term"><dt>Horizontal partitioning attribute（HPA，水平分割屬性）</dt><dd>關聯所依據的分割屬性。若查詢的限定屬性正是某個 range 分割關聯的 HPA，該查詢就能被導向部分節點；若限定的是其他屬性，則必須送往每一個節點。</dd></div>
+        <div class="term"><dt>Multiprocessor index（多處理器索引）</dt><dd>一種以「磁碟及其處理器」為葉層的索引，根頁面存放在 host 的 schema 之中。查詢最佳化器讀取該根頁面，把分割屬性上的 selection 只導向真正可能產生結果的節點。</dd></div>
+        <div class="term"><dt>Split table</dt><dd>每個運算子各自持有的一張表，把輸出 tuple 導出的某個值——雜湊值、範圍鍵，或什麼都不看——對應到目的行程的位址。它是 Gamma 中唯一知道這個查詢正在平行執行的結構。</dd></div>
+        <div class="term"><dt>Operator process（運算子行程）</dt><dd>在單一節點上執行編譯後查詢樹某個節點的行程。它讀入 tuple 串流、套用一個彷彿寫給單處理器的演算法、透過 split table 繞送結果，並且與排程器之間只交換三則控制訊息。</dd></div>
+        <div class="term"><dt>Bit vector filter</dt><dd>把 build 端關聯的 join 屬性值雜湊後建成的位元圖，由排程器收齊後轉送給產生 probe 端關聯的行程。那些行程用它把不可能 join 成功的 tuple 在送上網路之前就丟掉。</dd></div>
+        <div class="term"><dt>Building phase 與 probing phase</dt><dd>Gamma hash join 的兩個階段：building 階段把第一個來源關聯讀進記憶體雜湊表與 bit vector filter，probing 階段再讓第二個關聯串流過去比對。兩階段在控制上被當成獨立運算子處理，這也是一次 join 每節點需要五則訊息的原因。</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>在時間軸上的位置 <em>— 這篇論文在整段故事中的座標</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>年份</b><span>1986–1990s</span></div>
+            <div class="tl-row"><b>里程碑</b><span>Gamma 與 shared-nothing 平行資料庫研究</span></div>
+            <div class="tl-row"><b>解決的問題</b><span>關聯式查詢執行需要突破單一伺服器的限制，同時避免集中式瓶頸。</span></div>
+            <div class="tl-row"><b>解決方式</b><span>Gamma 展示了資料分割與平行關聯式運算子如何在 shared-nothing 架構上運行。</span></div>
+            <div class="tl-row"><b>重要性</b><span>影響了平行資料庫、MPP 資料倉儲，以及後來的分散式分析引擎。</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 7: Sharding</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">在時間軸上查看</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="上一篇 / 下一篇">
+    <a class="prev" href="postgres.html"><b>← 上一篇</b><span>Looking Back at Postgres（回顧 Postgres）</span></a>
+    <a class="next" href="parallel-cacm.html"><b>下一篇 →</b><span>Parallel Database Systems: The Future of High Performance Database Processing</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>本頁內容</h2>
+        <ul class="toc">
+            <li><a href="#tldr">一口氣講完</a></li>
+            <li><a href="#context">在這篇論文之前</a></li>
+            <li><a href="#problem">問題</a></li>
+            <li><a href="#ideas">核心概念</a></li>
+            <li><a href="#mechanics">運作方式</a></li>
+            <li><a href="#evidence">論文證明了什麼</a></li>
+            <li><a href="#limits">限制與取捨</a></li>
+            <li><a href="#legacy">它後來變成什麼</a></li>
+            <li><a href="#quotes">論文原文</a></li>
+            <li><a href="#terms">術語</a></li>
+            <li><a href="#timeline">在時間軸上的位置</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>其他連結</h2>
+        <div class="side-links">
+            <a class="ext" href="https://pages.cs.wisc.edu/~dewitt/includes/paralleldb/vldb86.pdf" target="_blank" rel="noopener noreferrer">閱讀原始論文 PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">時間軸</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>為 <strong>Data System School</strong> 精煉自原始論文。每一頁都是完整讀過原始 PDF 之後才動筆；有疑義時，一律以連結的 PDF 原文為準。與<a href="https://datasystem.school/data-system-timeline/zh/index.html">資料系統發展時間軸</a>互為姊妹站。</p>
+        <p>本站以 MIT 授權釋出。論文內文與圖表之著作權仍屬原作者及出版單位所有。</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

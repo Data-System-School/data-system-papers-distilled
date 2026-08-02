@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="The shared-nothing parallel database: partition every relation across disks, run hash-based operators as self-scheduling dataflow, get near-linear speedup." />
+<meta property="og:title" content="GAMMA - A High Performance Dataflow Database Machine — Papers Distilled" />
+<meta property="og:description" content="The shared-nothing parallel database: partition every relation across disks, run hash-based operators as self-scheduling dataflow, get near-linear speedup." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/gamma.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="GAMMA - A High Performance Dataflow Database Machine — Papers Distilled" />
+<meta name="twitter:description" content="The shared-nothing parallel database: partition every relation across disks, run hash-based operators as self-scheduling dataflow, get near-linear speedup." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>GAMMA - A High Performance Dataflow Database Machine — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/gamma.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/gamma.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/gamma.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/gamma.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-1">1980s–1990s</a>
+        <span class="sep">/</span>
+        <span>Gamma and shared-nothing parallel DB research</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Parallel DBMS</span>
+        <h1>GAMMA - A High Performance Dataflow Database Machine</h1>
+        <p class="one-liner">The shared-nothing parallel database: partition every relation across disks, run hash-based operators as self-scheduling dataflow, get near-linear speedup.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>David J. DeWitt, Robert H. Gerber, Goetz Graefe, Michael L. Heytens, et al. — Computer Sciences Department, University of Wisconsin</span></span>
+            <span class="fact"><b>Venue</b><span>VLDB 1986 (Proceedings of the Twelfth International Conference on Very Large Data Bases, Kyoto, August 1986), pp. 228-237</span></span>
+            <span class="fact"><b>Year</b><span>1986–1990s</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://pages.cs.wisc.edu/~dewitt/includes/paralleldb/vldb86.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/gamma.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/gamma.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Database machines of the early 1980s kept failing because CPU speed had outrun disk bandwidth by two orders of magnitude, and because the control traffic needed to coordinate parallel operators swamped the useful work. Gamma answers both problems at once: it pairs an ordinary processor with each ordinary disk drive, horizontally partitions every relation across all the drives so that scanning is inherently parallel, and compiles each query into a tree of operator processes that exchange tuple streams through a routing structure called a split table. Because every complex operator is hash-based, the split table alone decides which process may consume each tuple, so a join of two large relations collapses into many independent joins of small buckets that need no further coordination. Control is reduced to three messages per operator per site — two to start it and one when it finishes — and everything in between is pure dataflow with no centralized scheduler in the loop. On a 20-node VAX 11/750 prototype with eight disks, selections and joins both show almost linear speedup, and single-node times are competitive with the commercial IDM500 database machine.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>By 1986 the database machine field had been active for a decade and had produced only a handful of research prototypes and three commercial products, and the most successful commercial one, the Britton-Lee IDM500, exploited no parallelism whatsoever. Most designs bet on exotic hardware — associative processors, parallel read-out disks, custom hardware sort engines — and none had published measurements proving that a highly parallel relational machine actually worked: Teradata refused the Wisconsin group&#x27;s repeated requests to benchmark the DBC/1012, and Japan&#x27;s DELTA had published only sort figures, which were slower than a commercial sorting package running on a super-minicomputer. The authors&#x27; own earlier prototype, DIRECT, had been benchmarked honestly and had failed on two counts: it treated parallelism as a substitute for indexing and therefore drowned in I/O, and the control messages needed for a parallel join grew as the product of the two input relation sizes. Meanwhile the underlying technology curves had diverged sharply, with single-chip CPU performance improving by at least two orders of magnitude in ten years while commercially available disk bandwidth improved by only a factor of three. The open question was no longer how to build clever hardware, but how to arrange ordinary hardware so that I/O bandwidth scaled with the machine while control overhead did not.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>DIRECT tried to use parallelism as a substitute for indexing, forcing it to scan large parts of the database for queries an index could have answered, and with I/O bandwidth the critical resource this led to disastrous performance.</span></li>
+            <li><span>The number of control actions needed to run DIRECT&#x27;s parallel join was proportional to the product of the sizes of the two input relations, so even with message passing implemented via shared memory the time spent sending and handling messages dominated processing and I/O time.</span></li>
+            <li><span>Processor and mass storage technology had diverged: in one decade single-chip CPU performance improved by at least two orders of magnitude while disk bandwidth improved by only a factor of three, rendering a number of database machine designs useless.</span></li>
+            <li><span>Simply building a fast mass storage subsystem does not help, because the data must then be routed through an interconnection network of at least matching bandwidth, and if the fabled 90-10 rule holds, most of the data moved is not needed in the first place.</span></li>
+            <li><span>No highly parallel relational database machine had ever been demonstrated with published performance data, so the central premise of an entire research field remained unverified.</span></li>
+            <li><span>Hash-based join algorithms assume the build-side bucket fits in memory, and any real implementation must survive hash table overflow without abandoning the partitioning scheme that gives it its parallelism.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>A processor for every disk</h3><p>Rather than building a monolithic high-bandwidth storage subsystem and pushing everything through a switch, Gamma attaches a conventional processor to each conventional disk drive and connects the processors with a network. This works because filtering happens next to the platter: selections, projections and the local half of a join consume disk pages where they land, so only qualifying tuples ever enter the network and the interconnect no longer has to match aggregate disk bandwidth. It also makes I/O bandwidth expandable incrementally, since a disk and its processor are added together, and it lets the design ride improvements in commodity disk technology instead of depending on parallel read-out drives. The paper credits Goodman&#x27;s X-tree thesis work as the origin of this alternative.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Horizontal partitioning of every relation</h3><p>All relations in Gamma are horizontally partitioned across all disk drives, with four declustering choices exposed in the query language: round robin, hashed, range partitioned with user-specified placement by key value, and range partitioned with uniform distribution. Declustering is what converts processor-per-disk hardware into usable parallelism, because every scan becomes an N-way parallel scan without the query author asking for it. Crucially, Gamma decouples the partitioning attribute from the local sort order, unlike VSAM or the Tandem file system, so a banking relation can be partitioned on account number while carrying a clustered index on branch number — one physical design serving two very different query mixes at once.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>The multiprocessor index</h3><p>When a relation is range partitioned, the disks and their processors are viewed as the leaf level of one large primary clustered index, and the root page of that index is kept with the schema on the host machine. The optimizer consults this root page to turn a predicate on the partitioning attribute into a set of sites, so a bounded range selection can be sent to a single processor instead of being broadcast to all of them. This gives declustering the same pruning power an index gives a single-node system, which is exactly the lesson DIRECT taught: parallelism and indices must complement each other rather than one substituting for the other.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Self-scheduling dataflow execution</h3><p>A query compiles into a tree of operators, and each operator is executed by one or more operator processes at each participating site. A scheduler process sends two control messages to initiate an operator and receives one when it terminates; in between, tuples simply flow from producer processes to consumer processes with no centralized control at all. This is the direct answer to DIRECT&#x27;s failure mode, because control cost now scales with the number of operators and sites, a small constant, instead of with the volume of data being joined. Closing an output stream has the side effect of delivering end-of-stream messages downstream, so even termination detection needs no extra protocol.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>The split table as a universal router</h3><p>Every operator process reads a stream of tuples and writes a stream of tuples that is demultiplexed through a split table, which maps a value derived from each output tuple to the address of a destination process. Gamma uses three flavours: hashed, for joins and other hash-based operations; range partitioned, keyed on the upper bound of each partition and used when the split attribute is the relation&#x27;s horizontal partitioning attribute; and round robin, which ignores key values entirely. One small table therefore expresses partitioning, repartitioning, local processing and result placement, and because it is installed before the operator starts, routing needs no runtime negotiation between processes.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Hash partitioning reduces join to many small joins</h3><p>Gamma&#x27;s multiprocessor hash join partitions both source relations into disjoint buckets with the property that all tuples sharing a join attribute value land in the same bucket. Because identical split tables are applied to both inputs, a join of two large relations is reduced to the separate joins of many smaller relation buckets, and those bucket joins are completely independent of one another. That independence is simultaneously the source of the parallelism and of the low control overhead: once split tables are installed, no process ever has to ask another process anything. It also means the algorithms for all operators can be written as if they were to be run on a single processor.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Bit vector filters inside the split table</h3><p>An array of bit vector filters is inserted into the split table so that useless tuples are discarded before they cross the network. During the building phase each join process hashes its join attribute values into a filter while it fills its hash table, then sends the filter to its scheduler; once the scheduler has received all of them it forwards them to the processes producing the inner relation. Those producers use the filters to eliminate tuples that will not produce any tuples in the join, which is a semijoin bought for the price of a few bit vectors and turns interconnect bandwidth from a scarce resource into slack.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Declustering and the host-resident index root</h3><p>At load time tuples are distributed by one of four strategies; for range partitioning with uniform distribution the relation is first loaded round robin, then sorted with a parallel merge sort on the partitioning attribute, redistributed to equalize the number of tuples at each site, and finally the maximum key value at each site is returned to the host. Ordinary clustered (primary) and non-clustered (secondary) indices can then be created on each fragment. On top of these, the two range-partitioned strategies get a multiprocessor index whose root page lives in the schema on the host and whose leaves are the sites themselves; that multiprocessor index may consist of only one level if no indices were created at the disks.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>The six process types</h3><p>The Catalog Manager is a host daemon holding all conceptual and internal schema in UNIX files, loaded into memory when a database is first opened, and it keeps the copies cached by each user consistent under its own lock manager. One Query Manager runs per active user, doing local schema caching, the ad-hoc gdl interface, parsing, optimization and compilation. A scheduler process controls each multisite query and activates the operator processes; schedulers run inside the database machine rather than on the host because a message between two query processors is twice as fast as a message to the host, where packets must cross UNIX. A centralized Deadlock Detection Process collects wait-for graph fragments from each lock manager, locates cycles and selects victims, and a Log Manager collects log fragments from the query processors and writes them to the log, using the Agrawal and DeWitt algorithms to coordinate commit, abort and rollback.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>From query text to running operators</h3><p>Gamma uses traditional relational techniques for parsing, Selinger-style optimization and code generation, simplified by the fact that only hash-based algorithms are employed for joins and other complex operations. The optimizer first asks whether the query is single-site: if the selection condition falls inside one partition range, the multiprocessor index root page identifies the one processor that must run it, and the Query Manager sends the query there directly. Otherwise the optimizer obtains an idle scheduler through a dispatcher process, which implements simple load control by limiting the number of active schedulers according to CPU and memory utilization at each processor. The optimizer itself assigns the leaf operators, which reference only permanent relations, and the root operator — a store operator replicated at every disk processor for a retrieve into query, or a single spool operator generally on a diskless processor when results go back to the host; the scheduler assigns the rest.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Operator process lifecycle</h3><p>After being initiated, an operator process waits for a control message on a global, well-known control port; on receiving an operator control packet it replies with a message identifying itself to the scheduler. It then loops: read a tuple from its input stream, operate on it, and use the split table to route the resulting tuple to the process the table names. On detecting end of input it closes its output streams — which has the side effect of sending end-of-stream messages to each destination process — and sends one control message to its scheduler indicating completion. Because operator algorithms are written as if for a single processor, the split table is the only component that knows the query is parallel. The communications software also provides a back-pressure mechanism so the host can slow the rate at which tuples are produced if it cannot keep up.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Two-phase hash join and its five messages</h3><p>The hash join has a building phase, in which the operator accepts tuples from the first source relation to build in-memory hash tables and bit vector filters, and a probing phase, in which tuples from the second source relation probe those tables for matching join attribute values. Each join operator messages the scheduler when its building phase ends; only once all of them have reported does the scheduler direct every operator to begin probing, and each reports again when probing ends. Counting the two phases as separate operators for control purposes, the net cost of activating and controlling a hash join operator is five messages per site, and all data transfers in between proceed without further scheduler intervention. The scheduler must additionally synchronize the join with adjacent query tree nodes, so the operators producing each input stream are initiated in step with the corresponding phase.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Hash table overflow and its fallback</h3><p>If buckets grow unacceptably large during the building phase, the local join operator narrows the dimensions of its tuple partition, creating two subpartitions: one is used for hash table construction and the other is dumped to an overflow file on disk, possibly remote, with any tuples already added to the table but now belonging to the overflow subpartition removed from it. When the operator notifies the scheduler that the building phase is complete it also identifies the repartitioning scheme it used, so the scheduler can alter the split tables of the probing relation such that overflow subpartitions are spooled directly to disk, bypassing the join operators. After the non-overflow subpartitions have been joined, the scheduler recursively applies the join to the spooled overflow subpartitions. The method fails only when the combined size of tuples having identical join attribute values exceeds available memory, in which case a hash-based variation of the nested loops join is applied.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>NOSE and WiSS underneath</h3><p>Gamma runs on NOSE, an operating system developed specifically for supporting database management systems, providing multiple lightweight processes with shared memory and a non-preemptive scheduling policy chosen to help prevent convoys. Reliable communication between NOSE processes, and to UNIX processes on the host, uses a timer-based, one bit stop-and-wait, positive acknowledgement protocol, with a deltaT mechanism to re-establish sequence numbers. File, record, index and scan services come from the Wisconsin Storage System, whose critical sections are protected by NOSE semaphores. One deliberate optimization matters a great deal: the WiSS page format includes the message format NOSE requires for interprocessor communication, so a page can be read from disk and sent to another processor without copying tuples out of the buffer pool into an outgoing message template.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>The prototype is 20 VAX 11/750 processors with two megabytes of memory each, joined by an 80 megabit/second Proteon token ring, with 160 megabyte Fujitsu drives attached to eight of them; all tests use Wisconsin benchmark relations of ten thousand 208 byte tuples (thirteen four-byte integers plus three 52 byte strings), range partitioned on Unique1, with each selection retrieving 1,000 of 10,000 tuples at 10% selectivity.</span></li>
+            <li><span>Non-indexed selections show close to linear speedup from one to eight disk processors, and the all-sites scan case S3 is slightly faster than the single-site case S1 because in S3 every processor shares the cost of round-robin distributing the result tuples, while in S1 one processor must distribute all of them; the gap widens as processors are added.</span></li>
+            <li><span>Using the IDM500 (a 10 MHz CPU with a database accelerator and an equivalent disk) as a reference point, the IDM500 takes 22.3 seconds for an S1 selection and 5.2 seconds for an S2 selection, and 84.3 seconds for a J2 join versus 14.3 seconds for a J4 join; Gamma retrieves a single tuple through the multiprocessor index in 0.14 seconds.</span></li>
+            <li><span>Joins executed entirely on diskless processors are slightly faster than joins executed on the disk processors, because local joins make the join and select operators compete for CPU cycles on the same machine and because Gamma moves a sequential tuple stream between processors almost as fast as between processes on one machine — showing that a complex operator can be offloaded away from the data.</span></li>
+            <li><span>Speedup degrades at seven and eight disks for two measured reasons: the seventh and eighth drives are older 14 inch units with only 82% of the performance of the six newer 8 inch drives, and the ratio of control messages to data messages per processor rises as processors are added, so with eight join operators each one handles only about fourteen data pages per relation against five control messages.</span></li>
+            <li><span>The weak S4 speedup from four to eight processors is diagnosed as network interface congestion rather than bandwidth: redistributing 750 tuples of 208 bytes is 1.2 million bits, roughly 2/100 of a second on an 80 megabit/second ring, but with eight processors 64 output buffers fill almost simultaneously while the interface has buffer space for only two incoming packets, so five packets per site must be retransmitted and acknowledgements collide with the retransmissions.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>The paper concedes its evaluation is neither extensive nor exhaustive: no multiuser tests were conducted, concerns of correctness rather than absolute speed had dominated development, and aggregate operations and aggregate functions were not yet implemented.</span></li>
+            <li><span>The paper concedes that the update operators were implemented but not evaluated, and that a thorough study with more complex queries and non-uniform distributions of attribute values remained future work — so every reported number rests on uniformly distributed keys and evenly balanced partitions.</span></li>
+            <li><span>The paper concedes a hard floor in overflow handling: when the combined size of tuples having identical join attribute values exceeds available memory, the recursive repartitioning scheme fails and Gamma must fall back to a hash-based variation of nested loops join.</span></li>
+            <li><span>The design is centralized in ways the paper itself notes: Gamma has no notion of site autonomy, a centralized schema, a single point for initiating the execution of all queries, centralized deadlock detection, and all scheduler processes running on one processor, with distributing them left as future work.</span></li>
+            <li><span>Later work exposed what the uniform benchmark hid: data skew is what makes hash partitioning degenerate in practice, and the paper&#x27;s own S2 curve — which stops improving after about three processors because the single producer of the result relation becomes the bottleneck — is an early sighting of the same effect. The prototype also has no availability story at all; chained declustering for surviving disk failures only arrived with the 1990 Gamma retrospective.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Gamma is the paper that made shared-nothing the default architecture for parallel data processing, and its concrete pieces propagated almost intact. The split table became the exchange operator that Goetz Graefe, a Gamma co-author, generalized in Volcano, and that operator is now the execution model of essentially every parallel query engine written since. Horizontal declustering by round robin, hash and range is still the partitioning menu of every MPP warehouse, and the two-phase hash join with bit vector filtering and recursive overflow handling is still the standard distributed join, with the bit vector filters surviving as today&#x27;s Bloom filters and runtime filter pushdown. The commercial lineage runs through Teradata and Tandem NonStop SQL to Bubba, IBM DB2 Parallel Edition and Informix XPS, then to Netezza, Greenplum, Vertica, Aster Data and Amazon Redshift, with DeWitt and Gray&#x27;s 1992 CACM paper canonizing the shared-nothing case that Gamma had demonstrated. When MapReduce arrived it independently rediscovered hash partitioning and repartitioned joins — a point DeWitt and Stonebraker made loudly — and the shuffle in Spark, Presto, Trino, Flink and Snowflake is a direct descendant of Gamma&#x27;s split table. What did not survive is the paper&#x27;s assumption of uniform data distributions and its tight coupling of processor to disk: skew-aware operators and the separation of compute from storage are the two places where cloud warehouses deliberately departed from the blueprint.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“Except for 2 messages to initiate each operator of a query tree and 1 message when the operator terminates, the execution of a query is entirely self-scheduling.”</p>
+        <footer>Abstract</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“When one looks at indices from the viewpoint of I/O bandwidth and CPU resources, what an index provides is a mechanism to avoid searching a large piece of the database to answer certain types of queries.”</p>
+        <footer>§1</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“The design provides almost linear speedup for both selection and join operations as the number of processors used to execute an operation is increased.”</p>
+        <footer>§6</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Database machine</dt><dd>A computer system built specifically to run a relational database management system. Gamma&#x27;s argument is that the winning form uses conventional processors and conventional disks in quantity, not associative processors or parallel read-out drives.</dd></div>
+        <div class="term"><dt>Horizontal partitioning (declustering)</dt><dd>Spreading the tuples of a relation across all disk drives in the machine, by round robin, hashing, or ranges of a key. In Gamma every relation is horizontally partitioned, which is what turns per-disk processors into per-query parallelism.</dd></div>
+        <div class="term"><dt>Horizontal partitioning attribute (HPA)</dt><dd>The attribute a relation is partitioned on. If a query qualifies on the HPA of a range-partitioned relation the query can be routed to a subset of sites; if it qualifies on any other attribute it must be sent to every site.</dd></div>
+        <div class="term"><dt>Multiprocessor index</dt><dd>An index whose leaf level is the set of disks and their processors, with the root page stored in the schema on the host machine. The optimizer reads that root page to direct selections on the partitioning attribute to just the sites that can produce results.</dd></div>
+        <div class="term"><dt>Split table</dt><dd>A per-operator table mapping a value derived from an output tuple — a hash value, a range key, or nothing at all — to the address of a destination process. It is the only structure in Gamma that knows the query is running in parallel.</dd></div>
+        <div class="term"><dt>Operator process</dt><dd>The process executing one node of a compiled query tree at one site. It reads a tuple stream, applies an algorithm written as if for a single processor, routes results through its split table, and exchanges only three control messages with its scheduler.</dd></div>
+        <div class="term"><dt>Bit vector filter</dt><dd>A bitmap built by hashing the join attribute values of the build relation, collected by the scheduler and forwarded to the processes producing the probe relation. Those producers use it to drop tuples that cannot join before sending them across the network.</dd></div>
+        <div class="term"><dt>Building phase and probing phase</dt><dd>The two halves of Gamma&#x27;s hash join: the building phase consumes the first source relation into in-memory hash tables and bit vector filters, the probing phase streams the second relation against them. They are controlled as if they were separate operators, which is why a join costs five messages per site.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>1986–1990s</span></div>
+            <div class="tl-row"><b>Milestone</b><span>Gamma and shared-nothing parallel DB research</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>Relational query execution needed to scale beyond a single server without centralized bottlenecks.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>Gamma showed how data partitioning and parallel relational operators could run on shared-nothing architectures.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Influenced parallel databases, MPP warehouses, and later distributed analytical engines.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 7: Sharding</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="postgres.html"><b>← Previous paper</b><span>Looking Back at Postgres</span></a>
+    <a class="next" href="parallel-cacm.html"><b>Next paper →</b><span>Parallel Database Systems: The Future of High Performance Database Processing</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://pages.cs.wisc.edu/~dewitt/includes/paralleldb/vldb86.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

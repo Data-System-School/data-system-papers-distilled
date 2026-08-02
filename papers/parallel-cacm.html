@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Shared-nothing hardware plus partitioned data and a split/merge dataflow runtime give relational queries near-linear speedup and scaleup." />
+<meta property="og:title" content="Parallel Database Systems: The Future of High Performance Database Processing — Papers Distilled" />
+<meta property="og:description" content="Shared-nothing hardware plus partitioned data and a split/merge dataflow runtime give relational queries near-linear speedup and scaleup." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/parallel-cacm.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Parallel Database Systems: The Future of High Performance Database Processing — Papers Distilled" />
+<meta name="twitter:description" content="Shared-nothing hardware plus partitioned data and a split/merge dataflow runtime give relational queries near-linear speedup and scaleup." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>Parallel Database Systems: The Future of High Performance Database Processing — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/parallel-cacm.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/parallel-cacm.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/parallel-cacm.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/parallel-cacm.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-1">1980s–1990s</a>
+        <span class="sep">/</span>
+        <span>Gamma and shared-nothing parallel DB research</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Parallel DBMS</span>
+        <h1>Parallel Database Systems: The Future of High Performance Database Processing</h1>
+        <p class="one-liner">Shared-nothing hardware plus partitioned data and a split/merge dataflow runtime give relational queries near-linear speedup and scaleup.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>David J. DeWitt (Computer Sciences Department, University of Wisconsin-Madison) and Jim Gray (San Francisco Systems Center, Digital Equipment Corporation)</span></span>
+            <span class="fact"><b>Venue</b><span>CACM 35(6), June 1992</span></span>
+            <span class="fact"><b>Year</b><span>1986–1990s</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://pages.cs.wisc.edu/~dewitt/includes/paralleldb/cacm.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/parallel-cacm.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/parallel-cacm.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">By 1992 the special-purpose database machine had failed, but parallel database systems built entirely from commodity processors, memories and disks were displacing mainframes on the largest workloads. DeWitt and Gray explain why: relational operators consume and produce uniform streams of tuples, so a SQL query compiles into a dataflow graph that can be run with pipelined parallelism and, far more profitably, with partitioned parallelism over declustered relations. The enabling trick is that no operator needs rewriting; ordinary sequential scan, sort and join code is wrapped by two plumbing operators, split (route each output tuple to one of several destination processes) and merge (funnel several streams into one sequential input port), with flow control built in. The recommended hardware is shared-nothing, where each disk and memory is owned by one processor and the network carries only questions and answers rather than pages, because shared-memory and shared-disk designs pay interference costs that cap them at tens of processors. Teradata, Tandem, Gamma, Bubba and Oracle-on-nCUBE are surveyed as evidence that this design delivers near-linear speedup and scaleup to hundreds of processors, and cheaply enough that Grosch&#x27;s law no longer holds for database work.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>In 1983 Boral and DeWitt had written a well-known critique arguing that database machines were an idea whose time had passed, and the evidence was on their side: a decade of research had chased CCD memories, bubble memories, head-per-track disks and optical disks, and none of those technologies delivered. Forecasts said processor speed would grow much faster than disk throughput, so critics expected multiprocessors to become I/O bound. Meanwhile mainframe designers could not build single machines big enough to serve thousands of concurrent users or to scan terabyte relational databases. Cheap microprocessors were arriving from Encore, Intel, NCR, nCUBE, Sequent, Tandem, Teradata and Thinking Machines, and message-passing client-server operating systems over fast LANs had become mainstream architecture rather than an exotic research toy. Teradata had been quietly shipping highly parallel SQL machines since 1978, and Tandem and a wave of startups followed, so the question in 1992 was no longer whether parallel database systems worked but why they worked.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>Mainframe designers could not build a single machine powerful enough to meet the CPU and I/O demands of relational databases serving large numbers of simultaneous users or searching terabyte databases.</span></li>
+            <li><span>In most computer designs, adding a processor slows every other processor down a little, and the paper shows that even 1% interference caps speedup at 37, so naive multiprocessing does not scale.</span></li>
+            <li><span>A decade of special-purpose database machine hardware, including CCD memories, bubble memories, head-per-track disks and optical disks, had failed to fulfil its promises, discrediting the whole database machine agenda.</span></li>
+            <li><span>Disk throughput was predicted to only double while processor speeds grew much faster, so multi-processor systems were expected to become I/O limited unless the I/O bottleneck was attacked directly.</span></li>
+            <li><span>Old software written for uni-processors gets no speedup or scaleup when moved onto any multiprocessor and must be rewritten, which for most application domains is prohibitively expensive.</span></li>
+            <li><span>Even a correctly parallelized system faces three generic barriers to linearity: startup cost when thousands of processes must be launched, interference on shared resources, and skew, where the variance of step sizes exceeds the mean so the slowest step determines the job time.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Speedup and scaleup as the yardstick</h3><p>The paper insists that a parallel database be judged by two ratios rather than by peak hardware specifications. Linear speedup means an N-times larger system runs a fixed job N times faster, computed as small system elapsed time divided by big system elapsed time. Linear scaleup means an N-times larger system runs an N-times larger job in the same elapsed time, so the ratio evaluates to 1; it comes in two flavours, transaction scaleup (N times as many clients issuing N times as many small requests against an N times larger database, the form used by the TPC benchmarks) and batch scaleup (the same single query against an N times larger database). Making success falsifiable this way is what lets the authors name the three things that break it: startup, interference and skew.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Shared-nothing wins the architecture argument</h3><p>Using Stonebraker&#x27;s taxonomy, the paper contrasts shared-memory (all processors share one global memory and all disks), shared-disk (private memory per processor, but every processor can address every disk) and shared-nothing (each memory and disk is owned by one processor that acts as its server, and processors communicate only by messages). Shared-nothing minimizes interference by minimizing sharing: raw memory and disk accesses happen locally and only filtered, reduced results cross the network, so the interconnect carries questions and answers rather than pages. Shared-memory machines must build an interconnect with the summed bandwidth of all processors and disks, and measurements of database workloads show that loading and flushing the large private caches they need degrades processors considerably. Shared-disk fails differently: any update requires declaring an intent, waiting for acknowledgement from every other processor, then reading and writing whole physical pages, which is far more expensive than exchanging small high-level questions and answers.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Relational queries are dataflow graphs</h3><p>Every relational operator takes relations as input and produces a relation as output, so operators compose arbitrarily; a SQL statement is therefore syntactic sugar over a graph of scan, sort, aggregate, join, insert, update and delete nodes. Because SQL is non-procedural, the system rather than the programmer decides how a query executes, which means an unmodified SQL application written for a uni-processor can be run in parallel on a shared-nothing machine with no source changes. This is why database applications are the exception to the old-software barrier that blocks parallelism everywhere else. The authors point out the historical irony: Codd proposed the relational model for programmer productivity and data independence, and parallelism turned out to be an unanticipated benefit.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Partitioned parallelism, not pipelined</h3><p>The paper is blunt that of the two kinds of parallelism a dataflow graph offers, pipelining is the weak one. Relational pipelines are short, since a chain of length ten is unusual; sort and aggregate are blocking operators that emit no output until they have consumed all their input, so they cannot be pipelined at all; and usually one operator costs far more than the others, which is itself a form of skew that bounds the pipeline&#x27;s gain. Partitioned execution instead applies divide and conquer, turning one big job into many independent little ones by partitioning an operator&#x27;s inputs and outputs across processors and disks. Speedup then scales with the number of partitions rather than with the depth of the plan, which is why partitioned data is called the key to partitioned execution.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Declustering as physical design</h3><p>Spreading a relation&#x27;s tuples across many disks is the precondition for partitioned execution and yields I/O bandwidth superior to RAID-style striping without any specialized hardware. The three basic schemes trade off differently: round-robin is ideal when every query scans the whole relation but forces associative lookups onto every disk; hash partitioning directs an equality lookup on the partitioning attribute to a single disk but randomizes rather than clusters data; range partitioning preserves clustering and serves range predicates well but risks data skew and hence execution skew, which hashing and round-robin resist better. Bubba refines range partitioning by considering each tuple&#x27;s access frequency, or heat, so that partitions are balanced by how often they are accessed (temperature) rather than by how many tuples they hold (volume). Partitioning is not free at any degree: past some point the per-node cost of starting a query becomes a significant fraction of execution time and further partitioning increases response time.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Encapsulating parallelism in split and merge</h3><p>Rather than writing parallel versions of scan, sort and join, the system keeps the existing sequential operator implementations and changes only the plumbing between them. Each operator is given a set of input ports and one output port; a merge operator combines several parallel streams into one sequential stream feeding a port, and a split operator maps each output tuple to one of several destination processes based on its attribute values. The mapping can be a range predicate, a hash, round-robin, a duplication of the stream, or an arbitrary program, and because parallelism lives entirely in these two operators, any new relational operator added to the system becomes parallel automatically. Split and merge also carry flow control and buffering, so when a split operator&#x27;s output buffers fill it stalls its producer until the consumer asks for more, making the whole graph self-pacing.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Hash join as the parallel join</h3><p>The conventional sort-merge join sorts both inputs on the join attribute and merges them, so it inherits sort&#x27;s n log n cost, and under data skew some sort partitions become far larger than others, converting data skew into execution skew that limits speedup and scaleup. Hash join instead hash-partitions both relations on the join attribute, loads one partition of A into an in-memory hash table, and scans the corresponding partition of B against it, emitting a concatenated tuple on every match. Its cost is linear rather than n log n, it breaks one big join into many small independent joins, and it is more resistant to skew, so it beats sort-merge unless the inputs already arrive sorted. Provided the hash function is good and skew is moderate, bucket sizes vary little and the join achieves linear speedup and scaleup, which is why the authors present it as proof that better parallel algorithms, not better hardware, are the fruitful research direction.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Decluster every relation across disks</h3><p>At load time each relation is assigned a partitioning strategy and a set of disk fragments, one per participating processor. Round-robin sends the i-th tuple to disk i mod n; hash partitioning applies a hash function to a chosen attribute to pick the disk; range partitioning maps contiguous attribute ranges, such as names a-to-c on one disk and d-to-g on the next, to different disks; Gamma adds hybrid-range partitioning that mixes the properties of hash and range. Increasing the degree of partitioning shortens sequential scans because more disks are read in parallel, and shortens associative scans because each node&#x27;s index covers fewer tuples. Physical design therefore becomes a per-relation choice of strategy, attribute and degree, and the paper flags that no automated tool existed to make it.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Compile SQL into a graph of sequential operators</h3><p>The optimizer produces a logical query graph: for the query that inserts into C the join of A and B on A.x = B.y, the tree has one scan node per input relation, one join node and one insert node. Each node is an ordinary sequential relational operator with a set of numbered input ports and a single output port. Parallelization is then a separate step, performed by inserting split and merge operators between nodes of that tree rather than by rewriting any operator. Tandem, Gamma and Volcano all take exactly this approach, which is why the same query plan shape works at any degree of parallelism.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Merge: many parallel streams into one port</h3><p>Consider relation A declustered into fragments A0, A1 and A2. The parallel query executor creates three scan processes, directs each at one fragment, and directs all three to send their output to a common merge node. The merge operator produces a single output data stream that can go to the application, to a terminal, or to the next relational operator, which is unaware that its input arrived from three machines. Merge is thus the operator that lets a sequential consumer sit on top of partitioned producers without modification.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Split: one stream into many destinations</h3><p>A split operator holds a table mapping predicates on output-tuple attributes to destination triples of the form (cpu number, process number, port number). In the paper&#x27;s example the split on each relation A scan sends tuples in the range A-H to cpu 5 / process 3 / port 0, tuples in I-Q to cpu 7 / process 8 / port 0, and tuples in R-Z to cpu 2 / process 2 / port 0, while the split on each relation B scan uses the same ranges but targets port 1 of the same three processes. Other split operators may duplicate the stream, partition it round-robin, or partition it by hash; the partitioning function can be an arbitrary program. Buffering and flow control live inside split, so a full output buffer stalls the upstream relational operator until the downstream target requests more data, which prevents one part of the graph from running far ahead of another.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Worked example: a partitioned join</h3><p>Take the insert-into-C-select-from-A-and-B query with three processes running the join, three scanning fragments of A and two scanning fragments of B. Every A scan applies the same split, so join process 0 receives, merged on port 0, all the A-H tuples of A produced by all three A scans; every B scan applies the corresponding split, so the same join process receives all the A-H tuples of B merged on port 1. Each join process therefore sees two ordinary sequential input streams and can run hash join, sort-merge join, or even nested-loop join if tuples arrive in a suitable order, entirely unaware of the parallelism around it. The outputs of the three joins are in turn split according to relation C&#x27;s own partitioning criterion and merged at the three insert nodes, so the result lands correctly declustered without a separate redistribution pass.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Executing the parallel hash join</h3><p>Both A and B are hash partitioned on the join attribute, which guarantees that matching tuples land in the same bucket pair and eliminates any need for cross-node comparison. One hash partition of A is built into a main-memory hash table; the corresponding partition of B is scanned and each of its tuples probed against that table, with matching pairs concatenated into the output stream; the process repeats for every pair of partitions. Correctness depends only on the partitioning invariant, and performance depends on the bucket-size variance, so a good hash function plus moderate skew yields near-uniform buckets and linear behaviour. The failure mode is explicit: if many or all tuples share a single join attribute value, one bucket receives them all, and the paper states that in such pathological cases no algorithm is known that speeds up or scales up.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>How the shipped systems instantiate this</h3><p>Teradata splits processors into Interface Processors, which parse, optimize and coordinate, and Access Module Processors, which store and execute, joined by the dual-redundant tree-structured Y-net; a first hash on the primary key selects the AMP and a second hash places the tuple within that AMP&#x27;s fragment in hash-key order, so a key lookup reaches one AMP and, on a cache miss, one disk read, and joins run as a parallel sort-merge with each operator run to completion everywhere before the next begins rather than pipelined. Tandem NonStop SQL runs applications on the same processors as the database servers over 4-plexed fibre optic rings, configures roughly one disk per MIPS with duplexed disks, range partitions relations, supports B-tree secondary indices and nested, sort-merge and hash joins, and parallelizes by inserting split and merge into the query tree. Tandem&#x27;s key OLTP trick is parallel index maintenance: relations typically carry five and sometimes ten indices, and spreading them over many processors and disks holds total maintenance time almost constant as indices are added. Gamma runs on a 32-node Intel iPSC/2 Hypercube with a disk per node, offers round-robin, range, hash and hybrid-range partitioning with clustered and non-clustered B-tree or hash indices, and uses split and merge to get both partitioned and pipelined execution.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>The interference arithmetic that motivates shared-nothing: if adding a processor slows every other processor by 1%, the maximum achievable speedup is 37, and a thousand-processor system delivers only 4% of the effective power of a single-processor system.</span></li>
+            <li><span>Scale actually reached: the largest shared-memory multiprocessors then available were limited to about 32 processors, while Teradata, Tandem and Intel had each shipped systems with more than 200 processors, Intel was implementing a 2000-node Hypercube, and Teradata configurations could have over a thousand processors and many thousands of disks.</span></li>
+            <li><span>Oracle running on a 64-node nCUBE shared-nothing system was the first to demonstrate more than 1000 transactions per second on the industry-standard TPC-B benchmark, far in excess of Oracle&#x27;s own performance on conventional mainframes in both peak performance and price/performance.</span></li>
+            <li><span>Tandem NonStop SQL scaled linearly well beyond the largest reported mainframes on the TPC-A benchmark at price/performance three times cheaper than the comparable mainframe numbers, and Gamma, Tandem and Teradata all reported near-linear speedup and scaleup on complex relational query benchmarks.</span></li>
+            <li><span>The price evidence against Grosch&#x27;s law: mainframes were priced at $25,000 per MIPS and $1,000 per megabyte of RAM, while microprocessors sold at $250 per MIPS and $100 per megabyte, so combining hundreds or thousands of small systems buys more database power than a modest mainframe.</span></li>
+            <li><span>Why the authors say near-linear rather than linear: because sort costs n log n, scaling a problem up by a factor of a thousand increases n log n by a factor of 3000, a 30% deviation from linearity across three orders of magnitude of scaleup.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>Conceded by the paper: pipelined parallelism contributes very little, because relational pipelines rarely exceed a chain of ten, sort and aggregate block until all input is consumed, and one dominant operator caps the gain, so essentially the entire win comes from partitioning.</span></li>
+            <li><span>Conceded by the paper: pathological data skew defeats the whole approach, since when many or all tuples share one join attribute value a single hash bucket receives them all and no algorithm is known to speed up or scale up; range partitioning is separately exposed to data skew and the resulting execution skew.</span></li>
+            <li><span>Conceded by the paper as open problems: mixing ad-hoc queries with OLTP (large queries hold many locks for a long time, forcing either dirty reads or versioning, and priority inversion arises when a low-priority client calls a high-priority server), optimizers that consider no parallel algorithms or plan shapes at all, missing physical-design tools, partitioning limited to a single attribute, and utilities that would take over twelve days to reorganize a terabyte at a megabyte per second unless made online, incremental, parallel and recoverable.</span></li>
+            <li><span>Conceded, and partly self-contradicting: the conclusion admits some application domains are poorly served by the relational model and calls for object-oriented database systems, and the Tokyo Super Database Computer&#x27;s special-purpose hardware sorter and omega network are acknowledged to contradict the paper&#x27;s own thesis that special-purpose hardware is a bad investment.</span></li>
+            <li><span>Exposed by later work: the paper treats the architecture question as settled, but cheap high-bandwidth networks and cloud object storage revived shared-disk in Oracle RAC, Amazon Aurora and Snowflake; shared-nothing&#x27;s binding of data to a specific node makes elasticity, rebalancing and straggler tolerance painful, and the paper has essentially nothing to say about node failure during a long query, which MapReduce and Spark later treated as a first-order concern.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">This paper is the canonical statement of the shared-nothing, partitioned-parallel design that every massively parallel database has used since. Its split and merge operators are the direct ancestor of Volcano&#x27;s exchange operator, which Goetz Graefe carried into Microsoft SQL Server and which remains how parallelism is expressed in modern optimizers; the same encapsulation idea reappears as the shuffle stage in MapReduce, Hadoop, Spark, Presto and Flink. The declustering taxonomy of round-robin, hash and range partitioning became standard physical design vocabulary and survives unchanged as sharding in Bigtable, Dynamo, Cassandra, MongoDB, Spanner and CockroachDB. Its commercial lineage runs from Teradata and Tandem NonStop SQL through IBM DB2 Parallel Edition and Informix XPS to the MPP warehouses of the 2000s, Netezza, Greenplum, Vertica and ParAccel, the last of which became Amazon Redshift. DeWitt and Gray&#x27;s argument that commodity parallelism repeals Grosch&#x27;s law is the economic premise of every cloud analytics service, and DeWitt himself invoked this paper&#x27;s benchmarking discipline in the 2008-2009 parallel-DBMS-versus-MapReduce comparisons with Stonebraker. The one place history reversed the paper is storage: separating compute from a shared storage layer, as Snowflake, BigQuery and Aurora do, restores a shared-disk topology while keeping the partitioned dataflow execution model this paper defined.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“Parallel database machine architectures have evolved from the use of exotic hardware to a software parallel dataflow architecture based on conventional shared-nothing hardware.”</p>
+        <footer>Abstract</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“The shared-nothing design moves only questions and answers through the network.”</p>
+        <footer>§2.2</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“Parallelism is an unanticipated benefit of the relational model.”</p>
+        <footer>§2.3</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Linear speedup</dt><dd>The property that an N-times larger or more expensive system runs a fixed job N times faster, measured as small system elapsed time divided by big system elapsed time. Speedup holds the problem size constant and grows only the hardware.</dd></div>
+        <div class="term"><dt>Linear scaleup</dt><dd>The property that an N-times larger system performs an N-times larger job in the same elapsed time, so the ratio of small-system-on-small-problem time to big-system-on-big-problem time equals 1. Transaction scaleup grows the number of clients and small requests together with the database; batch scaleup runs the same single query over an N-times larger database.</dd></div>
+        <div class="term"><dt>Interference</dt><dd>The slowdown each newly added process imposes on all the others when they contend for shared resources such as a global memory, a cache or an interconnect. It is the barrier that shared-nothing architectures exist to minimize, since even 1% interference caps speedup at 37.</dd></div>
+        <div class="term"><dt>Skew</dt><dd>The condition where the variance in the size or cost of parallel steps exceeds the mean, so that the job&#x27;s service time is set by its slowest step and added parallelism buys almost nothing. The paper distinguishes data skew, where one partition holds most of the tuples, from execution skew, where most of the work lands on one node.</dd></div>
+        <div class="term"><dt>Shared-nothing</dt><dd>A hardware architecture in which each memory and disk is owned by a single processor that acts as the server for that data, and processors communicate only by sending messages over an interconnection network. Because raw memory and disk accesses stay local, only filtered results cross the network.</dd></div>
+        <div class="term"><dt>Declustering (data partitioning)</dt><dd>Distributing the tuples of one relation over several disks, each attached to its own processor, so that the relation can be scanned in parallel. It is the storage-level precondition for partitioned execution and provides multi-disk bandwidth without specialized RAID hardware.</dd></div>
+        <div class="term"><dt>Split operator</dt><dd>A dataflow node that partitions or replicates one operator&#x27;s output stream into several independent streams, mapping attribute values of each tuple to a destination process and port. It also implements buffering and flow control, stalling its producer when output buffers fill.</dd></div>
+        <div class="term"><dt>Merge operator</dt><dd>A dataflow node that combines several parallel data streams into a single sequential stream delivered to one input port of a downstream operator. Together with split it lets unmodified sequential relational operators run in parallel.</dd></div>
+        <div class="term"><dt>Hash join</dt><dd>A join algorithm that hash partitions both relations on the join attribute, builds a main-memory hash table from one partition of the first relation, and probes it with the matching partition of the second. It has linear rather than n log n cost and tolerates skew better than sort-merge join, unless the inputs already arrive sorted.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>1986–1990s</span></div>
+            <div class="tl-row"><b>Milestone</b><span>Gamma and shared-nothing parallel DB research</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>Relational query execution needed to scale beyond a single server without centralized bottlenecks.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>Gamma showed how data partitioning and parallel relational operators could run on shared-nothing architectures.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Influenced parallel databases, MPP warehouses, and later distributed analytical engines.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 7: Sharding</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="gamma.html"><b>← Previous paper</b><span>GAMMA - A High Performance Dataflow Database Machine</span></a>
+    <a class="next" href="aries.html"><b>Next paper →</b><span>ARIES: A Transaction Recovery Method Supporting Fine-Granularity Locking and Partial Rollbacks Using Write-Ahead Logging</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://pages.cs.wisc.edu/~dewitt/includes/paralleldb/cacm.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>
