@@ -1,0 +1,283 @@
+{
+  "slug": "ingres",
+  "en": {
+    "title": "Retrospection on a Database System",
+    "authors": "Michael Stonebraker (University of California at Berkeley)",
+    "venue": "ACM Transactions on Database Systems 5(2), June 1980, pp. 225-240",
+    "oneLiner": "A candid engineering retrospective on building INGRES: what a working relational DBMS actually cost, and which design choices were mistakes.",
+    "tldr": "INGRES was one of the first relational database systems that really ran, and this paper is Stonebraker's account of what it actually took to build it at Berkeley between 1973 and 1979. It traces three phases -- design seminars, a first implementation demonstrated to Ted Codd in barely working shape, and a multi-year rewrite to make the system efficient, reliable, and maintainable -- and then lists the decisions the author calls flat out mistakes. The technical core is a set of choices made for simplicity: system catalogs stored as ordinary relations, query modification for views, protection, and integrity, decomposition by tuple substitution down to one-variable queries, one QUEL statement as the transaction unit with coarse physical locks, and deferred update for crash recovery. Its most quoted claim is that the running war over data-model efficiency was largely beside the point: with a 400-millisecond fixed overhead per interaction imposed by five UNIX processes and run-time interpretation, INGRES managed about 2.5 interactions per second, and a network-model system in the same environment would have managed the same.",
+    "context": "By 1973 Codd's relational model was several years old on paper and the standing objection was that it could not be made efficient. Stonebraker and Wong started reading the relational literature together, agreed they wanted an implementation, and admit they had no experience leading one -- neither had ever written a sizable computer program. They raised about $90,000 for hardware, incurring an obligation to deliver a geodata system for Berkeley's Urban Economics Group, and picked UNIX because the software environment mattered more than the machine. That choice meant a PDP-11 with a 64K address space, a file system with a 16-megabyte file limit and 512-byte pages, and no concurrency control or crash recovery underneath them. IBM's System R was being built in parallel and made the opposite call on several of these points, including writing its own file system under VM/370.",
+    "problem": [
+      "The PDP-11's 16-bit address space could not hold the system in one image, so INGRES had to be split into five cooperating UNIX processes (six in the Berkeley experimental version), and even a do-nothing interaction had to pass through eight of them.",
+      "Every interaction was parsed, validated against the system catalogs, and given an execution strategy at run time, including statements embedded in C programs through EQUEL, where the same simple update is typically executed over and over inside a loop.",
+      "Project goals expanded repeatedly -- concurrency control, crash recovery, and distributed databases were nowhere in the original design -- and each expansion forced large parts of the system to be rewritten.",
+      "The code had been built haphazardly by several people, each with a personal coding style, naming scheme, and library, so modules were unmaintainable by anyone but their original author and documentation was skipped because nothing was expected to survive.",
+      "UNIX supplied no concurrency control and no crash recovery for its file system, capped files at 16 megabytes, used a 512-byte page, and mapped logical to physical pages inefficiently.",
+      "Database administrators could not be relied on to make physical design decisions correctly: some never hashed the heavily and predictably accessed system catalogs, so their installations simply ran slower and slower without failing."
+    ],
+    "ideas": [
+      {
+        "name": "System catalogs as ordinary relations",
+        "body": "The group first considered a specialized, non-relational structure for the data dictionary because it would be faster. They rejected it once they saw that a private access path for catalogs meant duplicated code and, worse, made it impossible to query the catalogs in QUEL. Storing metadata as ordinary relations gave them a data dictionary system for free and kept a single access-method layer for all data. The price shows up later in the paper: catalog interrogation at run time is roughly 100 milliseconds of the fixed per-interaction overhead, and users who never hash the catalogs pay for it forever."
+      },
+      {
+        "name": "Query modification",
+        "body": "Protection, integrity control, and views are all implemented by rewriting the user's query before it is executed rather than by filtering results afterwards. A view definition, an authorization rule, and an integrity constraint are all just qualifications to be folded into the incoming QUEL query, so one mechanism in the parser covers three features and the query processor sees a single combined query it can optimize normally. The paper concedes the mechanism was pointed at the wrong object: protecting views, as in the System R authorization work, is cleaner than protecting base relations, and the author blames sheer dogma on his own part for not switching."
+      },
+      {
+        "name": "Decomposition by tuple substitution",
+        "body": "A multi-variable QUEL query is processed by rewriting it into simpler commands in QUEL itself, principally by substituting actual tuples for one variable so that the residual query has one fewer variable. The recursion bottoms out at a one-variable query, which is why the system has a distinct one-variable query processor as a level at all -- the layering follows the algorithm, not the other way round. Because everything stays inside the same language, the strategy was easy to implement and easy to optimize. Its blind spot is stated plainly: it cannot express the sort-both-relations-and-merge tactic that is sometimes best for a two-variable equijoin."
+      },
+      {
+        "name": "Interchangeable access methods",
+        "body": "From the start the design assumed several implementations of one access-method interface, all with the same calling conventions and interchangeable at will; five existed by the 1975 demo (heap, hash, compressed hash, index, compressed index). Users see nothing of the storage structure and, unlike some contemporary systems, are given no way to reach a lower level of the system, which is what makes physical data independence real rather than nominal. The cost is that the interface had to be frozen before anyone understood how restriction optimization would work, and it turned out not to be what was needed, and that utilities such as the ISAM loader had to break through the abstraction for performance."
+      },
+      {
+        "name": "One QUEL statement as the transaction",
+        "body": "The team deliberated between a System R style locking subsystem, coarse physical locks on files or collections of files, and predicate locks, and settled the question on simplicity rather than power. Making a single QUEL statement the atomic unit means all needed resources can be demanded in advance, which sidesteps deadlock entirely; anything larger would have made that strategy impossible. Given that unit, the hunch that coarse physical locking would win was later confirmed by simulation studies of locking granularity. User experience supported the choice: locking the whole database would have been acceptable to most of their users."
+      },
+      {
+        "name": "Protection delegated to the operating system",
+        "body": "The database administrator owns every physical UNIX file holding a database, and the INGRES binary runs with the UNIX set-user-id facility so that it executes on behalf of any user with the DBA's effective user id. This was, in the authors' view, the only way to guarantee that nobody but the DBA could touch a database except by running INGRES; any weaker scheme would let other programs tamper with the files directly. The guarantee therefore rests on the operating system rather than on the correctness of database code. It also forced structure elsewhere: because the terminal monitor lets users edit files directly, it had to be pushed out into a separate process to protect the rest of INGRES from it."
+      },
+      {
+        "name": "Performance is the operating system, not the data model",
+        "body": "The paper separates two measures of database performance: the overhead of small transactions, and the cost of one big query. The first, it argues, has nothing to do with the data model in a PDP-11 environment -- it is entirely system call cost, environment switches, and validity checking, so a network-oriented system running as five processes would also do 2.5 transactions per second. The second is somewhat model dependent but is still dominated by system call cost, operating system buffering and scheduling, output formatting, and how much tuning was done. The conclusion is that benchmarking two systems with different data models mostly measures their operating systems and their implementers."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "Five processes and the eight-process path",
+        "body": "The shipped system runs as five UNIX processes and the Berkeley experimental system as six, with decomposition intended to run in parallel with the one-variable query processor and the utilities living in overlays. Processing even a do-nothing interaction moves control through eight processes, which means formatting eight messages, eight calls to the UNIX scheduler, and eight invocations of the pipe mechanism, contributing 150-175 of the 400 milliseconds of fixed overhead. Because code cannot be shared between processes, the access methods are physically duplicated in every process that needs them. Some of the messages carry the internal parse tree of a QUEL command, so the system needs a routine to linearize a tree-structured object into a pipe and its inverse to rebuild the tree on the other side -- where a procedure call would have passed a pointer."
+      },
+      {
+        "h": "Access methods over the UNIX file system",
+        "body": "Rather than write their own file system as System R did under VM/370, the team built access methods directly on UNIX files, to avoid duplicating operating system function and to keep the code easy to export. A hash bucket is exactly one 512-byte UNIX page, so a lookup always searches an entire page even when a single tuple is wanted. The original sizing assumption was that INGRES would never need more than 30 milliseconds to process a 512-byte page, roughly the time UNIX needs to fetch one from disk, so on the usual single-controller PDP-11 the system would always be I/O bound; measurement found significant CPU-bound cases instead, at which point per-page and per-tuple waste became visible. Two related inefficiencies were fixed -- an extra copy of a tuple in main memory, and manipulating whole tuples rather than the wanted fields -- but the page-sized hash bucket is called fundamental to the design and a mistake."
+      },
+      {
+        "h": "Decomposition and the one-variable query processor",
+        "body": "DECOMP takes the parsed QUEL query and reduces it to a sequence of one-variable queries, using tuple substitution to eliminate variables one at a time, and OVQP executes each single-relation query against whichever access method the relation currently uses. The two live in different UNIX processes, which is exactly why adding a new join tactic is expensive: recognizing that a two-variable equijoin should be done by sorting both relations on the join field and merging is described as not very hard, but implementing it would require restructuring the interface between the two query-processing processes. The first implementation did decomposition by brute force; it was improved substantially during the rewrite phase, and the parser, having become top-heavy from patches, was rewritten from scratch."
+      },
+      {
+        "h": "Concurrency control by coarse physical locks",
+        "body": "With one QUEL statement as the atomic operation, a command can claim all the resources it needs before it starts, so deadlock never arises and no waits-for graph is needed. Locks are coarse and physical -- on files or collections of files -- rather than fine-grained record locks or predicate locks, both of which were seriously considered and rejected as too much machinery for the setting. The choice was a hunch at the time and was afterwards validated by simulation experiments on locking granularity. In practice users never pushed back: the paper reports that whole-database locking would be an acceptable alternative for most of them."
+      },
+      {
+        "h": "Deferred update and crash recovery of the utilities",
+        "body": "All QUEL statements are routed through a deferred update facility, so a soft crash (one where the disk survives) during statement execution can be undone or completed cleanly. The hard case is a crash while a utility is running, because each utility does its own manipulation of the system catalogs in addition to its real work, and a half-finished utility can leave the catalogs inconsistent. The recovery design is a program that passes over the system catalogs once, or at most twice, finds every inconsistency regardless of which command was in flight, and then either backs that command out or runs it forward. Making such a scan possible required ironclad protocols governing exactly how each utility may touch the catalogs, and installing those protocols was a large amount of unglamorous work in the utility code."
+      },
+      {
+        "h": "The EQUEL path and where the 400 milliseconds go",
+        "body": "EQUEL is a preprocessor that embeds QUEL in C; C was the only candidate host language because it alone supported the interprocess communication INGRES depends on. The interpreter was designed for ad hoc terminal interactions, so an EQUEL program's statements are treated exactly like typed-in ones: parsed at run time, then checked against the catalogs to confirm the relation exists, the domains exist, and constants are of the right type or converted correctly. That validity checking costs roughly 100 milliseconds per interaction and the process traversal another 150-175, giving the 400-millisecond floor and a ceiling near 2.5 simple interactions per second. The interpreter also costs space: an EQUEL program's working set is about 150 kbytes plus the program, which is punishing on small machines, and the stated fix is to convert INGRES to be alternatively compiled and interpreted."
+      }
+    ],
+    "evidence": [
+      "The prototype has a fixed overhead of about 400 milliseconds (400,000 instructions) per interaction, which limits throughput on simple statements to roughly 2.5 interactions per second regardless of how trivial the statement is.",
+      "That overhead breaks down into roughly 100 milliseconds of run-time validity checking against the system catalogs and 150-175 milliseconds of interprocess traffic across the eight-process control path.",
+      "The working set of an EQUEL program is about 150 kbytes plus the program itself, and because code cannot be shared across processes the access methods are duplicated in every process that needs them.",
+      "The design assumed INGRES would never need more than 30 milliseconds to process a 512-byte page -- about what UNIX takes to fetch one -- so it should always have been I/O bound on a single-controller PDP-11; in fact significant cases turned out to be CPU bound.",
+      "The system is about 500,000 bytes of source code, mostly undocumented apart from comments, supporting roughly 100 users at the time of writing (5-10 serious users plus about 90 casual ones, mostly universities), with 106 users cited elsewhere in the paper, many of them on PDP-11/34s and 11/40s.",
+      "In four years every piece of the system went through between two and five incarnations, roughly a major rewrite per year; the equivalent of one entire rewrite is attributed to the initial absence of coding conventions, while users reported building applications as much as ten times faster than originally anticipated."
+    ],
+    "limits": [
+      "Conceded: making a hash bucket exactly one UNIX page means an entire 512-byte page is searched even to find one tuple, and unlike the extra in-memory tuple copy and whole-tuple manipulation (both fixed), the author calls this one fundamental to the design and a mistake.",
+      "Conceded: static, load-time index directories instead of B-tree style dynamic ones leave the DBA to rebuild directories periodically and to guess initial page fill factors, and overflow pages make buffer requirements unpredictable in an address space too small to hold them.",
+      "Conceded: decomposition cannot express sort-merge for a two-variable equijoin, and adding it would require redrawing the interface between the two UNIX processes that do query processing; likewise, protection is attached to base relations rather than views, which the author blames on his own dogma, and updates are silent, reporting only done without saying which or how many tuples changed.",
+      "Conceded: the whole system is interpreted, so repetitive parameterized statements issued from host-language programs pay full parse, validation, and optimization cost every time; the paper says the project was only then starting to convert INGRES to be alternatively compiled and interpreted.",
+      "Exposed by later work: the claim that data model choice matters far less than the operating system and implementation effort holds for 2.5-transaction-per-second PDP-11 systems but did not generalize -- System R's compiled access plans and cost-based optimization became the industry norm precisely because they attack the overhead this paper treats as environmental; and the evidence base is one project with limited user experience, which the author flags himself by noting that the ultimate jury, real users, had not yet reported."
+    ],
+    "legacy": "INGRES became the second founding lineage of relational systems alongside System R, and this paper is the honest ledger of what that cost. The Berkeley code was commercialized as Ingres by Relational Technology Inc., later sold through Ingres Corporation and Computer Associates and eventually released as open source, while project alumni spread the design: Robert Epstein, one of its chief programmers, co-founded Britton Lee and then Sybase, whose engine Microsoft licensed as the basis of SQL Server, and Eric Allman, another chief programmer, wrote sendmail in the same environment. The Section 6 plans became Distributed INGRES and the MUFFIN database machine, early shared-nothing designs whose ideas carried into Gamma and today's MPP engines. Stonebraker's next Berkeley system, POSTGRES, was a direct answer to limits catalogued here and became PostgreSQL, which still implements views and row-level security through query rewriting descended from INGRES query modification. QUEL lost to SQL, but the paper's other verdicts aged well: prepared and compiled statements are now standard, static ISAM directories lost to B-trees everywhere, and automatic physical design -- which the author says the project converted him to -- is now a product feature. The candid, number-backed system postmortem also became a genre, with Stonebraker's later retrospectives, including What Goes Around Comes Around, as direct descendants.",
+    "terms": [
+      {
+        "t": "QUEL",
+        "d": "INGRES's data sublanguage, whose retrieval portion was loosely based on Codd's DSL/Alpha but had no quantifiers. Its original punctuation-oriented syntax was scrapped in 1975 for a keyword-oriented one, the last significant change to the user language."
+      },
+      {
+        "t": "EQUEL",
+        "d": "The preprocessor that embeds QUEL statements in C programs. C was the only viable host language because it alone allowed the interprocess communication INGRES needed to run."
+      },
+      {
+        "t": "Decomposition",
+        "d": "The query processing strategy of rewriting a multi-variable QUEL command into simpler commands expressed in QUEL itself. It is elegant and easy to optimize, but cannot express a sort-merge equijoin."
+      },
+      {
+        "t": "Tuple substitution",
+        "d": "The core step of decomposition: substitute actual tuples for one query variable so the remaining query has one fewer variable. Repeated substitution reduces any query to one-variable queries."
+      },
+      {
+        "t": "OVQP (one-variable query processor)",
+        "d": "The module that executes a query over a single relation through whatever access method that relation uses. It exists as a distinct level of the system only because decomposition required such a level."
+      },
+      {
+        "t": "Query modification",
+        "d": "Rewriting a user's query at parse time to incorporate view definitions, protection qualifications, and integrity constraints. One mechanism thereby implements three features, and the optimizer sees a single ordinary query."
+      },
+      {
+        "t": "System catalogs",
+        "d": "INGRES's data dictionary, stored as ordinary relations so it can be queried in QUEL and managed by the same access methods. Catalogs begin as heaps and should be hashed once their size stabilizes."
+      },
+      {
+        "t": "Deferred update",
+        "d": "The facility through which all QUEL statements pass so that a soft crash, one that leaves the disk intact, can be recovered from cleanly while a statement is executing."
+      },
+      {
+        "t": "Static directory",
+        "d": "An index directory built at load time and never modified afterwards, as in ISAM. The paper contrasts it with a dynamic directory such as a B-tree and concludes the dynamic choice would have been correct."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "This paper describes the implementation history of the INGRES database system. It focuses on mistakes that were made in progress rather than on eventual corrections.",
+        "cite": "Abstract"
+      },
+      {
+        "q": "In four years there were between two and five incarnations of all pieces of the system.",
+        "cite": "§3.2"
+      },
+      {
+        "q": "In summary, I would allege that a comparison of two systems using different data models would result primarily in a test of the underlying operating system and the implementation skill (or man-years allowed) of the designers and only secondarily in a test of the data models.",
+        "cite": "§5.3"
+      }
+    ]
+  },
+  "zh": {
+    "title": "Retrospection on a Database System（一套資料庫系統的回顧）",
+    "authors": "Michael Stonebraker（加州大學柏克萊分校）",
+    "venue": "ACM Transactions on Database Systems 5(2)，1980 年 6 月，225-240 頁",
+    "oneLiner": "一份坦白的工程回顧：打造能真正跑起來的關聯式 DBMS 究竟付出多少代價，又有哪些設計根本是錯的。",
+    "tldr": "INGRES 是最早真正跑得起來的關聯式資料庫系統之一，而這篇文章是 Stonebraker 對 1973 到 1979 年間在柏克萊打造它的完整自白。全文分三個階段推進：設計研討期、第一版實作（1975 年三月端給 Ted Codd 看的半成品），以及為了讓系統高效、可靠、可維護而進行的多年重寫；接著逐條列出作者認為根本就是錯誤的決定。技術核心是一連串以簡單為原則的選擇：系統目錄就是一般的關聯資料、以 query modification 一併實作 view／保護／完整性、以 tuple substitution 把查詢分解到單變數查詢、以單一 QUEL 敘述作為交易單位並搭配粗粒度實體鎖、以 deferred update 支撐當機復原。全文最常被引用的主張是：關於資料模型效率的爭論其實搔不到癢處——在五個 UNIX 行程加上全程直譯、每次互動固定 400 毫秒開銷的環境下，INGRES 每秒只能處理約 2.5 次互動，而同樣環境下的網狀模型系統也快不到哪裡去。",
+    "context": "1973 年時，Codd 的關聯式模型已在紙上存在數年，而外界最常見的質疑就是它做不快。Stonebraker 與 Eugene Wong 一起讀關聯式文獻，很快就想動手實作，但兩人都坦承毫無帶領實作專案的經驗——事實上他們誰都沒寫過像樣規模的程式。他們湊到約九萬美元買硬體，代價是必須替柏克萊 Urban Economics Group 交出一套 geodata 系統；選機器時軟體環境比硬體更關鍵，於是選了 UNIX。這個選擇同時帶來 PDP-11 的 64K 位址空間、單一檔案上限 16 MB、512 位元組頁面的檔案系統，以及底層完全沒有並行控制與當機復原的現實。同一時期 IBM 的 System R 正平行開發，在好幾個關鍵點上做了相反的選擇，包括在 VM/370 上自行實作檔案系統。",
+    "problem": [
+      "PDP-11 的 16 位元位址空間放不下整個系統，INGRES 只好拆成五個互相合作的 UNIX 行程（柏克萊實驗版是六個），連一個什麼都不做的互動都得依序穿過八個行程。",
+      "每一次互動都在執行期才做剖析、查系統目錄驗證、決定執行策略；即使是透過 EQUEL 嵌在 C 程式裡、在迴圈中重複執行的同一句簡單更新，也照樣重來一遍。",
+      "專案目標一再擴張——並行控制、當機復原、分散式資料庫在最初設計裡根本不存在——每擴張一次就逼著他們重寫系統的一大塊。",
+      "程式碼是好幾個人各自隨性堆出來的，每人有自己的風格、變數命名習慣與慣用函式庫，結果除了原作者以外沒人維護得動；又因為預期程式活不久，文件幾乎完全沒寫。",
+      "UNIX 對其檔案系統既無並行控制也無當機復原，檔案上限 16 MB、頁面只有 512 位元組，而且邏輯頁到實體頁的對應效率不佳。",
+      "資料庫管理者（DBA）並不可靠：系統目錄被頻繁且可預測地存取，理應在大小穩定後改為 hash，但有些使用者始終沒做，系統不會壞，只會愈跑愈慢。"
+    ],
+    "ideas": [
+      {
+        "name": "系統目錄就是一般的關聯",
+        "body": "團隊最初考慮替資料字典設計專用的非關聯式結構，因為那樣比較快。但他們很快發現：替目錄開一條專用存取路徑會造成程式碼重複，更糟的是讓 QUEL 無法查詢目錄。把 metadata 存成一般關聯，等於免費得到一套資料字典系統，也讓所有資料共用同一層存取方法。代價在文章後段浮現：執行期查目錄約佔每次互動固定開銷中的 100 毫秒，而從不把目錄改成 hash 的使用者要一直付這筆帳。"
+      },
+      {
+        "name": "查詢改寫（query modification）",
+        "body": "保護、完整性控制與 view 全都以「執行前改寫使用者查詢」實作，而不是事後過濾結果。view 定義、授權規則、完整性約束本質上都只是要併進來的限定條件，因此剖析器裡的單一機制就同時撐起三項功能，而查詢處理器看到的仍是一個可正常最佳化的完整查詢。文章也承認機制掛錯了對象：像 System R 授權工作那樣保護 view 比保護基底關聯乾淨得多，而作者把自己沒有改過來歸咎於純粹的固執。"
+      },
+      {
+        "name": "以 tuple substitution 做分解",
+        "body": "多變數的 QUEL 查詢，是靠改寫成 QUEL 本身的更簡單命令來處理，主要手法是把某個變數代換成實際的 tuple，使剩下的查詢少一個變數。遞迴的終點是單變數查詢，這也正是系統裡存在「單變數查詢處理器」這一層的唯一理由——是演算法決定了分層，而不是反過來。因為一切都留在同一種語言裡，這個策略既好實作也好最佳化。它的盲點文章講得很直白：無法表達「把兩個關聯都排序再合併」這種對兩變數 equijoin 有時最好的策略。"
+      },
+      {
+        "name": "可互換的存取方法",
+        "body": "設計之初就假設同一套存取方法介面會有多種實作，呼叫慣例一致、可任意互換；到 1975 年展示時已有五種（heap、hash、compressed hash、index、compressed index）。使用者完全看不到底層儲存結構，而且不像某些同期系統，INGRES 刻意不提供任何往下層鑽的途徑——這才讓實體資料獨立性名副其實。代價是介面必須在還沒想清楚「限制條件如何最佳化掃描」之前就定案，事後證明並不是他們真正需要的；而像 ISAM 載入器這類工具程式，為了效能仍得穿透這層抽象。"
+      },
+      {
+        "name": "以單一 QUEL 敘述為交易",
+        "body": "團隊在 System R 式的精密鎖定子系統、對檔案（或檔案集合）的粗粒度實體鎖，以及 predicate lock 之間長考，最後以簡單性而非威力定案。把單一 QUEL 敘述當成不可分割的操作，意味著所有需要的資源都能事先一次要齊，徹底避開死結；交易只要再大一點，這個策略就不成立。在這個單位之下，「粗粒度實體鎖最好」原本只是直覺，後來由鎖定粒度的模擬實驗證實。使用者經驗也支持這個選擇：對多數使用者而言，就算鎖住整個資料庫也是可以接受的。"
+      },
+      {
+        "name": "把保護交給作業系統",
+        "body": "資料庫管理者擁有存放該資料庫的所有 UNIX 實體檔案，而 INGRES 執行檔使用 UNIX 的 set user id 機制，代表任何使用者執行時都以 DBA 的有效 user id 運行。在作者看來，這是唯一能保證「除了 DBA 之外，誰都只能透過執行 INGRES 才碰得到資料庫」的做法；任何更寬鬆的方案都會讓其他程式直接竄改檔案。於是這項保證建立在作業系統上，而不是建立在資料庫程式的正確性上。它也反過來限制了架構：因為終端監控器允許使用者直接編輯檔案，它必須被推出去成為獨立行程，好讓 INGRES 其餘部分不受它影響。"
+      },
+      {
+        "name": "決定效能的是作業系統，不是資料模型",
+        "body": "文章把資料庫效能拆成兩種量法：小型交易的固定開銷，以及單一大查詢的成本。作者主張前者在 PDP-11 環境下與資料模型完全無關——它就是系統呼叫成本、環境切換與驗證成本的總和，因此一套以五個行程執行的網狀模型系統同樣只有每秒 2.5 筆交易。後者確實有一點資料模型的成分，但仍被系統呼叫成本、作業系統的緩衝與排程決策、輸出格式化，以及調校投入了多少所主宰。結論是：拿兩套不同資料模型的系統對打，測到的主要是它們的作業系統與實作者。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "五個行程與八段行程路徑",
+        "body": "出貨版本以五個 UNIX 行程執行，柏克萊實驗版是六個；設計上 DECOMP 應與單變數查詢處理器平行跑，工具程式則放在 overlay 裡。即使是什麼都不做的互動，控制流仍要穿過八個行程：格式化八則訊息、呼叫八次 UNIX 排程器、動用八次 pipe，光這段就佔掉 400 毫秒固定開銷中的 150 到 175 毫秒。又因為行程之間無法共用程式碼，存取方法必須在每個需要它的行程裡各存一份。更麻煩的是，部分行程間訊息傳的是 QUEL 命令的內部樹狀結構，因此系統得寫一支常式把樹狀物件線性化後塞進 pipe，再寫一支反向常式在接收端把樹重建回來——若在同一行程內，這原本只是傳一個指標的函式呼叫而已。"
+      },
+      {
+        "h": "建在 UNIX 檔案系統之上的存取方法",
+        "body": "他們沒有像 System R 在 VM/370 上那樣自寫檔案系統，而是直接把存取方法蓋在 UNIX 檔案之上，理由是避免重複作業系統的功能，也讓程式碼比較好外流散布。一個 hash bucket 恰好就是一頁 512 位元組的 UNIX 頁面，因此即使只要找一個 tuple，也一定得搜完整頁。原始的容量假設是：INGRES 處理一頁 512 位元組絕不會超過 30 毫秒，而 UNIX 從磁碟取一頁大約也是這個時間，所以在常見的單磁碟控制器 PDP-11 上系統永遠會是 I/O bound；實測卻發現有不少情況是 CPU bound，於是每頁、每個 tuple 的浪費全都現形。其中兩項後來修掉了——tuple 在記憶體中多搬了一次，以及操作整個 tuple 而非只取需要的欄位——但「hash bucket 等於一頁」被作者稱為設計上根本性的錯誤。"
+      },
+      {
+        "h": "分解流程與單變數查詢處理器",
+        "body": "DECOMP 接手剖析後的 QUEL 查詢，用 tuple substitution 一次消去一個變數，把它化約成一連串單變數查詢；OVQP 則針對每個單一關聯的查詢，透過該關聯當下使用的存取方法執行。兩者分屬不同的 UNIX 行程，這正是新增 join 策略昂貴的原因：辨認出某個兩變數 equijoin 該用「兩邊各自排序再合併」並不難，但要實作就得重新設計兩個查詢處理行程之間的介面。第一版的分解是硬幹出來的，在重寫階段大幅改善；剖析器則因為補丁太多而頭重腳輕，最後整個打掉重寫。"
+      },
+      {
+        "h": "以粗粒度實體鎖做並行控制",
+        "body": "既然不可分割的單位是一句 QUEL 敘述，命令就能在開始前把所有需要的資源一次要齊，於是死結根本不會發生，也不需要維護等待圖。鎖是粗粒度的實體鎖——鎖檔案或檔案集合——而不是細粒度的記錄鎖或 predicate lock；後兩者都認真評估過，但被認為對這個環境而言機制太重。當時這個選擇只是直覺，後來由鎖定粒度的模擬實驗加以驗證。實務上使用者也沒有反彈：文章指出，對多數使用者來說，鎖住整個資料庫都是可以接受的替代方案。"
+      },
+      {
+        "h": "deferred update 與工具程式的當機復原",
+        "body": "所有 QUEL 敘述都要走過 deferred update 機制，因此在敘述執行途中發生軟性當機（磁碟還完好）時，可以乾淨地回復或完成。真正困難的是工具程式執行到一半當機，因為每個工具除了本身的工作外，還會自行改動系統目錄，半途而廢就會讓目錄陷入不一致。復原設計是一支程式：掃過系統目錄一次（最多兩次），不論當時執行的是哪個命令，都能找出所有不一致，然後決定要把該命令倒回去還是往前推完。要讓這種掃描可行，必須替每個工具訂下滴水不漏的目錄操作協定，而把這些協定裝進龐大又乏味的工具程式碼裡，本身就是一大工程。"
+      },
+      {
+        "h": "EQUEL 路徑與 400 毫秒的去向",
+        "body": "EQUEL 是把 QUEL 嵌進 C 的前置處理器；C 是唯一可行的宿主語言，因為只有它支援 INGRES 賴以運作的行程間通訊。直譯器當初是為終端上的臨時查詢設計的，因此 EQUEL 程式中的敘述被當成隨手輸入的敘述看待：執行期才剖析，再查系統目錄確認關聯存在、欄位存在、常數型別正確或能正確轉換。光這段驗證每次互動約耗 100 毫秒，行程穿越再吃掉 150 到 175 毫秒，於是形成 400 毫秒的地板與每秒約 2.5 次簡單互動的天花板。直譯還很吃空間：一支 EQUEL 程式的 working set 約 150 KB 再加上程式本身，對小型機器是沉重負擔；文章給出的解法是讓 INGRES 改成可編譯、可直譯兩路並行。"
+      }
+    ],
+    "evidence": [
+      "原型每次互動有約 400 毫秒（40 萬條指令）的固定開銷，使簡單敘述的吞吐量被壓在每秒約 2.5 次互動，無論敘述多麼瑣碎。",
+      "這段開銷可拆解為：執行期對系統目錄做有效性驗證約 100 毫秒，以及八段行程控制路徑上的行程間通訊約 150 到 175 毫秒。",
+      "一支 EQUEL 程式的 working set 約為 150 KB 加上程式本身；又因為行程之間無法共用程式碼，存取方法必須在每個需要的行程裡重複存放。",
+      "設計假設 INGRES 處理一頁 512 位元組不會超過 30 毫秒（約等於 UNIX 取一頁的時間），因此在單磁碟控制器的 PDP-11 上理應永遠是 I/O bound；實際上有相當多情況是 CPU bound。",
+      "系統約有 50 萬位元組原始碼，除了程式內註解幾乎沒有文件；撰稿時約有 100 位使用者（5 到 10 位重度使用者，加上約 90 位輕度使用者，多為大學），文中另一處則提到 106 位使用者，其中不少人用的是 PDP-11/34 與 11/40。",
+      "四年之間，系統的每個部分都經歷過二到五個版本，大致每年重寫一大塊；其中相當於一次完整重寫的工作量，被歸因於一開始沒有訂定程式撰寫規範，而使用者則回報應用程式的開發速度可達原先預期的十倍。"
+    ],
+    "limits": [
+      "作者自承：讓 hash bucket 恰好等於一頁 UNIX 頁面，代表就算只找一個 tuple 也要搜完整整 512 位元組；相對於已修正的「記憶體中多搬一次 tuple」與「操作整個 tuple 而非需要的欄位」，這一項被稱為設計上根本性的錯誤。",
+      "作者自承：採用載入時建好、之後不再更動的靜態索引目錄（而非 B-tree 式動態目錄），使 DBA 得定期重建目錄並自行猜測資料頁初始裝載率；而 overflow page 會讓緩衝需求無法預測，偏偏位址空間小到根本容納不下。",
+      "作者自承：分解法無法表達兩變數 equijoin 的 sort-merge 策略，要補上就得重畫兩個查詢處理行程之間的介面；同樣地，保護掛在基底關聯而非 view 上，作者歸咎於自己的固執；更新則是「無聲」的，只回一句 done，不說改了哪些或幾筆 tuple。",
+      "作者自承：整個系統都是直譯執行，因此宿主語言程式重複送出的參數化敘述，每次都得完整付一次剖析、驗證與最佳化成本；文章表示專案當時才剛開始把 INGRES 改成可編譯、可直譯兩路並行。",
+      "後續發展揭露的問題：「資料模型的影響遠小於作業系統與實作投入」這個主張，在每秒 2.5 筆交易的 PDP-11 系統上成立，卻無法一般化——System R 的編譯式執行計畫與成本式查詢最佳化之所以成為業界常態，正是因為它們直接攻擊本文視為環境宿命的那些開銷；而且本文的證據基礎只有單一專案且使用者經驗有限，作者自己也點明「真正的陪審團——真實使用者——尚未做出完整判決」。"
+    ],
+    "legacy": "INGRES 與 System R 並列為關聯式系統的兩大源頭，而這篇文章正是那條路線的誠實帳本。柏克萊的程式碼由 Relational Technology Inc. 商品化為 Ingres，後來歷經 Ingres Corporation 與 Computer Associates，最終開源；專案成員也把設計理念帶了出去：曾任首席程式設計師的 Robert Epstein 先後參與創辦 Britton Lee 與 Sybase，而 Sybase 引擎後來被 Microsoft 取得授權，成為 SQL Server 的基礎；另一位首席程式設計師 Eric Allman 則在同一環境中寫出 sendmail。文章第 6 節的計畫化為 Distributed INGRES 與 MUFFIN 資料庫機器，是早期的 shared-nothing 設計，其構想一路延伸到 Gamma 與今日的 MPP 引擎。Stonebraker 在柏克萊的下一個系統 POSTGRES，正是針對本文列出的種種限制而生，後來成為 PostgreSQL——它實作 view 與 row-level security 的查詢改寫機制，血緣直接來自 INGRES 的 query modification。QUEL 輸給了 SQL，但本文的其他判斷都很經得起時間：prepared／compiled statement 已是標配，靜態 ISAM 目錄全面敗給 B-tree，而讓作者改信的自動化實體設計，如今是產品功能之一。此外，這種以數字支撐、毫不遮掩的系統事後檢討本身也成了一種文類，Stonebraker 後來的回顧文章（包括 What Goes Around Comes Around）便是它的直系後代。",
+    "terms": [
+      {
+        "t": "QUEL",
+        "d": "INGRES 的資料子語言，其查詢部分鬆散地以 Codd 的 DSL/Alpha 為基礎，但沒有量詞（quantifier）。原本以標點符號為主的語法在 1975 年被改成關鍵字導向，這也是使用者語言最後一次重大改動。"
+      },
+      {
+        "t": "EQUEL",
+        "d": "把 QUEL 敘述嵌入 C 程式的前置處理器。C 是唯一可行的宿主語言，因為只有它支援 INGRES 運作所必需的行程間通訊。"
+      },
+      {
+        "t": "Decomposition（分解）",
+        "d": "把多變數的 QUEL 命令改寫成一連串以 QUEL 本身表達的較簡單命令的查詢處理策略。它優雅且易於最佳化，但無法表達 sort-merge equijoin。"
+      },
+      {
+        "t": "Tuple substitution（tuple 代換）",
+        "d": "分解法的核心步驟：把查詢中某個變數代換成實際的 tuple，使剩餘查詢少一個變數。反覆代換可將任何查詢化約成單變數查詢。"
+      },
+      {
+        "t": "OVQP（單變數查詢處理器）",
+        "d": "負責透過關聯當下使用的存取方法，執行單一關聯查詢的模組。它之所以成為系統中獨立的一層，純粹是因為分解法需要這樣一層。"
+      },
+      {
+        "t": "Query modification（查詢改寫）",
+        "d": "在剖析階段改寫使用者查詢，把 view 定義、保護限定條件與完整性約束併進去。一套機制因此同時實作三項功能，而最佳化器看到的仍是一個普通查詢。"
+      },
+      {
+        "t": "System catalogs（系統目錄）",
+        "d": "INGRES 的資料字典，以一般關聯形式儲存，因此可用 QUEL 查詢、由同一套存取方法管理。目錄一開始是 heap，大小穩定後應改成 hash。"
+      },
+      {
+        "t": "Deferred update（延後更新）",
+        "d": "所有 QUEL 敘述都必須經過的機制，使得敘述執行途中若發生軟性當機（磁碟仍完好），能夠乾淨地復原。"
+      },
+      {
+        "t": "Static directory（靜態目錄）",
+        "d": "在載入時一次建好、之後不再修改的索引目錄，如 ISAM。文章將它與 B-tree 這類動態目錄對比，並認為當初該選動態的那一邊。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "This paper describes the implementation history of the INGRES database system. It focuses on mistakes that were made in progress rather than on eventual corrections.",
+        "cite": "摘要"
+      },
+      {
+        "q": "In four years there were between two and five incarnations of all pieces of the system.",
+        "cite": "§3.2"
+      },
+      {
+        "q": "In summary, I would allege that a comparison of two systems using different data models would result primarily in a test of the underlying operating system and the implementation skill (or man-years allowed) of the designers and only secondarily in a test of the data models.",
+        "cite": "§5.3"
+      }
+    ]
+  }
+}

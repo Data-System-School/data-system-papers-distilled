@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="47%" r="62%">
+      <stop offset="0%" stop-color="#15213b"/>
+      <stop offset="100%" stop-color="#0a0e1b"/>
+    </radialGradient>
+    <linearGradient id="bar1" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#46d3df"/>
+      <stop offset="100%" stop-color="#63e8d9"/>
+    </linearGradient>
+    <linearGradient id="bar2" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#35a2c2"/>
+      <stop offset="100%" stop-color="#3bafbd"/>
+    </linearGradient>
+    <linearGradient id="bar3" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#37698e"/>
+      <stop offset="100%" stop-color="#29708c"/>
+    </linearGradient>
+    <filter id="glowWide" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="11"/></filter>
+    <filter id="glowMid" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="glowTight" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="2.8"/></filter>
+  </defs>
+
+  <rect width="400" height="400" fill="url(#bg)"/>
+
+  <!-- cascade: faint outline (bottom) climbing to glowing cyan (top) -->
+  <rect x="84" y="255" width="108" height="33" rx="13" fill="none" stroke="#345679" stroke-width="5"/>
+  <rect x="125" y="207" width="108" height="33" rx="13" fill="url(#bar3)"/>
+  <rect x="166" y="159" width="108" height="33" rx="13" fill="url(#bar2)"/>
+
+  <!-- top bar with cyan bloom: wide + mid + tight halos, then crisp bar -->
+  <rect x="199" y="103" width="124" height="49" rx="21" fill="#5bd9d4" opacity="0.16" filter="url(#glowWide)"/>
+  <rect x="203" y="107" width="116" height="41" rx="17" fill="#6ce4dc" opacity="0.34" filter="url(#glowMid)"/>
+  <rect x="206" y="110" width="110" height="35" rx="14" fill="#82efe6" opacity="0.85" filter="url(#glowTight)"/>
+  <rect x="207" y="111" width="108" height="33" rx="13" fill="url(#bar1)"/>
+</svg>

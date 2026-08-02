@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="A production store that fused Dynamo&#x27;s leaderless ring with Bigtable&#x27;s column families to absorb billions of writes a day." />
+<meta property="og:title" content="Cassandra - A Decentralized Structured Storage System — Papers Distilled" />
+<meta property="og:description" content="A production store that fused Dynamo&#x27;s leaderless ring with Bigtable&#x27;s column families to absorb billions of writes a day." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/cassandra.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Cassandra - A Decentralized Structured Storage System — Papers Distilled" />
+<meta name="twitter:description" content="A production store that fused Dynamo&#x27;s leaderless ring with Bigtable&#x27;s column families to absorb billions of writes a day." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>Cassandra - A Decentralized Structured Storage System — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/cassandra.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/cassandra.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/cassandra.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/cassandra.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-2">2000s</a>
+        <span class="sep">/</span>
+        <span>Cassandra and wide-column NoSQL</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Distributed storage</span>
+        <h1>Cassandra - A Decentralized Structured Storage System</h1>
+        <p class="one-liner">A production store that fused Dynamo&#x27;s leaderless ring with Bigtable&#x27;s column families to absorb billions of writes a day.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>Avinash Lakshman and Prashant Malik, Facebook</span></span>
+            <span class="fact"><b>Venue</b><span>LADIS 2009 (ACM SIGOPS Workshop on Large Scale Distributed Systems and Middleware); reprinted in ACM SIGOPS Operating Systems Review 44(2), 2010</span></span>
+            <span class="fact"><b>Year</b><span>2008–2010</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://www.cs.cornell.edu/projects/ladis2009/papers/lakshman-ladis2009.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/cassandra.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/cassandra.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Facebook&#x27;s Inbox Search needed a store that could take billions of writes per day, stay available while machines died continuously, and span east and west coast data centers. Cassandra answers by joining two lineages: data is partitioned over a consistent-hashing ring and replicated at N nodes with quorum reads and writes, Dynamo-style, while the records themselves are a multi-dimensional map of column families and super columns, Bigtable-style. Every write is a sequential append to a commit log followed by an update to an in-memory structure that is later flushed as one immutable, index-bearing file, with a background compaction merging those files; nothing on disk is ever mutated, so the server is practically lockless for reads and writes. Membership and control state ride on Scuttlebutt anti-entropy gossip, and liveness is decided by a Phi accrual failure detector that emits a continuous suspicion level rather than an up/down bit. In production the Inbox Search cluster held over 50TB on 150 nodes, with median read latencies of 15.69 ms and 18.27 ms.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>By 2008 Facebook served hundreds of millions of users from tens of thousands of servers, and Inbox Search had to be built on top of 7TB of message data that already lived in MySQL. Replicated relational systems gave strong consistency but, as Gray and Helland had argued, at the cost of scalability and availability, and they simply could not keep serving through a network partition. Amazon&#x27;s Dynamo had shown that a gossiping consistent-hashing ring with client-visible conflict resolution could stay available, but its vector-clock scheme required a read to accompany every write, which is punishing when writes vastly outnumber reads. Google&#x27;s Bigtable had shown how to give applications a sparse, sorted, column-family data model, but it leaned on GFS for durability and a Chubby-backed master for coordination. Cassandra was written into that gap: Dynamo&#x27;s availability story with Bigtable&#x27;s data model, and no distributed file system underneath.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>Inbox Search required the system to absorb a very high write throughput, billions of writes per day, and to keep scaling as the user base grew from around 100 million at launch toward over 250 million.</span></li>
+            <li><span>In an infrastructure of thousands of components there is always a small but significant number of servers and network links failing, so the storage system had to treat failure as the norm rather than the exception and expose no single point of failure.</span></li>
+            <li><span>Users are served from geographically distributed data centers, so rows had to be replicated across data centers both to keep search latency down and to survive losing an entire data center to power, cooling, network, or natural-disaster events.</span></li>
+            <li><span>Traditional replicated relational databases focus on guaranteeing strong consistency, which the authors note limits their scalability and availability and leaves them unable to operate through network partitions.</span></li>
+            <li><span>Dynamo&#x27;s vector-clock conflict detection forces a read to be performed as part of every write, which the authors call very limiting in an environment that must sustain very high write throughput.</span></li>
+            <li><span>Off-the-shelf gossip-style failure detectors degraded with cluster size: in one 100-node experiment the time to detect a failed node was on the order of two minutes, which the authors call practically unworkable in their environment.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Dynamo distribution, Bigtable data model</h3><p>Cassandra is explicitly a synthesis of well known techniques rather than a new algorithm: the distribution layer is Dynamo&#x27;s - a consistent-hashing ring, replication factor N, preference lists, quorum reads and writes, gossip membership - while the record layer is Bigtable&#x27;s, a distributed multi-dimensional map of column families, with Super column families adding a second level of nesting. The two layers solve orthogonal problems, which is why the graft works: the ring decides which machines hold a key and how the system behaves when they die, and the column family decides how an application lays out and sorts data under one key. Applications get atomicity per row key per replica no matter how many columns are read or written, plus a choice of sorting columns by name or by time, which Inbox Search uses directly so that results come back already in time order. Unlike Bigtable there is no distributed file system underneath: durability is the local file system on every node.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Order-preserving ring, rebalanced by load</h3><p>The output range of the hash function is treated as a fixed circular space; each node takes a random token as its position, and a key belongs to the first node clockwise from the key&#x27;s own position, which becomes that key&#x27;s coordinator and owns the ring segment between itself and its predecessor. Cassandra deliberately uses an order-preserving hash function, so key order survives partitioning, while keeping consistent hashing&#x27;s central virtue that a node arriving or departing perturbs only its immediate neighbours. Random tokens produce non-uniform load and ignore hardware heterogeneity, and here Cassandra diverges from Dynamo: rather than giving each node many virtual positions, it analyses load information on the ring and moves lightly loaded nodes to relieve heavily loaded ones, the approach described for Chord. The authors pick this because it keeps the design and implementation tractable and makes load-balancing choices deterministic.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>A write path that is sequential only</h3><p>A write is a sequential append to a commit log on a dedicated disk, and only after that append succeeds is the in-memory structure updated; when that structure crosses a threshold computed from data size and object count, it is dumped to a commodity disk in one sequential pass together with a row-key index that is persisted alongside the data. Those files are never mutated afterwards, so a background merge process - compaction, taken from Bigtable - is what consolidates versions and reclaims space. This is fast because every disk operation on the write path is sequential, which is what commodity disks are good at, and because immutability means readers never contend with writers. The authors state that the server instance is practically lockless for read and write operations, which is exactly why they escape the concurrency problems of B-tree based database implementations.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Quorums without read-before-write</h3><p>A read or write for a key can be sent to any node in the cluster; that node determines the replicas, routes writes to all of them and waits for a quorum of acknowledgements, while a read is either sent to the closest replica or fanned out to all replicas with a quorum wait, depending on the consistency the client asks for. Reconciliation is by timestamp: the routing state machine picks the latest response and schedules a repair on any replica that is behind, so no read is needed to construct a version stamp before writing, which is precisely the Dynamo cost the authors wanted to avoid. Writes can be configured synchronous or asynchronous, and deployments where writes far exceed reads use asynchronous replication. Durability under node failure and network partition comes from relaxing the quorum requirement rather than from blocking until every replica is present.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Accrual failure detection over gossip</h3><p>Membership and other control state spread through Scuttlebutt, an anti-entropy gossip protocol chosen for efficient CPU usage and efficient use of the gossip channel. On top of it each node keeps a sliding window of the inter-arrival times of gossip messages from every other node, fits a distribution to that window, and emits a continuous suspicion level Phi rather than a boolean verdict, where suspecting at Phi = 1 gives about a 10 percent chance of being wrong, Phi = 2 about 1 percent, and Phi = 3 about 0.1 percent. The value of this is that the threshold becomes an explicit accuracy-versus-speed dial that adapts itself to network and server load, instead of a fixed timeout that must be retuned as the cluster grows. The authors modify the original detector by approximating the inter-arrival distribution as Exponential rather than Gaussian, because that matches the behaviour of the gossip channel, and believe theirs is the first accrual detector deployed in a gossip-based setting.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Topology-aware replication with an elected leader</h3><p>Each item is replicated at N hosts, N being configured per instance; the coordinator stores the key in its own range and replicates it at N-1 further nodes chosen by an application-selected policy. Rack Unaware simply takes the N-1 successors on the ring, while Rack Aware and Datacenter Aware place replicas deliberately across racks and across data centers, which means placement is no longer derivable from the ring alone. Cassandra therefore elects a leader using Zookeeper; every joining node contacts the leader to learn which ranges it replicates, and the leader maintains the invariant that no node is responsible for more than N-1 ranges. Range metadata is cached on each node and stored fault-tolerantly in Zookeeper so a crashed node comes back knowing its responsibilities, and building the preference list across data centers connected by high-speed links is what lets Facebook lose an entire data center without an outage.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Request routing state machine</h3><p>Any node in the cluster can be the entry point for a request. Its routing state machine walks five states: identify the nodes that own the data for the key; route the requests and wait for responses; fail the request back to the client if replies do not arrive within a configured timeout; figure out the latest response by timestamp; and schedule a repair of the data at any replica that does not have the latest version. All system control messages use UDP while replication and request-routing messages use TCP, over a network layer built on non-blocking I/O. The message-processing pipeline and the task pipeline are split into multiple stages along the lines of SEDA, and the partitioning, membership and failure detection, and storage engine modules were all written from the ground up in Java.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Bootstrapping into the ring</h3><p>On first start a node chooses a random token for its ring position and persists that mapping both to local disk and to Zookeeper, then gossips it; because every node ends up knowing every other node&#x27;s token, any node can route a key to the correct owner. A node joining an existing cluster reads a configuration file listing seeds, a few initial contact points, which may also come from a configuration service such as Zookeeper. Every message carries the cluster name of the Cassandra instance, so a node misconfigured to join the wrong cluster is rejected. Because outages at Facebook are usually transient and rarely mean a permanent departure, node addition and removal are explicit administrative operations issued through a command line tool or a browser, which stops a transient failure from triggering partition reassignment or repair of unreachable replicas.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Scaling out and data streaming</h3><p>A new node is assigned a token chosen so that it alleviates a heavily loaded node, which splits the range that node previously owned. The bootstrap is initiated from any other node in the system by an operator using the command line utility or the Cassandra web dashboard. The node giving up the data streams it to the newcomer using kernel-to-kernel copy techniques, and operational experience puts that rate at 40 MB/sec from a single donor node. The authors report working on having multiple replicas take part in the bootstrap transfer so the effort is parallelized, in the spirit of Bittorrent.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Failure detection loop</h3><p>Each node maintains, for each peer, a sliding window of the inter-arrival times of gossip messages from that peer, determines their distribution, and computes Phi from it. Callers compare Phi to a threshold to decide whether to treat a peer as down, and the verdict is used not just for membership bookkeeping but to avoid attempting communication with unreachable nodes during ordinary operations. Because Phi is a suspicion level rather than a boolean, different subsystems can pick different confidence points on the same underlying signal. Facebook runs a slightly conservative threshold of Phi = 5, at which failures in a 100-node cluster were detected in about 15 seconds on average.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Commit log, in-memory table, flush</h3><p>Writes append to a commit log on a machine-dedicated disk so that all commit-log I/O is sequential and the disk&#x27;s throughput is fully exploited, and the in-memory structure is only updated after the log write succeeds. Commit logs are rolled once they exceed a configurable size, which production experience set at 128MB. Each commit log carries a fixed-size bit-vector header with more bits than the system will ever have column families; when a column family&#x27;s in-memory structure is flushed to disk its bit is set, and when a log rolls, its bit vector and those of all earlier logs are checked so that fully persisted logs can be deleted. A fast sync mode buffers both the commit-log writes and the in-memory dump, which the authors note implies a potential of data loss on machine crash.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>On-disk layout and read path</h3><p>All data is indexed on the primary key, and each data file is broken into blocks of at most 128 keys, each block demarcated by a block index that records the relative offset of a key within the block and the size of its data; that index is written out at flush time and also kept in memory for fast access. A read always looks in the in-memory structure first, since it holds the newest data for a key, and only then does disk I/O against the data files in reverse time order, returning on the first hit. Each data file carries a Bloom filter summarizing its keys, also held in memory, which is consulted first so that files that cannot contain the key are never opened. Because a key in a column family can have very many columns, column indices are generated at every 256K chunk boundary as columns are serialized out, so a read can jump straight to the right chunk instead of scanning every column; the boundary is configurable but 256K worked well in production.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Compaction</h3><p>Since flushed files accumulate on disk over time, a background process merges several of them into one, essentially a merge sort over sorted data files, very much like Bigtable&#x27;s compaction. Cassandra only compacts files that are close to each other in size: the paper states there will never be a situation where a 100GB file is compacted with a file smaller than 50GB, which bounds the cost of any individual merge. Periodically a major compaction runs to collapse all related data files into one big file. The authors concede that compaction is a disk-I/O intensive operation and that many optimizations can be put in place so that incoming reads are not affected.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>The Facebook Inbox Search deployment stored about 50+TB of data on a 150-node cluster spread between east and west coast data centers.</span></li>
+            <li><span>Production-measured read latencies for Inbox Search: search interactions at 7.69 ms minimum, 15.69 ms median, 26.13 ms maximum; term search at 7.78 ms minimum, 18.27 ms median, 44.41 ms maximum.</span></li>
+            <li><span>With the accrual failure detector at a slightly conservative Phi threshold of 5, average time to detect a failure in a 100-node cluster was about 15 seconds, against roughly two minutes for the earlier gossip-style detectors the team tried in the same experiment.</span></li>
+            <li><span>Bootstrap data transfer between nodes, using kernel-to-kernel copy techniques, was measured at 40 MB/sec from a single donor node.</span></li>
+            <li><span>The initial load indexed 7TB of inbox data for over 100 million users out of Facebook&#x27;s MySQL infrastructure using Map/Reduce jobs, sending the serialized reverse index over background channels so that the Cassandra instance was bottlenecked only by network bandwidth.</span></li>
+            <li><span>Operational constants reported from production: commit logs rolled at 128MB, column indices generated at every 256K chunk boundary, and data-file blocks of at most 128 keys; Inbox Search launched in June 2008 for around 100 million users and served over 250 million by the time of writing.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>Conceded by the paper: atomicity is only per key per replica, with no transactions across keys. Applications asked for transactional support mainly to maintain secondary indices, and the authors say only that they are working on a mechanism to expose such atomic operations.</span></li>
+            <li><span>Conceded by the paper: compression, atomicity across keys and secondary index support are all listed as future work in the conclusion, so an application that wants an inverted index must build and maintain it itself, as Inbox Search does with super columns.</span></li>
+            <li><span>Conceded by the paper: the fast sync commit-log mode buffers both the log writes and the in-memory dump, which the authors state implies a potential of data loss on machine crash - durability is a tunable, not a guarantee.</span></li>
+            <li><span>Conceded by the paper: although Cassandra is described as a completely decentralized system, the authors learned that some coordination is essential, so Zookeeper is used for leader election and range assignment, and membership changes remain explicit administrative commands rather than automatic reactions.</span></li>
+            <li><span>Exposed later: the order-preserving partitioner with operator-driven token movement produced hot spots and painful rebalancing, and Cassandra eventually defaulted to a random partitioner and adopted Dynamo-style virtual nodes. Reconciling replicas purely by timestamp also means last writer wins, so concurrent updates can be lost under clock skew, a trade-off the paper never names; and the evaluation itself is thin, reporting read latency for one application with no throughput or scalability curves.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Facebook open-sourced Cassandra in 2008; it entered the Apache Incubator in 2009 and became a top-level Apache project in 2010, which is how an internal Facebook store became the reference implementation of the Dynamo-plus-Bigtable design. The template in this paper - a token ring, replication factor N with per-request tunable consistency, gossip membership, read repair (step five of the routing state machine), and an LSM-structured local engine of commit log, memtable, immutable data files and compaction - is essentially the architecture Apache Cassandra still ships, and it is the canonical case study for leaderless replication in Designing Data-Intensive Applications. Later versions replaced the parts the paper had settled pragmatically: the order-preserving partitioner gave way to a random partitioner, virtual nodes arrived in Cassandra 1.2, Zookeeper was dropped in favour of gossip-based agreement, and the three-method Thrift API of insert, get and delete was superseded by CQL. Its descendants and relatives include ScyllaDB, a shard-per-core C++ rewrite that is wire-compatible with Cassandra, Amazon Keyspaces and DataStax Enterprise as managed services, and Riak, which carried the same Dynamo lineage into the pure key-value world. The Phi accrual failure detector, obscure before this paper, became a standard building block for cluster membership and was adopted by systems such as Akka Cluster. Facebook itself later moved Messages and Inbox Search onto HBase, a reminder that the motivating application outlived its first storage engine while the engine went on to outlive the application.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“Cassandra system was designed to run on cheap commodity hardware and handle high write throughput while not sacrificing read efficiency.”</p>
+        <footer>Abstract</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“Cassandra morphs all writes to disk into sequential writes thus maximizing disk write throughput.”</p>
+        <footer>§5.7</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“With the accrual failure detector with a slightly conservative value of PHI, set to 5, the average time to detect failures in the above experiment was about 15 seconds.”</p>
+        <footer>§6</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Column family</dt><dd>A named group of columns under a row key, and the unit of organization both in memory and on disk, since Cassandra keeps one in-memory structure and one data file per column family. A column is addressed with the convention column family : column.</dd></div>
+        <div class="term"><dt>Super column family</dt><dd>A column family nested inside a column family, addressed as column family : super column : column. Inbox Search uses message words or recipient ids as super columns and individual message identifiers as the columns inside them.</dd></div>
+        <div class="term"><dt>Coordinator</dt><dd>The node reached by hashing a key onto the ring and walking clockwise to the first node with a larger position. It is responsible for the ring region between itself and its predecessor, and for replicating the keys in that region to the other replicas.</dd></div>
+        <div class="term"><dt>Preference list</dt><dd>Borrowed from Dynamo parlance, the set of nodes responsible for a given range. Cassandra constructs the preference list of a key so that its storage nodes are spread across multiple data centers, allowing a whole data center to fail without an outage.</dd></div>
+        <div class="term"><dt>Phi accrual failure detector</dt><dd>A failure detector that emits a continuously varying suspicion level Phi instead of a boolean up-or-down verdict, computed from a sliding window of gossip inter-arrival times. Raising the threshold trades detection speed for a lower probability of wrongly suspecting a live node.</dd></div>
+        <div class="term"><dt>Scuttlebutt</dt><dd>The anti-entropy gossip mechanism Cassandra uses for cluster membership and for disseminating other system control state, chosen for its efficient CPU utilization and efficient utilization of the gossip channel.</dd></div>
+        <div class="term"><dt>Commit log</dt><dd>The per-node sequential durability log, on its own dedicated disk, that every write must reach before the in-memory structure is updated. Logs roll at a configurable size of 128MB and are deleted once their header bit vector shows every column family they contain has been flushed to disk.</dd></div>
+        <div class="term"><dt>Compaction</dt><dd>The background merge that collates many immutable on-disk data files into fewer, a merge sort over sorted files that only combines files of comparable size, with a periodic major compaction that merges all related files into one.</dd></div>
+        <div class="term"><dt>Bloom filter</dt><dd>A compact summary of the keys in a data file, stored with the file and kept in memory, consulted before a disk lookup so that files which cannot contain the requested key are never read.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>2008–2010</span></div>
+            <div class="tl-row"><b>Milestone</b><span>Cassandra and wide-column NoSQL</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>Large web applications needed high write throughput, high availability, and no single point of failure.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>Cassandra combined Dynamo-like distribution with Bigtable-like data modeling.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Became a major open-source distributed database for write-heavy and always-on workloads.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 4: Storage &amp; Retrieval</span> <span class="badge badge-quiet">Ch. 6: Replication</span> <span class="badge badge-quiet">Ch. 7: Sharding</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="vertica.html"><b>← Previous paper</b><span>The Vertica Analytic Database: C-Store 7 Years Later</span></a>
+    <a class="next" href="hive.html"><b>Next paper →</b><span>Hive - A Warehousing Solution Over a Map-Reduce Framework</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://www.cs.cornell.edu/projects/ladis2009/papers/lakshman-ladis2009.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

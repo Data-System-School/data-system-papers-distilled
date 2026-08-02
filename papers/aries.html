@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="ARIES made crash recovery correct and fast under record-level locking by repeating history, then undoing losers with redo-only compensation records." />
+<meta property="og:title" content="ARIES: A Transaction Recovery Method Supporting Fine-Granularity Locking and Partial Rollbacks Using Write-Ahead Logging — Papers Distilled" />
+<meta property="og:description" content="ARIES made crash recovery correct and fast under record-level locking by repeating history, then undoing losers with redo-only compensation records." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/aries.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="ARIES: A Transaction Recovery Method Supporting Fine-Granularity Locking and Partial Rollbacks Using Write-Ahead Logging — Papers Distilled" />
+<meta name="twitter:description" content="ARIES made crash recovery correct and fast under record-level locking by repeating history, then undoing losers with redo-only compensation records." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>ARIES: A Transaction Recovery Method Supporting Fine-Granularity Locking and Partial Rollbacks Using Write-Ahead Logging — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/aries.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/aries.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/aries.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/aries.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-1">1980s–1990s</a>
+        <span class="sep">/</span>
+        <span>ARIES recovery algorithm</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Transactions</span>
+        <h1>ARIES: A Transaction Recovery Method Supporting Fine-Granularity Locking and Partial Rollbacks Using Write-Ahead Logging</h1>
+        <p class="one-liner">ARIES made crash recovery correct and fast under record-level locking by repeating history, then undoing losers with redo-only compensation records.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>C. Mohan, Don Haderle, Bruce Lindsay, Hamid Pirahesh, et al. (IBM Almaden Research Center and IBM Santa Teresa Laboratory)</span></span>
+            <span class="fact"><b>Venue</b><span>ACM Transactions on Database Systems 17(1), March 1992, pages 94-162</span></span>
+            <span class="fact"><b>Year</b><span>1992</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://web.stanford.edu/class/cs345d-01/rl/aries.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/aries.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/aries.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">ARIES is a write-ahead-logging recovery method that makes crash recovery correct in the presence of record-level locking, operation logging, and variable-length records. Its central move is counter-intuitive: during restart it first repeats history, redoing every logged update that is missing from a page, including updates made by transactions that never committed, and only then rolls the losers back. Repeating history restores the page LSN stamped in each page to a true description of that page&#x27;s state, which is what makes it safe to undo operations logically and to log increments rather than before-images. Rollback work is itself logged, as redo-only compensation log records (CLRs) whose UndoNxtLSN pointer skips over already-undone records, so a transaction&#x27;s undo cost is bounded no matter how many nested rollbacks or restart failures occur. Restart is three passes over the log, analysis then redo then undo, driven by a fuzzy checkpoint that forces no pages and only records the dirty-page table and transaction table.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>By the late 1980s the two dominant recovery lineages both had a hole in them. System R and SQL/DS used shadow pages: recovery started from an action-consistent shadow version of the whole database, so there were no page LSNs, no compensation records, and no logging of index or space-management changes, at the cost of very expensive checkpoints, lost clustering, and lock-step recovery of related objects. WAL-based products such as DB2, IMS, Encompass, and NonStop SQL had adopted WAL but carried over System R paradigms, notably selective redo, in which restart redoes only the updates of committed and in-doubt transactions. Selective redo worked in those systems only because they locked at page granularity or logged physical byte ranges, and it produced pathological logging: DB2 and Encompass would compensate their own compensation records, so repeated failures during restart could grow the log exponentially. Meanwhile customers wanted record-level locking, hot-spot lock modes such as increment and decrement, variable-length records without offline reorganization, and restart fast enough for hot standbys, and none of the existing methods delivered all of that together.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>Selective redo is unsafe with fine-granularity locking: if a nonloser&#x27;s update to a page is redone after a loser&#x27;s earlier update to the same page, the page LSN is pushed past the loser&#x27;s LSN, and the undo pass can no longer tell whether the loser&#x27;s update is actually present on the page.</span></li>
+            <li><span>Reversing the order does not help either: if undo runs before redo, as in System R, the CLR written during undo raises the page LSN above a later committed update&#x27;s LSN, so that committed update is never redone and durability is violated.</span></li>
+            <li><span>Operation logging, which is what semantically rich lock modes such as increment and decrement require, is intolerant of imprecision: redoing an operation already present in a page or undoing one that is absent silently corrupts the data, unlike value logging where such repeats are idempotent.</span></li>
+            <li><span>Existing WAL systems logged rollback work in ways that did not terminate cleanly: DB2, Encompass, and AS/400 undo CLRs and so write compensations for compensations, and IMS undoes the same non-CLR more than once, giving unbounded log growth under nested rollbacks or repeated failures during restart.</span></li>
+            <li><span>Flexible storage management for variable-length records demands that a page be garbage-collected by moving records within it without locking or logging those moves, which rules out the physical byte-range locking and logging used by IMS, VAX DBMS, and VAX Rdb/VMS.</span></li>
+            <li><span>A no-steal buffer policy is not an escape hatch: under record locking a hot page may permanently contain some uncommitted update and therefore never be written out, forcing the system either to quiesce the page or to pay an enormous restart redo cost.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Repeating history before undo</h3><p>The redo pass of ARIES reapplies every logged update whose effect is missing from the page on disk, without regard to whether the writing transaction committed, aborted, or was still running at the crash. This reestablishes the exact database state as of the moment of failure, including the uncommitted work of loser transactions and including the compensations written during rollbacks that were in flight. The reason this matters is that it makes the page LSN an honest description of the page again, so the undo pass never has to ask whether an update is present: it just undoes unconditionally, walking the transaction&#x27;s backward chain. As the paper puts it, without repeating history the page LSN is no longer a true indicator of the state of the page, and that is precisely why selective redo breaks under record locking.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>One page LSN as the state variable</h3><p>Every database page carries a single field, the page LSN, holding the LSN of the log record describing the most recent update to that page, and every log record&#x27;s LSN is monotonically increasing. This single value is the whole correlation mechanism between the log and the physical state of the data, and it is what gives idempotence of redo without imposing any constraints on the data itself. Contrast Encompass and NonStop SQL, which require every record to have a unique key so that a misapplied undo can be detected, or DB2, which needs an extra LSN per minipage when an index leaf is subdivided. ARIES deliberately refuses per-object LSNs because they waste and fragment page space and cannot cope with deleted or variable-length objects.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Redo-only CLRs chained by UndoNxtLSN</h3><p>Every update performed during a rollback, whether a normal rollback, a partial rollback to a savepoint, or restart undo, is itself logged as a compensation log record. A CLR in ARIES is never undone, so it needs to carry redo information only, and it carries an UndoNxtLSN pointer set to the PrevLSN of the record it just compensated. Following that pointer during a later rollback jumps straight over everything already undone, so a non-CLR is never undone twice and a CLR is never compensated. The consequence is a hard bound on logging: a rolled back transaction writes exactly as many CLRs as it wrote undoable records going forward, however many nested rollbacks or restart crashes intervene.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Page-oriented redo with logical undo</h3><p>Redo in ARIES is always page-oriented: the log record names the page, that page is fetched, and nothing else in the database, no catalog descriptor and no index traversal, is consulted. Undo, by contrast, is allowed to be logical and may touch a page different from the one originally modified. The motivating case is a key inserted on page 10 of a B-tree by an uncommitted transaction and then moved to page 20 by another transaction that splits the leaf; the first transaction&#x27;s rollback retraverses the tree, deletes the key from page 20, and writes a CLR describing that deletion. Because the CLR describes what actually happened rather than the inverse of the original action, the resulting state remains page-redoable, which is what buys both high concurrency and recovery independence between pages.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Fuzzy checkpoints and the Dirty Pages table</h3><p>A checkpoint in ARIES writes a begin-chkpt record, then an end-chkpt record containing the transaction table and the buffer pool dirty-pages table, and then stores the begin-chkpt LSN in a master record; no dirty page is ever forced. Each dirty-pages entry pairs a page identifier with a RecLSN, the end-of-log LSN at the moment the clean page was first fixed for modification, which bounds how far back updates for that page might be missing from disk. The minimum RecLSN over the table is the RedoLSN, the point from which the redo pass must start, and the table also filters which pages redo needs to touch at all. Because the checkpoint is fuzzy, the table may be gathered a hundred entries at a time under separate latch acquisitions, and staleness is harmless because analysis also folds in every log record written since the begin-chkpt.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Nested top actions via a dummy CLR</h3><p>Some updates, canonically a file extension whose new space other transactions immediately start using, must survive even if the enclosing transaction aborts, yet must still be atomic in themselves. ARIES gets this without starting an independent transaction, which would cost a commit force and could deadlock against its own parent. The transaction remembers the LSN of its last log record, performs the actions with ordinary undo-redo log records, and on completion writes a dummy CLR whose UndoNxtLSN points back to that remembered LSN. A later rollback of the enclosing transaction follows the dummy CLR&#x27;s pointer and jumps clean over the whole sequence, while a crash before the dummy CLR is written leaves ordinary undoable records that get rolled back normally. This trick works only because history is repeated.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Log records and the page structure</h3><p>A log record carries its LSN, a Type (update, compensation, prepare, rollback, end, OSfile-return), the TransID, a PrevLSN pointing to the previous log record of the same transaction, a PageID for update and compensation records, and the redo and/or undo Data. PrevLSN is zero in the first record of a transaction, so no explicit begin-transaction record is needed. UndoNxtLSN appears only in CLRs and holds the PrevLSN of the record being compensated, or zero when nothing is left to undo. Data may be logical: only changed fields need logging, free-space bookkeeping on the page need not be logged at all, and for increment or decrement operations the operation code and the delta suffice instead of before and after images. Every page holds exactly one page LSN, the LSN of the most recent update or CLR applied to it.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>The normal update path</h3><p>To update a record the transaction first locks the record, fixes the page in the buffer pool, X-latches it, performs the update, appends the log record, copies the log record&#x27;s LSN into the page LSN and into the transaction table, then unlatches and unfixes. The latch is deliberately held across the call to the logger so that the order of log records for a page matches the order of updates on that page, which is what makes physical redo of derived fields safe under repeating history. Latches, not locks, provide physical page consistency, and at most two page latches are held at once, so a transaction never waits on a latch inside a deadlock cycle. When the record identity is not known until the page is examined, as during an insert, the lock is requested conditionally while the latch is held, and if it is not granted the latch is dropped, the lock requested unconditionally, the page relatched, and the previously verified conditions rechecked.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Savepoints, rollback, and the CLR chain</h3><p>Establishing a savepoint just remembers SaveLSN, the LSN of the transaction&#x27;s most recent log record, in virtual storage; DB2-style systems set one before every updating SQL statement to get statement-level atomicity. ROLLBACK takes a SaveLSN and a TransID and walks backward: a non-CLR is undone, a CLR is written whose UndoNxtLSN is that record&#x27;s PrevLSN, and the walk continues from PrevLSN; a CLR encountered on the way is not undone, and the walk continues from its UndoNxtLSN; redo-only records are skipped. No locks are acquired during rollback and only latches are taken, so a rolling-back transaction cannot become a deadlock victim. Because a given object&#x27;s first update is undone exactly once, its lock can be released as soon as that CLR is written, which makes it feasible to break a deadlock with a partial rollback rather than a total one.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Analysis pass</h3><p>Restart reads a master record to find the begin-chkpt of the last complete checkpoint and scans forward to the end of the log. It seeds the transaction table and dirty-pages table from the end-chkpt record, then for each subsequent record updates LastLSN and UndoNxtLSN for the transaction, inserts any page not already in the dirty-pages table with the current LSN as its RecLSN, sets state to prepared on a prepare record and unprepared on a rollback record, deletes the entry on an end record, and drops all pages of a returned file on an OSfile-return record. Transactions left with state unprepared and UndoNxtLSN zero had fully rolled back before the crash but lack an end record, so analysis writes one and removes them. The pass outputs the loser list, the dirty-pages table, and RedoLSN, the minimum RecLSN in that table; if the table is empty the redo pass is skipped entirely. The pass is an optimization, not a requirement, and the OS/2 Extended Edition implementation of ARIES has no analysis pass at all.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Redo pass</h3><p>Starting at RedoLSN the log is scanned forward. A redoable update or compensation record is a candidate only if its PageID is in the dirty-pages table and its LSN is greater than or equal to that entry&#x27;s RecLSN; otherwise it is skipped without any I/O, which is how RecLSN limits the number of pages read. For a candidate the page is fixed and X-latched and its page LSN compared with the log record&#x27;s LSN; if the page LSN is smaller the update is applied and the page LSN set to the log record&#x27;s LSN, and if not, the entry&#x27;s RecLSN is advanced to the page LSN plus one because the page evidently reached disk after the checkpoint. Nothing is logged during redo, which is what allows aggressive parallelism: the dirty-pages table lets the system issue asynchronous reads for all needed pages up front and hand per-page queues of log records to separate processes, since reordering across pages is harmless as long as a single page&#x27;s updates are reapplied in log order.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Undo pass</h3><p>The undo pass rolls back all losers in a single backward sweep, repeatedly picking the maximum UndoNxtLSN among the still-unfinished unprepared transactions and processing that record. The dirty-pages table is not consulted and the page LSN is not compared, because history has already been repeated and the update is therefore known to be present. Undoing an update writes a CLR, stamps the CLR&#x27;s LSN into the page and into LastLSN, and sets the transaction&#x27;s UndoNxtLSN to the undone record&#x27;s PrevLSN; reaching PrevLSN zero means the transaction is fully undone, so an end record is written and the entry removed. A CLR encountered during the sweep contributes only its UndoNxtLSN. Undo can be parallelized, but a single transaction must be handled entirely by one process because of the UndoNxtLSN chaining; after undo, locks are reacquired for prepared transactions and a checkpoint is taken.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Checkpoints during restart and media recovery</h3><p>ARIES can checkpoint in the middle of restart, which bounds the damage of a crash during recovery. After analysis the checkpoint simply records the analysis-time tables; during redo the buffer manager updates the restart dirty-pages table by setting a written page&#x27;s RecLSN to the LSN up to which all records have been processed; at the start of undo the restart table becomes the buffer pool table, is cleaned of non-resident pages, and is maintained as in normal operation. Media recovery uses a fuzzy image copy taken directly from nonvolatile storage, concurrently with updates and therefore possibly containing uncommitted data, tagged with the begin-chkpt of the most recent complete checkpoint. The media recovery redo point is the minimum of the RecLSNs of that entity&#x27;s dirty pages in that checkpoint and the begin-chkpt LSN itself; recovery reloads the copy, redoes forward from that point, and then undoes any in-progress transactions that touched the entity. Because every page&#x27;s change is logged individually, a single damaged page can be restored from an image copy and rolled forward alone, and DB2 uses the same idea to repair a page corrupted by an abnormally terminating process, detected by a bit set in the page header while the page is latched for update.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>Bounded rollback logging: for a rolled back transaction the number of CLRs written equals exactly the number of undoable log records written during its forward processing, and this holds even under nested rollbacks and repeated failures during restart, whereas the paper reports that in Encompass and DB2, which undo CLRs, the number of log records written under repeated restart failures grows exponentially in the worst case, and grows linearly in IMS and in Schwarz&#x27;s operation logging method.</span></li>
+            <li><span>Because CLRs are never undone they carry redo information only, so on average the log space consumed by rolling a transaction back is half the space consumed by its forward processing.</span></li>
+            <li><span>Permanent nonvolatile space overhead is one LSN per page and nothing else, versus DB2, which must keep an additional LSN for each of the 2 to 16 minipages a user may divide an index leaf page into, fragmenting the space available for keys.</span></li>
+            <li><span>In the no-conflict case acquiring and releasing a latch costs tens of instructions against hundreds for a lock, a transaction holds at most two or three latches at a time and at most two page latches simultaneously, and since no locks at all are acquired during rollback a rolling-back transaction can never be involved in a deadlock.</span></li>
+            <li><span>Restart requires only one backward traversal of the log, the undo pass, and media recovery requires only one forward traversal, which matters when part of the log lives on tape; the redo pass reads only pages listed in the dirty-pages table whose RecLSN does not exceed the log record&#x27;s LSN.</span></li>
+            <li><span>A simulation study of ARIES cited by the authors reports fast recovery even with long intercheckpoint intervals and states that the difference between mean transaction response time and the duration a transaction would take alone in a never-failing system is negligibly small, evidence that the recovery method composes well with fine-granularity locking.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>Conceded in the paper: repeating history redoes updates of loser transactions that will immediately be undone, so some redo work and some page dirtying is provably unnecessary; the authors point to follow-on work that restricts how much history is repeated for losers.</span></li>
+            <li><span>Conceded: deferred or selective restart breaks down when a loser transaction needs a logical undo on an offline object, because the affected page cannot be predicted; for the high-concurrency index methods of ARIES/IM one cannot even predict in advance whether page-oriented undo will suffice, so such transactions must be stopped and finished later while holding their locks.</span></li>
+            <li><span>Conceded: the space reservation problem, keeping space freed by an uncommitted delete from being consumed by another transaction, is explicitly left to a separate paper, and undo parallelism is limited because the UndoNxtLSN chain forces one process to handle a whole transaction.</span></li>
+            <li><span>Conceded: the paper covers a single-site log and does not treat message logging and recovery, and nested transactions, shared-disk data sharing, and index-specific concurrency all required separate follow-on papers rather than falling out of ARIES directly.</span></li>
+            <li><span>Exposed by later work: ARIES ties recovery to in-place update with undo logging, which is a poor fit for multiversion engines that keep old versions in the data itself; PostgreSQL, for example, uses ARIES-style physiological WAL and per-page LSNs but has no undo pass at all, relying on MVCC visibility and vacuum instead.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">ARIES became the default answer to crash recovery in relational engines, and the paper itself lists implementations in IBM&#x27;s OS/2 Extended Edition Database Manager, DB2, Workstation Data Save Facility/VM, Starburst and QuickSilver, plus the University of Wisconsin&#x27;s EXODUS and Gamma database machine. The same group extended it into ARIES/KVL and ARIES/IM for B-tree key-value and index-management concurrency and ARIES/LHS for hash-based storage, which is where the logical-undo machinery really pays off. Microsoft SQL Server implements ARIES directly, with analysis, redo, and undo phases named as such, and its later constant-time recovery work is built on top of that structure. InnoDB in MySQL inherits the core apparatus, a per-page LSN, write-ahead redo logging with a checkpoint LSN, fuzzy checkpointing, and separate undo information for rollback. PostgreSQL took the physiological WAL and per-page LSN but deliberately dropped the undo pass, using MVCC and vacuum in its place, which is the clearest evidence of where the design&#x27;s boundary lies. The vocabulary the paper coined, LSN, page LSN, CLR, RecLSN, dirty-page table, repeating history, fuzzy checkpoint, is now the standard textbook language for recovery, and log-centric cloud designs such as Amazon Aurora, which treats the redo log as the database and ships log records instead of pages, are recognizable descendants of ARIES&#x27;s insistence that the log, not the data page, is the authoritative record of history.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“We introduce the paradigm of repeating history to redo all missing updates before performing the rollbacks of the loser transactions during restart after a system failure.”</p>
+        <footer>Abstract</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“By not repeating history, the page LSN is no longer a true indicator of the current state of the page.”</p>
+        <footer>§10.1</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“In brief, ARIES accomplishes the goals that we set out with by logging all updates on a per-page basis, using an LSN on every page for tracking page state, repeating history during restart recovery before undoing the loser transactions, and chaining the CLRs to the predecessors of the log records that they compensated.”</p>
+        <footer>§13</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>LSN (log sequence number)</dt><dd>A monotonically increasing identifier assigned to every log record when it is appended, typically the record&#x27;s logical address in the ever-growing log. It is the universal currency for ordering and for correlating log positions with page states.</dd></div>
+        <div class="term"><dt>page LSN</dt><dd>A field in every database page holding the LSN of the log record describing the most recent update applied to that page, whether a regular update or a CLR. Comparing it with a log record&#x27;s LSN is how ARIES decides whether an update is already reflected in the page.</dd></div>
+        <div class="term"><dt>CLR (compensation log record)</dt><dd>The log record written to describe an update performed during a rollback. In ARIES a CLR is redo-only and is never itself undone, so it needs no before-image and never triggers a compensation of its own.</dd></div>
+        <div class="term"><dt>UndoNxtLSN</dt><dd>A field present only in CLRs, holding the PrevLSN of the log record that CLR compensated, that is, the next record of the transaction still to be undone. Following it during a later rollback skips over everything already undone.</dd></div>
+        <div class="term"><dt>RecLSN (recovery LSN)</dt><dd>The value recorded with a page in the dirty-pages table when a clean page is first fixed with intent to modify, equal to the end-of-log LSN at that moment. It marks the earliest point in the log from which updates to that page might be missing on nonvolatile storage.</dd></div>
+        <div class="term"><dt>Repeating history</dt><dd>The ARIES restart discipline of redoing every logged update missing from a page before any rollback begins, including updates of transactions that never committed. It restores the database to its exact state at the moment of failure so that undo can proceed unconditionally.</dd></div>
+        <div class="term"><dt>Loser transaction</dt><dd>A transaction that had neither committed nor reached the in-doubt state of two-phase commit when the system failed. Losers&#x27; updates are redone during the redo pass like everyone else&#x27;s and then rolled back in the undo pass.</dd></div>
+        <div class="term"><dt>Nested top action</dt><dd>A subsequence of a transaction&#x27;s actions that must not be undone once it completes, even if the enclosing transaction rolls back, while still being atomic in itself. ARIES implements it by writing a dummy CLR at the end whose UndoNxtLSN points back to before the sequence started.</dd></div>
+        <div class="term"><dt>Latch</dt><dd>A cheap semaphore-like primitive used to guarantee physical consistency of a page while it is read or modified, as distinct from a lock, which guarantees logical consistency of data. Latches are held briefly, are not tracked by the deadlock detector, and are requested so as never to participate in deadlocks.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>1992</span></div>
+            <div class="tl-row"><b>Milestone</b><span>ARIES recovery algorithm</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>Databases needed fast, correct recovery after crashes while supporting fine-grained locking and high concurrency.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>ARIES used write-ahead logging, repeating history during redo, and logical undo for robust crash recovery.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Became one of the most influential recovery algorithms in commercial database systems.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 8: Transactions</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="parallel-cacm.html"><b>← Previous paper</b><span>Parallel Database Systems: The Future of High Performance Database Processing</span></a>
+    <a class="next" href="data-cube.html"><b>Next paper →</b><span>Data Cube: A Relational Aggregation Operator Generalizing Group-By, Cross-Tab, and Sub-Totals</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://web.stanford.edu/class/cs345d-01/rl/aries.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

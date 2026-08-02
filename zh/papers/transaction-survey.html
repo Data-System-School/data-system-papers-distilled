@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="回顧 Jim Gray 八篇交易論文，串起從 two-phase locking 到 Paxos Commit 的交易抽象建構史。" />
+<meta property="og:title" content="Jim Gray 的八篇交易論文（Eight Transaction Papers by Jim Gray） — 論文精煉" />
+<meta property="og:description" content="回顧 Jim Gray 八篇交易論文，串起從 two-phase locking 到 Paxos Commit 的交易抽象建構史。" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/zh/papers/transaction-survey.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Jim Gray 的八篇交易論文（Eight Transaction Papers by Jim Gray） — 論文精煉" />
+<meta name="twitter:description" content="回顧 Jim Gray 八篇交易論文，串起從 two-phase locking 到 Paxos Commit 的交易抽象建構史。" />
+<link rel="icon" type="image/svg+xml" href="../../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../../styles.css" />
+<title>Jim Gray 的八篇交易論文（Eight Transaction Papers by Jim Gray） — 論文精煉</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/zh/papers/transaction-survey.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/transaction-survey.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/transaction-survey.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/transaction-survey.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">跳至主要內容</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">論文精煉</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-1">1980s–1990s</a>
+        <span class="sep">/</span>
+        <span>交易處理理論與 ACID 系統</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">論文精煉 · Transactions</span>
+        <h1>Jim Gray 的八篇交易論文（Eight Transaction Papers by Jim Gray）</h1>
+        <p class="one-liner">回顧 Jim Gray 八篇交易論文，串起從 two-phase locking 到 Paxos Commit 的交易抽象建構史。</p>
+        <div class="paper-facts">
+            <span class="fact"><b>作者</b><span>Philip A. Bernstein（Microsoft Research）</span></span>
+            <span class="fact"><b>發表於</b><span>ACM 圖靈獎得主系列書籍章節（Curiosity, Clarity, and Caring）；arXiv 預印本，2023 年 10 月</span></span>
+            <span class="fact"><b>年份</b><span>1970 年代末–1980 年代</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://arxiv.org/pdf/2310.04601" target="_blank" rel="noopener noreferrer">閱讀原始論文 PDF</a>
+            <a class="btn" href="../index.html">所有論文</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/transaction-survey.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/transaction-survey.html">
+                    <option value="en">English</option>
+                    <option value="zh" selected>繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>一口氣講完 <em>— 整篇論文的濃縮</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Philip Bernstein 回顧 Jim Gray 從 1976 到 2006 年的八篇交易論文，說明交易這個抽象是如何被一塊一塊拼起來的。1976 年他與 Eswaran、Lorie、Traiger 合寫的 CACM 論文把交易定義為保持一致性的工作單位，把 serializability 立為正確性目標，發明了 two-phase locking，並指出 phantom 問題；同年的鎖定粒度論文再補上 intention lock 與 degrees of consistency，後者日後被 SQL 改名為隔離等級。之後的論文把日誌與復原機制、atomic commitment 形式化，釐清交易 commit 問題與 Byzantine agreement 的差異，證明 ANSI SQL 的 SERIALIZABLE 其實不保證 serializable，量化了複製為何難以擴展，最後把 Paxos 與 two-phase commit 融合成 Paxos Commit。八篇連起來讀，正好走完這個領域從「並行到底怎樣才算正確」到「分散式交易要怎麼提交才不會卡住」的整段路。Bernstein 是以參與者的身分在寫：八篇之一有他的署名，他的職涯也一路跟著 Gray 的腳步走。</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>在這篇論文之前 <em>— 它所降落的世界</em></h2>
+    <div class="panel panel-tint-neutral"><p>1976 年之前，大家已經知道對共用資料的並行讀寫會出事。兩支程式各自把共用變數 x 加 1，若兩者都在對方寫入前先讀了 x，其中一次更新就會不見；又或者一筆交易把 100 美元從帳戶 1 轉到帳戶 2，另一筆卻讀到轉帳前的帳戶 1 與轉帳後的帳戶 2，看到一個從未存在過的資料庫狀態。當時已知用鎖可以避免這些狀況，但設鎖與解鎖是應用程式自己的事，系統幾乎沒有告訴程式該鎖哪些東西、又該鎖到什麼時候。既沒有一個公認的名稱來指涉鎖所要保護的工作單位，也沒有對並行執行明確寫下的正確性準則，更沒有任何鎖定規則被證明達成了這個準則。當時的商用系統，例如 IBM 的 IMS/VS 與 UNIVAC 的 DMS 1100，各自有一套臨時拼湊的鎖定行為，Gray 的鎖定粒度論文最後一節正是在整理這些做法。</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>問題 <em>— 當時真正壞掉的地方</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>遺失更新、不一致讀取這類並行異常大家都知道，但鎖的配置全丟給應用程式開發者，系統幾乎沒有指引該鎖哪些資料、鎖多久。</span></li>
+            <li><span>並行執行沒有一個寫下來的正確性準則，因此任何鎖定規則既無法被證明正確，也無從與其他做法比較。</span></li>
+            <li><span>當一筆交易要碰檔案中大部分甚至全部的紀錄時，逐筆鎖定的代價高得無法接受；但若改鎖整個檔案，系統又必須有辦法偵測出它與其他交易的細粒度紀錄鎖互相衝突。</span></li>
+            <li><span>只對「目前存在的紀錄」做 two-phase locking 擋不住 phantom 問題：另一筆交易新插入的列會讓已經完成的集合查詢失效。predicate lock 能解決，但檢查述詞之間是否互相可滿足在一般情況下計算代價極高。</span></li>
+            <li><span>完整的 serializability 會壓低吞吐量，實務上到處都在用較弱的隔離；但 ANSI SQL-92 是用一份「禁止現象」清單來定義隔離等級，結果讓明顯非 serializable 的執行也能通過 SERIALIZABLE 的檢驗。</span></li>
+            <li><span>為了可用性與離線使用而複製資料庫，會引發隨節點數急遽上升的死結或人工調解風暴；而 two-phase commit 只要 transaction manager 一掛，所有 resource manager 就跟著卡住。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>核心概念 <em>— 主要貢獻，以及它們為何成立</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>交易這個抽象</h3><p>1976 年 Eswaran、Gray、Lorie、Traiger 的 CACM 論文把交易定義為一連串作用在共用狀態上的操作，該狀態由「entity」組成，例如檔案的紀錄或關聯的 tuple，並假設每筆交易單獨執行時會保持狀態的內部一致性。這個定義把設鎖的責任從應用程式開發者手上移交給系統：一旦讀寫被歸進一個有明確起點、以 commit 或 abort 收尾的一致性單位，系統就知道一把鎖該覆蓋多長的區間。1981 年的論文進一步把它類比為契約法中兩造締結的具約束力協議，並把交易性質列為 consistency、atomicity、durability，其中 isolation 被歸在 consistency 之下。commit 的意義正是交易放棄了「反悔丟棄更新」的權利，abort 則把更新全部丟掉。整個領域後續的一切，都建立在這個抽象上。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>以 serializability 作為正確性目標</h3><p>這篇論文的第二項貢獻，是明確說出並行到底怎樣才算正確：交錯執行只要與這些交易的某個序列（非交錯）執行效果相同，就算正確。這個準則之所以是對的，理由是可組合性。依假設，每筆交易單獨跑都會保持狀態一致，所以任何序列執行也一定保持一致；而實際執行若等價於某個序列執行，就免費繼承了這個保證。於是開發者永遠不必去推敲交錯的細節，只需一次思考一筆交易，而系統則可在協定容許的範圍內盡量放手交錯。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>隔離等級，以及被寫壞的規格</h3><p>鎖定粒度論文注意到完整的 two-phase locking 往往比應用真正需要的隔離還要強，於是定義了一組較弱的鎖定協定階層，稱為 degrees of consistency，彼此的差別純粹在於讀鎖與寫鎖持有多久。十九年後 ANSI SQL-92 委員會因為必須讓非鎖定式實作也能符合規格，改以三種禁止行為來重新定義這些等級：dirty read、non-repeatable read 與 phantom。1995 年 Berenson、Bernstein、Gray、Melton 與 O&#x27;Neil 夫婦的批判論文指出，這個改寫不只是不夠優雅，而是錯的：禁掉這三種現象並不蘊含 serializability。snapshot isolation 這個真實而且流行的協定三種現象全都禁掉了，卻仍容許找不到等價序列順序的執行，因此規格中「SERIALIZABLE 等級的並行執行保證是 serializable」這句話為假。這個教訓不限於 SQL：用一張你想得到的異常清單來定義隔離，漏掉的一定是你沒想到的那些。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>補償交易與 ACID 誠實的邊界</h3><p>1981 年的論文是這個領域第一次誠實交代交易「做不到什麼」。它改以動作而非 entity 來分類：unprotected 動作在 abort 時不需要復原；real 動作，例如 ATM 吐鈔，電腦根本無法復原；只有 protected 動作才是 abort 時被復原、commit 後具持久性的。交易一旦提交，唯一能改變其效果的方式就是再跑一筆交易，這篇論文似乎是最早把它稱為 compensating transaction 的文獻。它同時比較了實作 atomicity 與 durability 的兩大路線：time-domain addressing（也就是今天的多版本，每次更新產生一個帶時間戳的新版本，時刻 t 的一致狀態由每個 entity 中時間戳不大於 t 的最大版本組成）與就地更新加日誌；最後點出三件當時仍超出技術水準的事：nested transaction、long-lived transaction，以及把交易整合進程式語言。這三項成了此後 25 年的研究議程。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>失效與復原的形式化模型</h3><p>1980 年的 ICALP 論文把數學部分整併起來。它依持久性把 entity 分成三類：real entity，其值無法被改變，例如已列印的輸出；stable entity，可改變且持久儲存，因此能撐過重新啟動；volatile entity，可改變但不持久，重啟即遺失。接著區分兩類失效：transaction failure，交易遺失自身狀態必須重跑；system failure，所有 volatile entity 包括每筆執行中交易的內部狀態全部遺失。把修改狀態的操作寫進日誌，復原程序就能 redo 這些更新，把系統帶回失效前不久的狀態；這篇論文是最早（甚至可能就是第一篇）形式化定義「檢查點狀態與 redo 動作必須滿足哪些條件才算復原正確」的文獻。同一篇還提出一個效能模型，顯示單一交易遇上死結的機率與並行度成線性關係，並形式化刻畫了 atomic commitment 問題，以及 Lampson 與 Sturgis 的 two-phase commit 為何滿足它。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>commit 是共識問題，但是特殊的一種</h3><p>atomic commitment 看起來像 Byzantine Generals 問題，其實不是。Gray 1986 年在 Asilomar 的短文釘出四點差異：commit 要求所有參與者做出相同決定，而不只是所有非故障者；commit 協定能容忍多種故障，包含未當機行程的訊息遺失，而 Byzantine agreement 需要 N 個行程中故障者少於 N/3；commit 協定永遠不會給出錯誤結果，Byzantine 協定一旦超過該界限就可能給錯；Byzantine 協定能在固定時間界限內給出答案，commit 協定可證明做不到，因為存活的行程可能根本不知道當機行程決定了什麼，而全體一致又是必要條件。2006 年與 Leslie Lamport 的論文則認真面對關係的另一半：既然 atomic commitment 是共識問題，就該用共識演算法來解。Paxos Commit 的洞見是，three-phase commit 其實內含兩輪共識，一輪用來得出 commit 決定，一輪用來讓該決定挺過後續失效；若改成對 prepare 決定達成共識而非對 commit 決定，這兩輪就能合而為一。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>複製的平方級代價</h3><p>1996 年的論文攤開更新複製資料庫的四種做法，即 update-everywhere 與 primary-copy，各自搭配 eager 或 lazy 傳播，並指出其中三種擴展性都很差。update-everywhere 加 eager 傳播只要兩個節點同時更新同一筆資料就會死結，因為各自交易的遠端寫入都在等對方持有的本地鎖；決定性的比值是傳播延遲對衝突交易到達間隔，因此死結率會隨衝突率與複本數急遽上升。update-everywhere 加 lazy 傳播則把死結換成同樣頻繁的人工調解，它在 Lotus Notes 上行得通，只是因為 Notes 的更新大多是可交換的帶時間戳插入，而非覆寫。lazy primary-copy 靠 Thomas&#x27; Write Rule 收斂，只有當寫入的時間戳大於該複本已套用過的所有時間戳時才套用，但仍可能讓查詢讀到一個「較晚的寫入已到、較早的寫入未到」的節點。活下來的是 eager primary-copy，因為寫入會依 primary 的順序抵達每個複本，這也是今天分散式資料庫多半採用的做法。</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>運作方式 <em>— 具體的機制</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>two-phase locking 的三條規則</h3><p>交易必須在存取每個 entity 之前先取得其鎖；必須持有該鎖直到對該 entity 的存取完成之後；而且必須在釋放任何一把鎖之前取得所有需要的鎖。真正起作用的是第三條：它把每筆交易切成只取鎖的成長階段與只放鎖的收縮階段，協定的「兩階段」之名即由此而來。因為沒有交易能在放掉一把鎖之後再取新鎖，互相衝突的交易就可以依各自抵達 lock point 的時刻排序，而這個順序正是該執行所等價的序列順序。論文證明了這一點，也給了這個領域第一個並行控制協定的正確性定理。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>predicate lock 與集合查詢背後的隱藏讀取</h3><p>經典反例用了 Accounts 表 [Account#, Location, Balance] 與 Assets 表 [Location, Total]，一致性條件是某地點所有帳戶餘額總和等於該地點的 Total。稽核交易 T1 鎖住所有 Location = &#x27;Napa&#x27; 的 Accounts 列；T2 接著插入一筆新的 Napa 帳戶並把餘額加進 Napa 的 Total，提交後釋放鎖；T1 再鎖 Assets 那一列，卻發現總和對不上，儘管兩筆交易都遵守了 two-phase locking。解答是第一步裡藏著一個隱含操作，也就是 T1 用來判定哪些列屬於 Napa 的那個動作：可能是查索引，也可能是掃描整表一路讀到 end-of-table 標記。只要 T1 把那個資料項也鎖住，T2 的插入就非得更新它不可，因而會被擋下，異常也就不會發生。論文的一般解法是鎖住述詞，例如 Location = &#x27;Napa&#x27;，或布林組合如 ((Location = &#x27;Napa&#x27; 或 Location = &#x27;Santa Rosa&#x27;) 且 Balance &lt; 200)，只有在同表上沒有其他交易持有與之互相可滿足的 predicate lock 時才准予；這個做法精確，但一般情況下計算代價極高。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>多粒度鎖定與 intention 模式</h3><p>可鎖定的 entity 被組織成階層，例如資料庫、區域（磁碟卷）、檔案、紀錄，對某層 entity 上鎖即隱含鎖住其所有後代。為了避免粗粒度的 S 或 X 鎖與別的交易在後代上的 X 鎖共存，協定引入 intention 模式：對 entity e 的 IS 鎖宣告持有者在 e 之下持有或將持有 S 鎖，IX 鎖則宣告 e 之下的 X 鎖。因此 e 上的 IS 與 X 不相容，IX 與 S、X 都不相容；想鎖紀錄的交易必須先對檔案上 intention 鎖，而任何想整檔上鎖的交易就在這一層被擋住。SIX 模式把對該 entity 本身的共享存取與對後代設 X 鎖的權利結合起來，正好是「讀完整個檔案、只更新其中一部分」這種交易所需要的。論文也處理階層是有向無環圖而非樹的情形，例如一筆紀錄既能靠掃描檔案取得、也能靠某欄位上的索引取得，並討論更新把紀錄從一個索引區間搬到另一個區間、因而可能製造 phantom 時該怎麼辦。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>degree 0 到 3：以鎖的持有時間定義</h3><p>degree 0 只在執行更新的當下持有 X 鎖，屬於 short duration lock，提交前就放掉；這同時容許讀取與覆寫 dirty 資料，因此 T1 一旦 abort，讀過它的 T2 必須連帶 abort，而若 T2 已經提交就落入兩難：它的更新照理應永久生效，卻又因為讀到無效資料而該被撤銷。degree 1 把 X 鎖改為 long duration lock，持有到提交之後，阻止交易覆寫 dirty 資料，也免去同一 entity 上一長串未提交更新所需的複雜記帳。degree 2 再要求每次讀取前取得 short duration 的 S 鎖，確保只讀到已提交的資料，就是今天所稱的 Read Committed。degree 3 把該 S 鎖升為 long duration，此時交易完全符合 two-phase locking，因而（撇開 phantom 問題）是 serializable；在標準的命名裡它是 Repeatable Read，在 Gray 的說法裡則是 Serializable。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>snapshot isolation：起始時間戳與 first-writer-wins</h3><p>每筆交易開始時取得起始時間戳 st，若成功提交則取得大於先前所有已配發值的提交時間戳 ct，並附加到它寫過的每一個版本上。讀取某 entity 時取回提交時間戳不大於 st 之中最大的那個版本，因此交易看到的是一份凍結的已提交狀態快照，完全不受並行活動影響，這也是它能避開標準所定義的 dirty read、non-repeatable read 與 phantom 的原因。提交時系統檢查該交易寫過的每個 entity，只要其中任一個被某個提交時間戳大於 st 的交易更新過就令其 abort，這就是 first-writer-wins 規則，用來擋掉一般的遺失更新競態。真正漏網的是 write skew：T1 與 T2 從同一份快照讀了 X 和 Y，T1 寫 X、T2 寫 Y，誰都沒讀到對方寫的東西，兩者都提交；任何序列順序都重現不了這個結果，因為在序列執行中總有一方會讀到另一方的輸出。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>兩層式複製與 Tentative Mode</h3><p>1996 年論文針對離線運作提出的方案，把節點分成 base node 與 disconnected node：前者持有完整資料庫並彼此常時連線，後者通常只持有部分資料且僅偶爾連線。每個資料項都有指定的 primary copy，可能落在任一種節點上。disconnected node N 可以執行任何只讀寫 N 上資料的交易，但若該交易讀取的某項資料其 primary copy 不在 N，交易就以 Tentative Mode 執行。重新連線時，N 先丟棄由 Tentative 交易寫下的版本，反正調解後會重新更新；接著把 Tentative 交易與非 Tentative 交易的結果送給 base node，同時接收 base node 送來的複本更新，這些更新一律是非 Tentative 的。base node 收下後先把非 Tentative 的結果寫進自己的本地複本，再對 primary copy 重跑每一筆 Tentative 交易；只要新輸出與原本執行結果不同，就套用一個應用層自訂的驗收測試，通過就安裝更新並把結果回傳給 N，未通過則回傳診斷訊息。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Paxos Commit 的訊息流程</h3><p>傳統 two-phase commit 有 transaction manager（TM）與 resource manager（RM）：TM 對所有 RM 送出 Prepare-Request，每個 RM 把交易更新寫入持久儲存後回覆 Prepared，TM 再把決定寫入持久儲存並送出 Commit，無故障情況下共三個單向訊息延遲。three-phase commit 加入備援 TM，又多兩個延遲，因為主 TM 必須先通知備援並收齊確認才能告知 RM。Paxos Commit 改成讓每個 RM 各自擁有一個跑在共用 acceptor 集合上的 Paxos instance：leader 送出 Prepare-Request，每個 RM 把 Prepared 直接送給 acceptor，每個 acceptor 再把 Prepared 轉給 leader；當 leader 對每一個 RM 都收到過半數 acceptor 回報 Prepared，交易即告提交並送出 Commit。這樣只有四個訊息延遲，比 three-phase commit 少一個；而「過半 acceptor 接受了 Prepared」這件事取代了 TM 把決定寫入儲存，acceptor 本身則扮演備援 TM 的角色。由於每個 acceptor 同時參與所有 RM 的 instance，它可以批次處理，等收齊所有 RM 的 Prepared 後只送一個訊息給 leader；另一個最佳化是讓 acceptor 把 Prepared 送給所有 RM，由每個 RM 自行做出提交決定，以較多訊息換取少一個延遲。</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>論文證明了什麼 <em>— 量測數據與證明</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>Eswaran、Gray、Lorie 與 Traiger 證明，只要每筆交易都遵守 two-phase locking 的三條規則，整個執行的效果就會與這些交易的某個序列執行相同，也就是今天所稱的 serializability；前提是那個用來界定被取回集合的資料項也必須一併上鎖，否則 phantom 仍會發生。</span></li>
+            <li><span>1980 年的交易模型顯示，單一交易遇上死結的機率與並行度成線性關係，因此「有某筆交易死結」的機率、也就是系統整體的死結率，與並行度的平方成正比；這正是限制同時執行交易數量的量化理由。</span></li>
+            <li><span>1995 年的批判論文指出，degree 2 隔離下的吞吐量可以達到 two-phase locking 的三倍，這個差距直接換算成硬體成本；論文同時提到許多廠商回報，大多數使用者實際上都跑在 Read Committed。</span></li>
+            <li><span>同一篇論文的反例極為具體：T1 與 T2 從同一份快照讀取 X 與 Y 兩列，T1 更新 X、T2 更新 Y，兩者都提交，過程中沒有 dirty read、沒有 non-repeatable read、也沒有 phantom，卻沒有任何序列順序能重現這個結果；因此 SQL-92 中「SERIALIZABLE 等級的執行保證是 serializable」這句話為假。</span></li>
+            <li><span>Gray 1986 年的比較替兩個問題劃出界線：Byzantine agreement 已被證明至少需要四位將軍才能容忍一位叛徒，且只有在 N 個行程中故障者少於 N/3 時才正確；相對地 commit 協定永遠不會回傳錯誤結果，卻可證明無法為決定時間設下界限，因為存活行程可能無從得知當機行程的決定，而全體一致又是必要條件。</span></li>
+            <li><span>Consensus on Transaction Commit 精確地數了訊息延遲：無故障的 two-phase commit 需要三個單向延遲，three-phase commit 為了主 TM 與備援之間的往返再加兩個，而 Paxos Commit 只要四個、比 three-phase commit 少一個，原因是 RM 把 Prepared 直接送給 acceptor 而不必先經過主 TM。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>限制與取捨 <em>— 論文自承的，以及後來被發現的</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>論文自承：predicate lock 作為 1976 年對 phantom 的解答雖然精確卻不實用，因為要檢查請求的述詞與該表上已被鎖住的任一述詞是否互相可滿足，一般情況下計算代價極高；這正是緊接著的下一篇論文改採多粒度鎖定的原因。</span></li>
+            <li><span>自承且至今未解：two-phase locking 的吞吐量代價把所有人推向較弱的隔離，而較弱的隔離本身並不健全。Bernstein 指出，要為 snapshot isolation 的非 serializable 執行舉出有說服力的實務例子並不容易，因此有些系統乾脆只提供 snapshot isolation、完全不提供真正 serializable 的選項，客戶似乎也接受；而讓 snapshot isolation 真正 serializable 的做法要到 2008 年 Cahill、Rohm 與 Fekete 的論文才出現。</span></li>
+            <li><span>Bernstein 事後提出的檢討：1996 年的複製模型假設每個節點都存放完整資料庫並以固定速率執行交易，因此每加一個節點既替其他節點製造工作、也自己再貢獻一串交易，造成平方級效應。若改成「只加複本、不加交易」來分析，指數會小一些、公式也不會那麼嚇人，但四種複製策略的擴展性結論並不會改變。</span></li>
+            <li><span>數十年後仍未落地：1981 年論文提出的三項延伸尚未真正完成。long-lived transaction 最終收斂到 workflow 這個概念，卻始終沒有一個具體的軟體抽象來承載它；而 Gray 在 2006 年寄望能簡化多核心錯誤處理的 transactional memory，雖有進展，但如 Bernstein 在十五年後所寫，困難的問題依然存在。</span></li>
+            <li><span>論文自承：Paxos Commit 最激進的最佳化，也就是讓每個 RM 在持久化交易更新後自發送出 Prepared，在 RM 不知道交易已經結束時並不安全，因為它可能在宣告 Prepared、甚至交易提交之後，才收到該交易的下一筆更新。此外 two-phase commit 與 Paxos Commit 都假設參與者不會有 Byzantine 行為，會遵守協定且不遺失已持久化的狀態。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>它後來變成什麼 <em>— 繼承這個想法的系統</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">多粒度鎖定成了幾乎每一套 SQL 資料庫系統的標準配備，而 degrees of consistency 則被改寫成 ANSI SQL-92 的隔離等級，Read Committed 與 Repeatable Read 的名字就是這樣來的。1995 年的批判論文改寫了該標準的名聲，也開啟了一條研究路線，最終在 2008 年由 Cahill、Rohm 與 Fekete 提出 serializable snapshot isolation，PostgreSQL 便以它實作 SERIALIZABLE 等級；相對地 Oracle 至今仍把純粹的 snapshot isolation 標示為 SERIALIZABLE，正是那篇論文預言的混淆。1981 年提出的 compensating transaction 在 Garcia-Molina 與 Salem 手中成為 sagas，如今是 workflow 引擎與微服務編排器的失效模型；ACTA 框架的 commit-abort dependency 則負責 workflow 內部步驟的順序約束。Gray 堅持交易應該進入程式語言，催生了 Barbara Liskov 的 Argus，以及很久之後的 transactional memory。Paxos Commit 把「每個 resource manager 進入 prepared 狀態」當作獨立共識問題的行程結構，是 MDCC、Replicated Commit、Carousel、TAPIR 的 inconsistent replication、Ocean Vista 與 Cornus 的直系祖先，也是 Google Spanner 在正式環境中以 Paxos 群組承載 two-phase commit 的思路來源。而在這一切背後，Gray 與 Reuter 1993 年的《Transaction Processing: Concepts and Techniques》至今仍是實作者動手打造這些機制時會翻開的那本書。</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>論文原文 <em>— 逐字引用</em></h2>
+    <blockquote class="quote">
+        <p>“With his many collaborators, Jim created transactions as one of the foundational abstractions of software.”</p>
+        <footer>Introduction（前言）</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“This arises because T2 is a phantom row, i.e., it comes and goes like a ghost.”</p>
+        <footer>第 1 篇論文</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“The insight in Paxos Commit is that these two consensus rounds can be combined into one by reaching consensus on the prepare decision rather than the commit decision.”</p>
+        <footer>第 8 篇論文</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>術語 <em>— 依本篇論文的用法</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Two-phase locking</dt><dd>一套包含三條規則的鎖定紀律：存取每個 entity 前先取鎖、存取完成後才放鎖、釋放任何一把鎖之前先取得所有需要的鎖。遵守它就能讓執行等價於這些交易的某個序列執行。</dd></div>
+        <div class="term"><dt>Serializability</dt><dd>並行執行的正確性目標：其效果必須與這些交易的某個非交錯序列執行相同。由於每筆交易單獨執行時就會保持一致性，serializable 的執行自然也保持一致性。</dd></div>
+        <div class="term"><dt>Phantom 問題</dt><dd>在一筆依欄位值取回紀錄的交易的兩次操作之間，某一列忽然出現或消失，即使雙方都遵守 two-phase locking 仍破壞 serializability。解法是把該次取回真正查詢過的資料項也鎖住，例如索引項目或 end-of-table 標記。</dd></div>
+        <div class="term"><dt>Predicate lock</dt><dd>以欄位值上的述詞（例如 Location = &#x27;Napa&#x27;）而非以識別碼來指涉一組紀錄的鎖。要授予這種鎖，必須先確認同一張表上沒有其他交易持有與之互相可滿足的 predicate lock。</dd></div>
+        <div class="term"><dt>Intention lock</dt><dd>設在粗粒度 entity 上的弱鎖（IS 或 IX），用來警告其他交易：持有者在其後代上持有或將持有細粒度的 S 或 X 鎖。同一 entity 上 IS 與 X 衝突、IX 與 S 及 X 皆衝突；SIX 則結合了對該 entity 的共享存取與對後代上 X 鎖的權利。</dd></div>
+        <div class="term"><dt>Degrees of consistency</dt><dd>Gray 提出的四級鎖定協定階層，差別在於鎖的持有時間：degree 0 只在更新期間持有 X 鎖，degree 1 持有到提交，degree 2 再加上短期讀鎖，degree 3 再把讀鎖延長因而符合 two-phase locking。這些就是 SQL 後來所稱的隔離等級。</dd></div>
+        <div class="term"><dt>Compensating transaction</dt><dd>在某筆交易已經提交之後，另外執行一筆用來改變其效果的交易，因為提交等於放棄了丟棄更新的權利。1981 年的論文似乎是最早引入這個概念的文獻，後來由 sagas 進一步一般化。</dd></div>
+        <div class="term"><dt>Snapshot isolation</dt><dd>一種多版本協定：交易讀取每個 entity 中提交時間戳不大於自身起始時間戳的最大版本，提交時若它寫過的任一 entity 曾被更晚提交的交易更新過就 abort，此即 first-writer-wins 規則。它禁掉了 ANSI 三種現象，卻仍容許非 serializable 的執行。</dd></div>
+        <div class="term"><dt>Paxos Commit</dt><dd>一種 atomic commit 協定：每個 resource manager 是否進入 prepared 狀態，交由它自己在一組 acceptor 上執行的 Paxos instance 決定，而這些 acceptor 取代了備援 transaction manager 的角色。改成對 prepare 而非 commit 達成共識，就把 three-phase commit 的兩輪共識併成一輪，省下一個訊息延遲。</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>在時間軸上的位置 <em>— 這篇論文在整段故事中的座標</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>年份</b><span>1970 年代末–1980 年代</span></div>
+            <div class="tl-row"><b>里程碑</b><span>交易處理理論與 ACID 系統</span></div>
+            <div class="tl-row"><b>解決的問題</b><span>並行使用者與系統當機讓資料庫更新充滿風險：部分寫入、遺失更新、dirty read 與不一致狀態屢見不鮮。</span></div>
+            <div class="tl-row"><b>解決方式</b><span>交易處理理論將 atomicity、consistency、isolation、durability，以及 commit 協定、鎖定與復原機制形式化。</span></div>
+            <div class="tl-row"><b>重要性</b><span>為企業 OLTP、銀行、訂位、庫存等任務關鍵系統建立了正確性的理論基礎。</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 8: Transactions</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">在時間軸上查看</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="上一篇 / 下一篇">
+    <a class="prev" href="transaction-concept.html"><b>← 上一篇</b><span>The Transaction Concept: Virtues and Limitations</span></a>
+    <a class="next" href="postgres.html"><b>下一篇 →</b><span>Looking Back at Postgres（回顧 Postgres）</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>本頁內容</h2>
+        <ul class="toc">
+            <li><a href="#tldr">一口氣講完</a></li>
+            <li><a href="#context">在這篇論文之前</a></li>
+            <li><a href="#problem">問題</a></li>
+            <li><a href="#ideas">核心概念</a></li>
+            <li><a href="#mechanics">運作方式</a></li>
+            <li><a href="#evidence">論文證明了什麼</a></li>
+            <li><a href="#limits">限制與取捨</a></li>
+            <li><a href="#legacy">它後來變成什麼</a></li>
+            <li><a href="#quotes">論文原文</a></li>
+            <li><a href="#terms">術語</a></li>
+            <li><a href="#timeline">在時間軸上的位置</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>其他連結</h2>
+        <div class="side-links">
+            <a class="ext" href="https://arxiv.org/pdf/2310.04601" target="_blank" rel="noopener noreferrer">閱讀原始論文 PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">時間軸</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>為 <strong>Data System School</strong> 精煉自原始論文。每一頁都是完整讀過原始 PDF 之後才動筆；有疑義時，一律以連結的 PDF 原文為準。與<a href="https://datasystem.school/data-system-timeline/zh/index.html">資料系統發展時間軸</a>互為姊妹站。</p>
+        <p>本站以 MIT 授權釋出。論文內文與圖表之著作權仍屬原作者及出版單位所有。</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

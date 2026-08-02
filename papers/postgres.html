@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="A retrospective on Berkeley Postgres, showing how one extensible object-relational design seeded PostgreSQL and a generation of database systems." />
+<meta property="og:title" content="Looking Back at Postgres — Papers Distilled" />
+<meta property="og:description" content="A retrospective on Berkeley Postgres, showing how one extensible object-relational design seeded PostgreSQL and a generation of database systems." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/postgres.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Looking Back at Postgres — Papers Distilled" />
+<meta name="twitter:description" content="A retrospective on Berkeley Postgres, showing how one extensible object-relational design seeded PostgreSQL and a generation of database systems." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>Looking Back at Postgres — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/postgres.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/postgres.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/postgres.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/postgres.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-1">1980s–1990s</a>
+        <span class="sep">/</span>
+        <span>POSTGRES</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Extensible DBMS</span>
+        <h1>Looking Back at Postgres</h1>
+        <p class="one-liner">A retrospective on Berkeley Postgres, showing how one extensible object-relational design seeded PostgreSQL and a generation of database systems.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>Joseph M. Hellerstein, UC Berkeley</span></span>
+            <span class="fact"><b>Venue</b><span>arXiv:1901.01973, January 2019; solicited for Michael Stonebraker&#x27;s Turing Award book, Making Databases Work (Morgan &amp; Claypool, 2019)</span></span>
+            <span class="fact"><b>Year</b><span>1986 onward</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://arxiv.org/pdf/1901.01973" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/postgres.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/postgres.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">This is Joseph Hellerstein&#x27;s recollection of the UC Berkeley Postgres project that Michael Stonebraker led from the mid-1980s to the mid-1990s. Postgres set out to be a one-size-fits-all database that kept tables and declarative queries but made almost every layer extensible: user-defined abstract data types and functions, complex nested columns, pluggable access methods, an active rules system, a no-overwrite storage engine that treats the log as the data, and parallel query optimization. The article walks through each of those bets and says plainly which survived and which were later ripped out. Two students replaced the Postquel language with SQL to produce Postgres95, an outside volunteer community adopted the code as PostgreSQL, and that same architecture now underlies the fourth most popular database in the world plus over $2.6 billion of acquisitions. The central claim is that Postgres beat Fred Brooks&#x27;s second-system effect precisely because extensibility, not feature discipline, was the architectural core.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>Stonebraker had already succeeded with the Ingres research project at Berkeley and with RTI, the startup he founded on it, so Postgres was explicitly Post-Ingres: take what Ingres could do and go beyond. In the early 1980s his group was being pulled toward Computer-Aided Design tools for the microelectronics industry, which needed polygons, rectangles, text strings, efficient spatial searching, complex integrity constraints, and design hierarchies with multiple representations of the same physical construction. That pressure produced Antonin Guttman&#x27;s R-trees and ADT-Ingres, a prototype that bolted abstract data types onto Ingres and even allowed a Quel query to serve as a column type. Meanwhile commercial vendors were differentiating themselves by investing heavily in highly optimized write-ahead logging and transaction throughput, and the AI community&#x27;s enthusiasm for rule-based expert systems was at its tail end. Postgres was designed against all of these currents at once, and did not follow any of them.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>Microelectronics CAD tools needed new data types such as polygons, rectangles and text strings, efficient spatial searching, complex integrity constraints, and design hierarchies with multiple representations of the same physical construction, none of which fit the flat rows and columns of Codd&#x27;s relational model.</span></li>
+            <li><span>Relational modeling doctrine required nested data, such as a purchase order with its products, quantities and prices, to be shredded into flat entity and relationship tables, which is unnatural for an application like a CAD circuit layout engine where updates are rare.</span></li>
+            <li><span>Code that interprets an application-specific type had to live above the DBMS, so the system was forced to pull data to code rather than push code to data, at significant performance cost.</span></li>
+            <li><span>B-trees and related structures support only equality lookups and one-dimensional range queries, and inventing a better index such as the R-tree does not by itself solve the end-to-end problem of teaching the optimizer, the storage layer, and the logging and recovery system about it.</span></li>
+            <li><span>Textbook optimizers pushed selections below joins and ordered them arbitrarily, an assumption that breaks once a selection contains an expensive user-defined function that may even belong above a join.</span></li>
+            <li><span>The write-ahead logging schemes pioneered at IBM and Tandem were, in Stonebraker&#x27;s view, too complicated to rely on for functionality that would only be exercised in rare, critical scenarios after a crash.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Object-Relational, not object-oriented</h3><p>Rather than making programming-language objects persistent, as the OODB vendors proposed for the impedance mismatch, Postgres retained tables as its outermost data type and declarative queries as the interface, then allowed columns to hold complex types: nested tuples or tables, and in one esoteric form a column defined declaratively as a query, Quel as a data type. This works because the relational model never actually demanded scalar columns; Codd&#x27;s model admits any atomic type with predicates, so extending the type system cost modest changes to the metadata catalog rather than a new architecture. Stonebraker branded the result Object-Relational and sidestepped the OODB workload as a zero-billion-dollar market. Today essentially all commercial relational systems are object-relational, and PostgreSQL absorbed XML and JSON without any significant rearchitecting.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>User-defined types and functions in the catalog</h3><p>Postgres was the pioneering database system to support, in a comprehensive way, opaque abstract data types that are stored in the database but not interpreted by the core engine, together with user-defined functions and user-defined aggregates that queries can invoke over them. The payoff is the classic one of pushing code to data instead of pulling data to code, and the reason it is cheap is that query syntax, semantics and system architecture all stay the same: only the relational metadata catalog and a mechanism to invoke foreign code are added. Postgres was ahead of its time on the downside too, since the security implications of uploading unsafe code into a server were not an active concern in database research then, and Oracle&#x27;s negative marketing about Informix running unprotected user-defined C code did real commercial damage. The paper argues MapReduce is a re-realization of this same idea, Postgres software engineering combined with Gamma and Teradata parallelism.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Extensible access methods</h3><p>Postgres let a new index structure be registered through an abstract description, so an R-tree could be added without patching the engine, and taught the optimizer to recognize an abstract selection predicate, a range selection for example, and match it to that abstractly described access method. This is why extensibility here is architectural rather than local: the change reaches from the optimizer down through the storage layer to logging and recovery. The design survived intact. PostgreSQL still ships B-tree, GiST, SP-GiST and Gin indexes through this framework, with GiST powering the PostGIS geographic information system and Gin powering PostgreSQL&#x27;s internal text indexing.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Optimizing expensive predicates</h3><p>Once selections can contain arbitrarily expensive user-defined functions, the classic rule of pushing every selection below every join becomes wrong: the order in which UDFs execute can be critical, and a sufficiently time-consuming predicate may belong after a join, which is selection pullup. Postgres was the first DBMS to capture the costs and selectivities of UDFs in the database catalog, which is what makes the decision computable at all. The optimizer computed an optimal ordering of selections and then an optimal interleaving of those selections along the branches of each join tree considered during plan search, preserving the textbook System R dynamic-programming architecture at the price of a small additional sorting cost.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Rules as a database feature</h3><p>Instead of following the theoretical branch of rule programming into Datalog, which Stonebraker openly disliked, Postgres pursued the pragmatic branch that became Active Databases and database triggers. Eric Hanson&#x27;s and Spyros Potamianos&#x27;s work produced PRS2, which deliberately kept two implementations: rules as query rewrites, in the spirit of the view rewriting Stonebraker had pioneered in Ingres, and rules as row-level conditions checked using locks inside the database. Neither scheme was declared the winner and the released system kept both. The per-statement and per-row trigger distinction still present in PostgreSQL descends directly from that unresolved choice.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>No-overwrite storage: the log is the data</h3><p>Stonebraker refused to implement another write-ahead log and instead unified primary storage and historical logging into a single, simple disk-based representation: each record is a linked list of versions stamped with transaction IDs, and the only additional metadata required is a list of committed transaction IDs and wall-clock times. Recovery becomes enormously simpler because there is no translating from a log representation back into a primary representation; the committed versions already sit where the data lives. The same structure yields time travel for free, since a query can run as of some wall-clock time and see exactly the versions committed then. The 1991 design added the use of non-volatile memory to hold commit status.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>The Wei Hong Optimizer</h3><p>Parallelism in principle blows up the plan space by multiplying every traditional choice, data access, join algorithm and join order, against every possible way of parallelizing that choice. XPRS cut the problem in two: run a traditional single-node optimizer in the style of System R, then parallelize the resulting plan by scheduling the degree of parallelism and the placement of each operator based on data layouts and system configuration. The approach is heuristic and can miss plans an integrated search would find, but it makes parallelism an additive cost to traditional query optimization rather than a multiplicative one, and it became the standard approach for many parallel query optimizers in industry.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Registering a type in the catalog</h3><p>A programmer defines an abstract data type by supplying the functions that convert it in and out plus the user-defined functions and operators that act on it, and these registrations live in the relational metadata catalog next to the built-in types. The executor reaches this foreign code through a general invocation mechanism, so an ADT column stays opaque to the engine, which stores bytes it never interprets. Postgres additionally records each user-defined function&#x27;s cost and selectivity in the catalog, data the optimizer reads later. Because everything hangs off the catalog, adding a type requires no change to the parser, the plan representation or the storage format.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Plugging in an access method</h3><p>An access method such as an R-tree is registered abstractly, described by the predicates it can answer rather than by its internals. During optimization the planner examines a selection predicate abstractly, recognizing for instance a range selection, and matches it against the registered access methods that claim to serve that kind of predicate, so a new index becomes usable by the optimizer without optimizer surgery. The gap in the original effort was concurrency control: without a unidimensional ordering on keys, B-tree-style locking is inapplicable, and the project largely set the question aside. Marcel Kornacker&#x27;s later thesis work supplied templated concurrency and recovery for exactly this interface in GiST.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Placing expensive selections in the plan</h3><p>The optimizer first derives an optimal ordering of the query&#x27;s selection predicates from their catalogued costs and selectivities, producing one ranked sequence. It then interleaves that sequence along the branches of each join tree that the System R dynamic-programming search enumerates, which is what allows a predicate to be evaluated after a join when its cost warrants it. Because the ordering is computed once and reused across the enumerated trees, the extra work is a small sorting cost rather than an explosion of the search space. The feature reached Illustra, but was disabled in the PostgreSQL source trees early on, largely because there were no compelling expensive-UDF use cases at the time.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>PRS2: two rule engines side by side</h3><p>In the rewrite path, a rule of the form on condition then action is recast as on query then rewrite to a modified query and execute it instead, reusing the machinery Stonebraker had built for view rewriting in Ingres, so that appending a row to one table can become an entirely different update such as raising a salary by ten percent. In the physical path, conditions are checked at row level using locks placed inside the database; when such a lock is encountered the system does not wait as in traditional concurrency control, but executes the associated action. Both shipped in the released system. A surviving source comment from Postgres 3.1, circa 1991, warning hackers away from the tuple level rule system records just how treacherous the row-level path was to maintain.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Versioned, no-overwrite tuples</h3><p>An update never overwrites a record; it appends a new version into that record&#x27;s linked list of versions, stamped with the writing transaction&#x27;s ID. Visibility is resolved against the list of committed transaction IDs, and the accompanying wall-clock times let a query ask for the state as of a given moment, which is exactly how time travel is implemented. Because committed data already sits in its final place, crash recovery has no pass that translates log records back into primary storage. The costs are that superseded versions accumulate and demand expensive background reorganization, and that transactional replication by log shipping, which the vendors built once their write-ahead logs worked well, would be difficult in this scheme.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Parallelizing a finished plan</h3><p>XPRS runs the ordinary sequential optimizer to completion, yielding a single best single-node plan, and only then performs a parallelization pass over that plan tree. The pass assigns each operator a degree of parallelism and a placement, decided from the physical layout of the data and the configuration of the shared-memory machine. Nothing in the search phase itself changes, so the total plan space remains the sequential one plus a post-pass, which is precisely what keeps the cost additive rather than multiplicative.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Reaching down to tertiary storage</h3><p>Project Sequoia required up to 100 terabytes of digital satellite imagery, far more than could reasonably be stored on magnetic disks at the time, so Sunita Sarawagi&#x27;s thesis work extended the stack down to robotic jukeboxes of optical disks and tapes. Large multidimensional arrays are broken into chunks, chunks that are fetched together are stored together, and chunks are replicated so that a given chunk has multiple physical neighbors. Disk is then treated as a cache for tertiary storage, and both query optimization and query scheduling must account for the long load times of tertiary storage and the value of hits in the disk cache, changing both the plan chosen and the time at which it is scheduled to execute. A companion effort, Mike Olson&#x27;s Inversion file system, put a UNIX filesystem abstraction above the RDBMS; Stonebraker called it a straightforward exercise, and it proved neither straightforward nor durable.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>This is a recollection rather than an experimental paper, so its headline measure is adoption: PostgreSQL is reported as the most popular independent open-source database system in the world and the fourth most popular database system overall, behind Oracle, MySQL and MS SQL Server, and was the fastest-growing database system in the world in both 2017 and 2018.</span></li>
+            <li><span>Summing the acquisitions of Postgres-derived companies gives over $2.6 billion in real transaction dollars: Illustra to Informix in 1997 at an estimated $400M, Netezza to IBM valued at $1.7B, Greenplum to EMC at an estimated $300M, and Aster Data to Teradata at $263M, with ParAccel going to Actian for an undisclosed and therefore immaterial amount.</span></li>
+            <li><span>Architectural durability is the paper&#x27;s other measurement: after 25 years, PostgreSQL&#x27;s source directory structure, process structure and data structures remain close enough to the Postgres 3.1 release of about 1991 that a developer familiar with the current source would have little trouble wandering through the old code.</span></li>
+            <li><span>The extensible access method layer is still load-bearing in production, since PostgreSQL ships B-tree, GiST, SP-GiST and Gin indexes through it, with GiST supporting the PostGIS geographic information system and Gin supporting PostgreSQL&#x27;s internal text indexing.</span></li>
+            <li><span>Postgres was the first DBMS to capture the costs and selectivities of user-defined functions in the database catalog, and the resulting expensive-predicate optimizer preserved the textbook System R dynamic-programming architecture at the cost of only a small additional sort to order the selections properly.</span></li>
+            <li><span>The two-phase parallel optimization of XPRS became the standard approach for many of the parallel query optimizers in industry, and the Postgres-based startups Greenplum and Aster showed around 2007 that parallelizing Postgres produced something much higher-function and more practical than MapReduce for most customers.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>Conceded: the Postgres storage system never excelled on performance, and versioning and time travel were removed from PostgreSQL over time and replaced by write-ahead logging, while transactional replication based on log shipping, an obvious follow-on once vendors had write-ahead logs working, would have been difficult in the Postgres scheme.</span></li>
+            <li><span>Conceded in a footnote and sharpened by hindsight: PostgreSQL is still not particularly fast for transaction processing, because it kept much of the Postgres tuple storage overhead in order to provide multiversion concurrency control, something that was never a goal of the Berkeley project, so it emulates Oracle&#x27;s snapshot isolation with a fair bit of extra I/O while supporting neither time travel nor simple recovery.</span></li>
+            <li><span>Conceded: concurrency control was much less of a focus in the original extensible access method work, because the lack of a unidimensional ordering on keys makes B-tree-style locking inapplicable; the difficult concurrency and recovery problems were only solved later by Kornacker&#x27;s templated approach for GiST.</span></li>
+            <li><span>Conceded: neither the query-rewrite nor the row-level locking scheme could be declared a winner for rules, all the rules code was eventually scrapped and rewritten in PostgreSQL, and triggers are used sparingly in practice because interactions within a pile of rules become untenably confusing as the rule set grows and triggers remain relatively time-consuming.</span></li>
+            <li><span>Exposed by later work: PostgreSQL&#x27;s key limitation is that it does not scale out to a parallel, shared-nothing architecture, which every major commercial fork had to add for itself, and the author regrets that this was not done in true open source in the early 2000s; likewise the Fast Path API made Postgres moderately performant on academic OODB benchmarks without ever addressing the impedance mismatch, and the Inversion file system did not survive in practice.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">PostgreSQL is the direct descendant: Andrew Yu and Jolly Chen swapped Postquel for an extensible variant of SQL to produce Postgres95, a pick-up team of outside volunteers adopted the code as PostgreSQL and has shepherded it since 1995, and Heroku&#x27;s 2010 choice of it as a platform default pulled Ruby on Rails and Django along with it. The commercial line runs through Illustra, whose DataBlades became Informix Universal Server, then Netezza&#x27;s FPGA-based parallel warehouse, Greenplum&#x27;s shared-nothing fork with its Orca optimizer and MADlib machine-learning library, EnterpriseDB&#x27;s Oracle-compatibility edition, Aster Data&#x27;s SQL and MapReduce analytics, ParAccel, whose technology became AWS Redshift, and CitusDB, which since 2016 ships purely as PostgreSQL extensions. The extensibility architecture itself became the industry norm: all the major vendors now execute user-defined functions in the server, essentially all commercial relational systems are object-relational, and triggers are part of the SQL standard. Ideas the paper argues arrived too early keep returning under new names, since MapReduce and the Big Data stacks are user-defined code hosted in a query framework, XQuery and today&#x27;s JSON query languages recapitulate Postquel&#x27;s complex objects, and materialized view maintenance, complex event processing and stream queries all extend the rules work. Even the side bets left descendants: GiST grew out of the extensible access method interface and now powers PostGIS, while Margo Seltzer&#x27;s BerkeleyDB, written at Berkeley alongside Postgres, presaged the distributed key-value stores Dynamo, MongoDB and Cassandra.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“Postgres was Michael Stonebraker&#x27;s most ambitious project — his grand effort to build a one-size-fits-all database system.”</p>
+        <footer>§1 Opening</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“At base, the idea was to keep each record in the database in a linked list of versions stamped with transaction IDs—in some sense, this is &quot;the log as data&quot; or &quot;the data as a log,&quot; depending on your point of view.”</p>
+        <footer>§2.3</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“Postgres was designed for extensibility, and that design was sound. With extensibility as an architectural core, it is possible to be creative and stop worrying so much about discipline: you can try many extensions and let the strong succeed.”</p>
+        <footer>§4 Lessons</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Object-Relational</dt><dd>Stonebraker&#x27;s branding for extending the relational data model and declarative query language with object-oriented features such as user-defined types, functions and nested columns, rather than making programming-language objects persistent as the OODB camp proposed.</dd></div>
+        <div class="term"><dt>Abstract Data Type (ADT)</dt><dd>A user-supplied type that is stored in the database but not interpreted by the core database system; the engine knows only how to move it in and out and which registered functions operate on it.</dd></div>
+        <div class="term"><dt>User-Defined Function (UDF)</dt><dd>Application code registered with the system so that queries can invoke it over ADT columns. Postgres also supported user-defined aggregates and was the first DBMS to record each function&#x27;s cost and selectivity in the catalog.</dd></div>
+        <div class="term"><dt>Complex object</dt><dd>A column whose value is itself nested, a tuple or a table, and in the ADT-Ingres lineage even a stored Quel query used as a data type, so that non-first-normal-form data can live inside an ordinary relational table.</dd></div>
+        <div class="term"><dt>Extensible access method</dt><dd>An index structure registered with the system through an abstract description of the predicates it answers, so the optimizer can match abstract selection predicates to it. R-trees were the driving example and GiST the later generalization.</dd></div>
+        <div class="term"><dt>No-overwrite storage</dt><dd>The Postgres storage discipline in which an update appends a new tuple version onto a per-record version chain stamped with a transaction ID rather than modifying data in place, making the primary data and the historical log one and the same structure.</dd></div>
+        <div class="term"><dt>Time travel</dt><dd>Running a query as of some past wall-clock time, answered by consulting the list of committed transaction IDs and their timestamps to select the tuple versions that were committed at that moment.</dd></div>
+        <div class="term"><dt>Fast Path</dt><dd>A C or C++ API exposing the storage internals of the database directly, added so that Postgres could bypass query parsing and optimization and compete with OODB products on their own benchmarks.</dd></div>
+        <div class="term"><dt>The Wei Hong Optimizer</dt><dd>Stonebraker&#x27;s name for the XPRS scheme of optimizing a query as though for a single node, then parallelizing that finished plan by scheduling each operator&#x27;s degree of parallelism and placement.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>1986 onward</span></div>
+            <div class="tl-row"><b>Milestone</b><span>POSTGRES</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>First-generation relational systems had rigid scalar types and limited support for complex application-specific objects and operators.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>POSTGRES introduced object-relational extensibility, user-defined types/operators, and rules.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Became the intellectual ancestor of PostgreSQL and influenced extensible database architecture.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 3: Data Models</span> <span class="badge badge-quiet">Ch. 4: Storage &amp; Retrieval</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="transaction-survey.html"><b>← Previous paper</b><span>Eight Transaction Papers by Jim Gray</span></a>
+    <a class="next" href="gamma.html"><b>Next paper →</b><span>GAMMA - A High Performance Dataflow Database Machine</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://arxiv.org/pdf/1901.01973" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

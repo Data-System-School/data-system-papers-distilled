@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="以重疊的排序投影、壓縮欄位與可更新寫入儲存打造的讀取最佳化欄式資料庫，並以 snapshot isolation 取代查詢鎖定。" />
+<meta property="og:title" content="C-Store: A Column-oriented DBMS — 論文精煉" />
+<meta property="og:description" content="以重疊的排序投影、壓縮欄位與可更新寫入儲存打造的讀取最佳化欄式資料庫，並以 snapshot isolation 取代查詢鎖定。" />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/zh/papers/cstore.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="C-Store: A Column-oriented DBMS — 論文精煉" />
+<meta name="twitter:description" content="以重疊的排序投影、壓縮欄位與可更新寫入儲存打造的讀取最佳化欄式資料庫，並以 snapshot isolation 取代查詢鎖定。" />
+<link rel="icon" type="image/svg+xml" href="../../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../../styles.css" />
+<title>C-Store: A Column-oriented DBMS — 論文精煉</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/zh/papers/cstore.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/cstore.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/cstore.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/cstore.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">跳至主要內容</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">論文精煉</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-2">2000s</a>
+        <span class="sep">/</span>
+        <span>C-Store 與 Vertica 一系的欄式儲存</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">論文精煉 · Data warehouse / OLAP</span>
+        <h1>C-Store: A Column-oriented DBMS</h1>
+        <p class="one-liner">以重疊的排序投影、壓縮欄位與可更新寫入儲存打造的讀取最佳化欄式資料庫，並以 snapshot isolation 取代查詢鎖定。</p>
+        <div class="paper-facts">
+            <span class="fact"><b>作者</b><span>Mike Stonebraker、Daniel J. Abadi、Adam Batkin、Xuedong Chen 等（MIT CSAIL、Brandeis University、UMass Boston、Brown University）</span></span>
+            <span class="fact"><b>發表於</b><span>VLDB 2005（第 31 屆 VLDB Conference，Trondheim, Norway）</span></span>
+            <span class="fact"><b>年份</b><span>2005</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://db.csail.mit.edu/projects/cstore/vldb.pdf" target="_blank" rel="noopener noreferrer">閱讀原始論文 PDF</a>
+            <a class="btn" href="../index.html">所有論文</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/cstore.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/cstore.html">
+                    <option value="en">English</option>
+                    <option value="zh" selected>繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>一口氣講完 <em>— 整篇論文的濃縮</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">C-Store 是一套讀取最佳化的關聯式資料庫，其前提是 CPU 週期充裕而磁碟頻寬稀缺。它不儲存資料表加索引，只儲存 projection：一組組互相重疊的欄位集合，每組依自己的 sort key 排序，再水平切成 segment，並依欄位的排序方式與相異值數量挑選編碼進行大幅壓縮。更新先寫入以 B-tree 為底、體積很小的 Writeable Store，再由 LSM 風格的 tuple mover 批次搬進龐大的 Read-optimized Store；唯讀查詢則以 epoch 時間戳在 snapshot isolation 下執行，完全不設鎖。跨不同排序的 projection 重建完整資料列，靠的是 storage key 與 join index，而同一份冗餘也在 shared-nothing 叢集上提供 K-safety。在七道 TPC-H 風格查詢上，C-Store 平均比商用 row store 快 164 倍、比商用欄式產品快 21 倍，而且佔用的磁碟空間還更少。</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>在這篇論文之前 <em>— 它所降落的世界</em></h2>
+    <div class="panel panel-tint-neutral"><p>2005 年，各大資料庫廠商清一色是記錄導向的儲存引擎：一筆 tuple 的各欄位連續擺放，一次磁碟寫入就能把整筆記錄推出去，上面再掛 B-tree 的 primary 與 secondary 索引。這種配置是寫入最佳化的，對 OLTP 極為稱職；但資料倉儲與其他讀取為主的系統（CRM、電子圖書目錄、各式臨機查詢系統）是週期性大量載入，接著長時間對超大表只掃描少數幾個欄位。市場上其實已有欄式產品，例如 Sybase IQ、Addamark 與 KDB，但它們通常把欄位維持在 entry sequence 順序，讓附加寫入很便宜，代價是這個順序幾乎不適合任何查詢。像 Walmart 這樣的倉儲營運者早已保留兩份資料副本，因為在 terabyte 等級資料上跑日誌復原的成本高得離譜；OLAP 廠商則仰賴預先計算的 data cube 與物化視圖，而那只有在查詢集合事先已知時才划算。C-Store 針對的正是它們無法處理的情境：在 shared-nothing 的商用叢集上，對無法事先預期的臨機查詢，同時還要支援線上更新。</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>問題 <em>— 當時真正壞掉的地方</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>row store 就算查詢只碰到少數幾個欄位，也必須把整筆 tuple 的所有欄位讀進來，於是倉儲掃描燒掉的是機器裡最稀缺的資源：磁碟頻寬，而不是 CPU。</span></li>
+            <li><span>傳統引擎會把欄位補齊到 byte 或 word 邊界，並以原生格式存放數值；在 CPU 昂貴的年代這很合理，但如今 CPU 變快的速度遠高於磁碟頻寬成長的速度，這種做法只是在浪費頻寬。</span></li>
+            <li><span>B-tree 的 primary 與 secondary 索引在寫入最佳化的 OLTP 環境中很有效，但在讀取最佳化的世界表現不佳；那裡更有利的是 bitmap 索引、cross-table 索引與物化視圖。</span></li>
+            <li><span>既有欄式系統如 KDB 與 Addamark 把欄位維持在 entry sequence 順序，插入雖便宜，檢索結構卻遠非最佳；反過來若把欄位存成非 entry sequence 的順序，插入又會變得極度困難且昂貴。</span></li>
+            <li><span>大量讀取集合龐大的臨機查詢，與數量較少、只涉及少數記錄的 OLTP 更新交易混跑，若採用傳統動態鎖定，將產生嚴重的讀寫衝突、阻塞與死結。</span></li>
+            <li><span>在 terabyte 級倉儲上以日誌處理進行復原的代價高到不可行；而數十到數百節點的叢集也無法靠人工調校，因為合格的 DBA 根本不夠用。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>核心概念 <em>— 主要貢獻，以及它們為何成立</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>以 projection 取代資料表與索引</h3><p>C-Store 完全不儲存 base table，唯一的實體物件就是 projection：每個 projection 以某張邏輯表為 anchor，包含該表的一個或多個欄位，並可沿著一連串 n:1（外鍵）關係，把其他表的欄位一併拉進來。projection 保留重複列，因此列數與 anchor table 完全相同；它以欄為單位儲存，而其中每個欄位都依同一個 sort key 所定義的順序排列。因為 projection 本身就是排好序的物化結果，而不是無序堆積再外掛索引，對 sort key 的述詞就變成範圍掃描，相鄰數值也變得極易壓縮。所選的 projection 集合必須是 covering 的：每張表的每個欄位至少出現在一個 projection 中，任何 SQL 查詢才回答得出來。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>一份冗餘，兩種回報</h3><p>同一個欄位可以出現在多個 projection 中，且在每個裡的排序方式不同，這是刻意背離 row store「每張表只有一份實體副本」的紀律。這份冗餘先換來可用性：管理者要求 K-safety 時，projection 與 join index 的配置必須保證任意 K 個節點失效後，仍存在一組 covering 的 projection 能映射到共同排序。它同時換來效能，因為最佳化器最主要的決策就是這個查詢該從哪個 projection 回答，而排序方式吻合的 projection 可以省掉排序、少讀資料。讓這份冗餘負擔得起的關鍵是積極壓縮：論文自己的評測 schema 有五個重疊 projection，佔用空間仍不到 row store 存放資料表加索引所需的一半。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>依排序與基數選擇編碼</h3><p>RS 的每個欄位都以四種編碼之一壓縮，選擇依據兩項性質：這個欄位是依自身數值排序（self-order），還是依同一 projection 中其他欄位排序（foreign-order）；以及它含有多少相異值。排序正是製造出壓縮所需冗餘的來源，因此讓 projection 對查詢變快的那個決定，同時也讓它在磁碟上變小；兩個設計槓桿彼此加成而非互相牽制。這正是同時支援多種排序的理由：夠積極的編碼讓額外的排序順序不至於造成空間爆炸。每種編碼都在編碼後的物件上維護 densepack 的 B-tree，壓縮因此不會犧牲可搜尋性。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>直接在壓縮資料上運算的執行器</h3><p>查詢執行器由十種節點型別組成，其運算元與結果是 projection、column 與 bitstring，而非資料列；運算子被寫成直接吃壓縮表示法，而不是先解壓再處理。Select 不會限縮輸入，而是產出一個 bitstring，之後再由 Mask 套用；BAnd、BOr、BNot 則負責合併 bitstring，讓述詞可以組合而完全不必物化 tuple。對 Type 2 欄位做 Select 時，即使該欄位並未依此值排序，也只需讀入符合述詞的那幾個 bitmap——這種執行計畫在 row 引擎中根本無從表達。論文明確指出：帶來效能優勢的關鍵是「能在壓縮資料上運算」，而不只是欄式配置本身。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>WS/RS 混合架構與 tuple mover</h3><p>把欄位維持在 entry sequence 以外的排序，會讓原地插入的代價高到無法接受，於是 C-Store 把儲存拆成兩個引擎：一個為高效能插入與更新而設計的小型 Writeable Store，以及一個只接受由 WS 批次搬入的龐大 Read-optimized Store。WS 實作與 RS 完全相同的邏輯設計——一樣的 projection、一樣的 sort key、一樣的 join index——因此只需要寫一套最佳化器；但它以未壓縮的 (value, storage key) 配對存在 B-tree 中，並預期大致常駐於記憶體。背景的 tuple mover 執行借自 LSM-tree 的 merge out：把有序的 WS 物件與 RS 大區塊合併，產生一份新的 RS，完成後再掛上。刪除只做標記，更新等於一次插入加一次刪除，最後全部由 tuple mover 掃進壓縮側。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>不用鎖、不用 redo、不用 PREPARE 的 snapshot isolation</h3><p>唯讀查詢以 historical mode 執行，取一個不晚於全系統 high water mark 的有效時間；在該時間點之前已無未提交交易，因此這類查詢完全不設任何鎖，也不會與更新流互相干擾。讀寫交易仍採嚴格兩階段鎖定，但日誌只寫 UNDO 記錄——REDO 由「從其他節點存活的 projection 複製狀態」取代——而分散式提交則完全省略 two-phase commit 的 PREPARE 階段。這之所以安全，唯一理由是 K-safety 保證資料另有副本：被通知提交卻在寫入任何持久資料前當機的節點，靠查詢其他 projection 重建自身狀態。換言之，C-Store 是拿 redo log 與 2PC 的一般性，去換那份為了可用性本來就已經付費的冗餘。</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>運作方式 <em>— 具體的機制</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>projection、sort key 與 segment</h3><p>projection 的寫法是欄位清單後接一條垂直線再接 sort key，例如 EMP2(dept, age, DEPT.floor | DEPT.floor)；tuple 依 key 欄位由左至右排序，而其中 K 個欄位各自成為一個資料結構。每個 projection 會水平切成一或多個 segment，帶有大於零的 segment identifier（Sid）；C-Store 只支援以 projection 的 sort key 做 value-based 分割，因此每個 segment 擁有一段 key range，而所有 range 恰好切分整個鍵空間。segment 也是叢集上的配置單位：同一個 segment 的所有欄位必須同址，join index 與其 sender segment 同址，每個 WS segment 則與涵蓋相同 key range 的 RS segment 同址。決定 projection、segment、sort key 與 join index 的組合，就是 C-Store 的實體設計問題，須在給定的訓練工作負載與空間預算 B 之下，由工具自動求解並滿足所需的 K-safety。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>storage key 與 join index</h3><p>在一個 segment 內，每個欄位的每個值都關聯到一個 storage key；同一 segment 中不同欄位若 storage key 相同，就屬於同一個邏輯列。在 RS 中，storage key 就是該記錄在 segment 內的序號，從不儲存而是按需計算；在 WS 中則明確存為整數，且大於任何 RS storage key，由節點本地計數器加上站台 id 產生，因此節點之間不必為了配發 key 而彼此同步。從 projection T1 到 T2 的 join index，是一組以 segment 為單位的表格，每列形如 (s: T2 中的 Sid, k: segment s 中的 storage key)，每個 tuple 一列；由於兩個 projection anchor 在同一張表，這永遠是一對一映射，等價於把 T1 的排序重排成 T2 的排序。要重建一張表，必須找到一條 join index 路徑，把每個欄位都帶到某個共同排序上；論文刻意把每個欄位放進多個 projection，就是為了少維護幾條 join index，因為兩端任一次修改都得同步更新它。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>RS 的四種編碼</h3><p>Type 1（self-order、相異值少）以三元組 (v, f, n) 序列表示，分別是數值、首次出現位置與出現次數，因此位置 12 到 18 的一串 4 就是 (4, 12, 7)；每個相異值一個三元組，並在 value 欄位上建 clustered B-tree。Type 2（foreign-order、相異值少）以 (v, b) 配對表示，b 是標記 v 出現位置的 bitmap，例如欄位 0,0,1,1,2,1,0,2,1 編成 (0, 110000100)、(1, 001101001) 與 (2, 000010010)；稀疏 bitmap 本身再做 run length encoding，並以 offset index B-tree 把位置映回數值。Type 3（self-order、相異值多）是以區塊為單位的差值編碼：每個 block 的第一筆是實際數值與其 storage key，之後每筆都是與前一筆的差，於是 1,4,7,7,8,12 變成 1,3,3,0,1,4。Type 4（foreign-order、相異值多）則不做編碼；由於 RS 沒有線上更新，上述 B-tree 都能 densepack、不留空隙，搭配 64 至 128K 的大磁碟區塊，樹高可壓在 2 層以內。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>WS：可更新的欄式儲存</h3><p>WS 同樣是欄式儲存，實作與 RS 完全相同的實體設計，但一律不壓縮，因為相對 RS 而言 WS 的體積被假設微不足道；WS 也以相同方式分割，因此 WS 與 RS 的 segment 是一對一對應。每個欄位是一組 (v, sk) 配對，放在以 storage key 為鍵的傳統 B-tree 中；此外每個 projection 還額外維護 (s, sk) 配對的 B-tree，鍵為 sort key 欄位，sk 是 sort key 值 s 首次出現的 storage key。因此以 sort key 搜尋時，先用後者找出感興趣的 storage key，再透過各欄位的 B-tree 取回該記錄的其餘欄位。一次插入會變成每個 projection 的每個欄位各一次實體插入，再加上 sort key 結構，全部共用同一個 storage key；這正是此設計建在 BerkeleyDB B-tree 之上、並仰賴超大緩衝池讓熱資料常駐記憶體的原因。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>snapshot isolation：epoch、HWM 與 LWM</h3><p>時間被切成粗粒度的 epoch，預期每個長達數秒以上，並指定一個節點擔任 timestamp authority（TA）。要推進 high water mark 時，TA 廣播 end of epoch 訊息；每個節點把 current epoch 由 e 增為 e+1，使新到的交易以時間戳 e+1 執行，接著等待所有在 epoch e 或更早開始的交易完成，再回覆 epoch complete；當 TA 收齊所有節點的回覆後，就把 HWM 設為 e 並廣播出去，之後唯讀交易即可讀取 epoch e 以前的資料，完全不必設鎖，且保證讀到的都是已提交資料。可見性是逐筆計算的，依據是記錄每筆 WS 記錄插入 epoch 的 insertion vector（IV），以及每筆記錄存放 0 或刪除 epoch 的 deleted record vector（DRV）；DRV 因為必須可更新而存在 WS，又因幾乎全是 0 而以 Type 2 bitmap 方式壓縮，至於 RS 則不需要 IV，因為 tuple mover 保證 RS 中沒有任何記錄是在 LWM 之後插入的。low water mark 則限定查詢能回溯多遠，避免支援一般 time travel 的沉重代價；epoch 編號也預計像 TCP 序號那樣，在沒有任何 DRV 仍指向舊值後回繞重用。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>tuple mover 與 merge-out 流程</h3><p>tuple mover 以背景工作的形式運行，尋找值得處理的 (RS, WS) segment 配對，每次對一組執行 merge-out 流程（MOP）。MOP 會找出所選 WS segment 中插入時間在 LWM 之前（含）的所有記錄，並一分為二：同樣在 LWM 之前（含）就被刪除的直接丟棄，因為使用者不可能查到它們存在的那段時間；其餘則搬進 RS。它會建立新的 segment RS&#x27;，讀入舊 RS segment 的欄位區塊，丟掉 DRV 值小於等於 LWM 的項目，再把 WS 的欄位值合併進來，邊合併邊寫入逐漸長大的 RS&#x27;；RS&#x27; 中最新的插入時間成為該 segment 新的 tlastmove，且必定小於等於 LWM。由於記錄在 RS&#x27; 中會取得新的 storage key，所有指向該 segment 的 join index 都必須維護；等 RS&#x27; 與其索引都完成後，系統才從 RS 切換到 RS&#x27; 並釋放舊空間——之所以採用 old-master/new-master 而非原地更新，是因為反正幾乎每個資料物件都會被搬動。</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>交易、提交與復原</h3><p>讀寫交易以嚴格兩階段鎖定設置讀寫鎖，各節點共同構成分散式鎖表，死結則以 timeout 偵測並中止其中一個交易來化解。日誌採 NO-FORCE、STEAL 政策，但只寫 UNDO 記錄，且如同 ARIES 採邏輯日誌，因為對 WS 的 B-tree 做實體日誌會產生太多筆記錄；rollback 就是反向掃描這份 UNDO 日誌。每個交易都有一個 master，負責把工作分派到各節點並決定最終結果；收到 COMMIT 後，它等所有 worker 完成未竟動作，再直接送出 commit 或 abort，中間沒有 PREPARE 階段，因此某個節點有可能被通知提交後，卻在任何更新或日誌落到穩定儲存前就當機。復原分三種情況：沒有資料遺失的節點，只需把別處排隊的更新往前套用；RS 與 WS 同時全毀的災難性故障，只能從其他 projection 與 join index 重建；最常見的則是 WS 損壞但 RS 完好，此時該節點對遠端 projection 發出復原查詢，取回 insertion_epoch 大於本地 tlastmove 且小於等於 HWM、deletion_epoch 為 0 或大於等於 LWM 的 tuple，最後再套用排隊中的更新。</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>論文證明了什麼 <em>— 量測數據與證明</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>評測使用簡化版的 TPC-H scale 10：lineitem、orders 與 customer 三張表只保留 INTEGER 與 CHAR(1) 欄位，共 60,000,000 筆 line item、約 1.8 GB；硬體是單台 3.0 GHz Pentium、RedHat Linux、2 GB 記憶體與 750 GB 磁碟，對照組是一套商用 row store 與一套商用欄式資料庫，且兩者都關閉鎖定與日誌。</span></li>
+            <li><span>在 2.7 GB 的儲存預算（約為原始資料量的 1.5 倍）下，C-Store 的五個 projection 佔 1.987 GB、商用欄式產品佔 2.650 GB，而 row store 根本塞不進去，只好放寬到 4.480 GB；換言之 C-Store 只用了 row store 40% 的空間，而且還是三者中唯一儲存冗餘副本的。</span></li>
+            <li><span>在空間受限的情況下，七道查詢平均而言 C-Store 比商用 row store 快 164 倍、比商用欄式產品快 21 倍；差距最大的是 Q4（lineitem 與 orders 的 join 加上 MAX 聚合），C-Store 2.09 秒，row store 722.90 秒，欄式產品 22.23 秒。</span></li>
+            <li><span>當兩套商用系統也拿到對應 C-Store projection 的物化視圖後，時間確實變好，但空間隨之暴增：row store 膨脹到 11.900 GB，平均仍慢 6.4 倍；欄式產品膨脹到 4.090 GB，平均仍慢 16.5 倍。</span></li>
+            <li><span>單純聚合最能凸顯壓縮的效果：Q1 依 l_shipdate 分組計數，C-Store 只花 0.03 秒，row store 6.80 秒、欄式產品 2.24 秒；Q5 則是 0.31 秒對上 row store 的 116.56 秒。</span></li>
+            <li><span>論文把效能優勢拆成四個具名原因：欄式表示法、儲存重疊 projection 而非整張表、更好的壓縮，以及能在壓縮表示法上運算的運算子；並指出其中只有第一項是那套商用欄式產品也具備的。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>限制與取捨 <em>— 論文自承的，以及後來被發現的</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>論文自承評測並不完整：當時只有 RS 的儲存引擎與執行器可運行，WS 與 tuple mover 尚未整合、也還跑不出實驗，RS 更未支援 segment 與多節點；因此所有數字都是單機、唯讀，更新帶來的負擔完全沒有量測。</span></li>
+            <li><span>論文自承 join index 在有更新的情況下儲存與維護都極為昂貴，因為對 projection 的每一次修改，都得同步更新所有指進或指出它的 join index；而它自己提出的緩解手段——把每個欄位放進多個 projection——等於是用更多空間換更少索引。</span></li>
+            <li><span>論文自承 Type 4 欄位（foreign order、相異值多）根本沒有編碼，該情境的壓縮技術仍在研究中；同時吃 Type 2 資料的運算子，每個可能值都需要一頁記憶體緩衝，這也限制了最佳化器可選的計畫空間。</span></li>
+            <li><span>論文自承這裡的 snapshot isolation 並非一般化的 time travel：唯讀查詢只能落在 LWM 與 HWM 之間，epoch 編號必須像 TCP 序號那樣回繞才不會無限成長；而若 WS 復原時找不到 tlastmove 夠早的遠端 cover，tuple mover 就必須額外為每一筆搬移的 tuple 記錄 storage key 的對應關係。</span></li>
+            <li><span>後續發展則暴露了 join index 在實務上的脆弱：商用後繼者 Vertica 放棄了 join index，改為要求每張表都必須有一個包含全部欄位的 super projection；而論文承諾的自動實體設計工具，本身也證明是個相當大的研究課題。</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>它後來變成什麼 <em>— 繼承這個想法的系統</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">C-Store 幾乎立刻被商品化為 Vertica，而 2012 年那篇 VLDB 論文讀來就像一份「哪些 C-Store 構想撐過了真實客戶考驗」的報告：帶明確排序的 projection、以不同排序冗餘副本達成的 K-safety，以及「寫入最佳化儲存加讀取最佳化儲存再配 tuple mover」的拆分，全都成功出貨；join index 則被捨棄，改用涵蓋整張表所有欄位的 super projection。壓縮這條線發展成 Abadi 一系列關於壓縮感知執行與 late materialization 的論文，以及 2008 年那份證明「在 row store 內模擬欄式儲存只能取回一小部分好處」的比較研究。「運算子應該直接吃壓縮、以區塊為單位的欄資料」這個想法，與 MonetDB/X100 及 VectorWise 匯流成今日 DuckDB、ClickHouse、Redshift 與 Snowflake 所採用的向量化執行模型。Hadoop 與 lakehouse 時代的欄式檔案格式——Parquet、ORC、Arrow、Snowflake 的 micro-partition、BigQuery 的 Capacitor——都承襲了 run-length、字典與差值編碼，以及 C-Store 的 RS 所定義的不可變、densepack 區塊配置。RS/WS 這個模式則在任何必須吸收寫入的分析型儲存中重現：Vertica 的 ROS 與 WOS、Druid 的 real-time 與 historical segment，以及 Hudi 與 Iceberg 的 merge-on-read 表。最後，以 epoch 時間戳建立快照的機制，也預示了 Snowflake、Delta Lake 與 Iceberg 今日直接開放給使用者的 snapshot 與 time travel 語意。</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>論文原文 <em>— 逐字引用</em></h2>
+    <blockquote class="quote">
+        <p>“CPUs are getting faster at a much greater rate than disk bandwidth is increasing. Hence, it makes sense to trade CPU cycles, which are abundant, for disk bandwidth, which is not.”</p>
+        <footer>§1</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“As will be shown in Section 9, the ability to process compressed data is the key to the performance benefits of C-Store.”</p>
+        <footer>§8.2</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“In summary, for this seven query benchmark, C-Store is on average 164 times faster than the commercial row-store and 21 times faster than the commercial column-store in the space-constrained case.”</p>
+        <footer>§9</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>術語 <em>— 依本篇論文的用法</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Projection</dt><dd>以某張邏輯表為 anchor、以欄為單位儲存且已排序的物化結果，內含該表的部分欄位，外加任何可經由一連串 n:1 外鍵關係取得的欄位。C-Store 只儲存 projection，從不儲存推導它的 base table。</dd></div>
+        <div class="term"><dt>Sort key</dt><dd>projection 所依據的排序欄位，由左至右套用，並寫在垂直線之後。它決定 segment 的分割方式、決定該 projection 中各欄位可用哪種編碼，也決定這個 projection 適合服務哪些查詢。</dd></div>
+        <div class="term"><dt>Segment</dt><dd>projection 的水平分割單位，帶有大於零的 Sid，涵蓋 sort key 的一段 key range，而所有 range 恰好切分整個鍵空間。segment 是配置到叢集節點的單位，也是 tuple mover 處理的單位。</dd></div>
+        <div class="term"><dt>Storage key（SK）</dt><dd>把同一 segment 中不同欄位的值繫結成同一邏輯列的識別子。在 RS 中它就是記錄的序號，按需計算而非儲存；在 WS 中則明確存為整數，且大於任何 RS 的 storage key。</dd></div>
+        <div class="term"><dt>Join index</dt><dd>以 segment 為單位的 (Sid, storage key) 表格，把某個 projection 的每個 tuple，映射到 anchor 在同一張表的另一個 projection 中的同一邏輯列，永遠是一對一映射。串起一條 join index 路徑，C-Store 就能在某個共同排序上重組出完整資料表。</dd></div>
+        <div class="term"><dt>RS 與 WS</dt><dd>Read-optimized Store 存放絕大部分資料，經過壓縮，且只接受 tuple mover 的批次插入；Writeable Store 則是體積小、未壓縮、以 B-tree 為底的欄式儲存，邏輯設計與 RS 完全相同，負責吸收所有插入與刪除。</dd></div>
+        <div class="term"><dt>Merge-out process（MOP）</dt><dd>tuple mover 對一組 (RS, WS) segment 執行的 LSM 風格作業：取出插入時間在 LWM 之前（含）的 WS 記錄，丟掉已刪除者，其餘與舊 RS 區塊合併成新的 segment RS&#x27;，維護受影響的 join index 與 DRV，最後才切換。</dd></div>
+        <div class="term"><dt>K-safety</dt><dd>可設定的性質：任意 K 個節點失效後，仍存在一組 covering 的 projection 與 join index，能在共同排序上重建每一張表。故障發生後 C-Store 只是先以 K-1 safety 繼續運作，直到節點修復並跟上進度。</dd></div>
+        <div class="term"><dt>Epoch、high water mark、low water mark</dt><dd>時間戳是由指定的 timestamp authority 發放的粗粒度 epoch 編號。HWM 是所有節點都已完成的最近一個 epoch，唯讀查詢落在其上或之前就只會看到已提交資料；LWM 則是查詢可使用的最早 epoch，同時界定了可回溯的歷史範圍與 WS 的體積。</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>在時間軸上的位置 <em>— 這篇論文在整段故事中的座標</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>年份</b><span>2005</span></div>
+            <div class="tl-row"><b>里程碑</b><span>C-Store 與 Vertica 一系的欄式儲存</span></div>
+            <div class="tl-row"><b>解決的問題</b><span>分析查詢往往只掃描少數欄位，row store 卻為此浪費大量 I/O。</span></div>
+            <div class="tl-row"><b>解決方式</b><span>欄式儲存改善了壓縮、欄位裁剪（column pruning）、向量化掃描與分析效能。</span></div>
+            <div class="tl-row"><b>重要性</b><span>影響了現代雲端資料倉儲與分析引擎。</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 4: Storage &amp; Retrieval</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">在時間軸上查看</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="上一篇 / 下一篇">
+    <a class="prev" href="mapreduce.html"><b>← 上一篇</b><span>MapReduce: Simplified Data Processing on Large Clusters</span></a>
+    <a class="next" href="vertica.html"><b>下一篇 →</b><span>The Vertica Analytic Database: C-Store 7 Years Later</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>本頁內容</h2>
+        <ul class="toc">
+            <li><a href="#tldr">一口氣講完</a></li>
+            <li><a href="#context">在這篇論文之前</a></li>
+            <li><a href="#problem">問題</a></li>
+            <li><a href="#ideas">核心概念</a></li>
+            <li><a href="#mechanics">運作方式</a></li>
+            <li><a href="#evidence">論文證明了什麼</a></li>
+            <li><a href="#limits">限制與取捨</a></li>
+            <li><a href="#legacy">它後來變成什麼</a></li>
+            <li><a href="#quotes">論文原文</a></li>
+            <li><a href="#terms">術語</a></li>
+            <li><a href="#timeline">在時間軸上的位置</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>其他連結</h2>
+        <div class="side-links">
+            <a class="ext" href="https://db.csail.mit.edu/projects/cstore/vldb.pdf" target="_blank" rel="noopener noreferrer">閱讀原始論文 PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline/zh/index.html" target="_blank" rel="noopener noreferrer">時間軸</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>為 <strong>Data System School</strong> 精煉自原始論文。每一頁都是完整讀過原始 PDF 之後才動筆；有疑義時，一律以連結的 PDF 原文為準。與<a href="https://datasystem.school/data-system-timeline/zh/index.html">資料系統發展時間軸</a>互為姊妹站。</p>
+        <p>本站以 MIT 授權釋出。論文內文與圖表之著作權仍屬原作者及出版單位所有。</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

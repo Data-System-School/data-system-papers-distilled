@@ -1,0 +1,291 @@
+{
+  "slug": "data-cube",
+  "en": {
+    "title": "Data Cube: A Relational Aggregation Operator Generalizing Group-By, Cross-Tab, and Sub-Totals",
+    "authors": "Jim Gray, Surajit Chaudhuri, Adam Bosworth, Andrew Layman et al. (Microsoft Research, Redmond, WA), with Hamid Pirahesh and Frank Pellow (IBM Research, San Jose, CA)",
+    "venue": "Data Mining and Knowledge Discovery 1(1): 29-53, 1997; Microsoft Technical Report MSR-TR-97-32 (extended abstract at ICDE 1996)",
+    "oneLiner": "The CUBE operator: one SQL clause that computes every group-by over N dimensions at once, and returns it as a relation.",
+    "tldr": "Analysts summarize data along many dimensions at once, but SQL's five aggregate functions and GROUP BY produce only zero-dimensional or one-dimensional aggregates, so a six-dimensional cross-tab had to be hand-written as a 64-way union of 64 GROUP BY queries. This paper defines CUBE, an operator that computes the aggregate for every subset of the N grouping columns in a single statement, and ROLLUP, its asymmetric degenerate form that produces only the successively coarser sub-totals and adds just N rows to the core group-by. Super-aggregate rows are kept relational by overloading every grouping column with an extra ALL value that denotes the set the aggregate ranged over, so a cube is an ordinary relation that composes with the rest of SQL. For computation, the paper classifies aggregate functions as distributive, algebraic, or holistic, and shows that the first two classes let super-aggregates be folded up from the core group-by's scratchpads instead of rescanning the base table. The design was adopted almost immediately: SQL Server 6.5 had already shipped CUBE and ROLLUP, and the SQL standard absorbed the syntax.",
+    "context": "By the mid-1990s decision-support work ran as an extract-visualize-analyze loop: pull aggregated data out of a SQL database into a file or table, render it in a spreadsheet or visualization tool, then formulate the next query. The visual end of that loop already thought in N-dimensional terms - Excel pivot tables, report writers with built-in cross-tabs, the TRANSFORM-PIVOT operator of Microsoft Access, Essbase's multidimensional arrays - while the database end offered only COUNT, SUM, MIN, MAX, AVG and a GROUP BY that returns exactly one row per group. Vendors were patching the gap incompatibly: Red Brick added Rank, N_tile, Ratio_To_Total and cumulative aggregates, while Informix Illustra and IBM's DB2 Common Server let users register new aggregate functions through Init, Iter and Final callbacks. Aggregation was not a niche concern either - the paper's own survey of standard benchmarks found 27 aggregates and 15 GROUP BYs across TPC-D's 16 queries, and aggregates even inside the OLTP benchmarks. What was missing was a relational operator with the same N-dimensional shape as the tools consuming its output.",
+    "problem": [
+      "The standard GROUP BY partitions a relation into disjoint tuple sets and returns exactly one aggregate per set, so SQL can express only zero-dimensional or one-dimensional aggregates while data analysis wants the N-dimensional generalization.",
+      "SQL92 cannot group by a computed category, so a histogram - grouping timestamps into days, or latitude and longitude into nations - has to be written indirectly by wrapping the computation in a table-valued subquery and grouping over that.",
+      "A printed roll-up report with sub-totals at each level is not relational: the empty cells under Model and Year are presumably NULLs, and NULLs cannot form a key.",
+      "The obvious repair of adding one answer column per aggregation level, as Chris Date recommended, makes the number of columns grow as the power set of the aggregated attributes - 64 columns for a 6-dimensional TPC-D query - creating difficult naming problems and very long names.",
+      "Spreadsheet pivot tables build columns out of column values rather than column names, so pivoting two columns of cardinality N and M produces N x M columns, an even larger explosion.",
+      "Writing the symmetric cross-tab in conventional SQL means unioning one GROUP BY per subset of dimensions; six dimensions require a 64-way union, and that expression is too complex for the optimizer to analyze, so most systems perform 64 scans of the data and 64 sorts or hashes."
+    ],
+    "ideas": [
+      {
+        "name": "CUBE as an N-dimensional GROUP BY",
+        "body": "The cube operator treats each of the N aggregation attributes as a dimension of N-space: the ordinary GROUP BY computes the core, and the operator then unions in every super-aggregate obtained by replacing some subset of grouping columns with ALL. That subset structure is the power set of the aggregation columns, giving 2^N groupings of which 2^N - 1 are super-aggregates. Crucially the answer is a relation with the same schema as the core, so cube results can be selected from, joined and embedded in larger non-procedural analysis programs instead of living inside a report writer. Because the result has the product of (Ci + 1) rows, it is only slightly larger than the core group-by whenever the dimension cardinalities are large."
+      },
+      {
+        "name": "The ALL value as a set",
+        "body": "Rather than exploding the schema into 2^N columns, the paper overloads each dimension's domain with one extra value, ALL, which marks a row as a super-aggregate. Following a suggestion from Joe Hellerstein, ALL is read not as an unknown but as the set the aggregate was computed over, so Model.ALL is exactly the set {Chevy, Ford}. That reading is what fixes the semantics of the relational operators on cube output - equality, ordering comparisons and IN - and an ALL() function returns the underlying set, yielding NULL when applied to any ordinary value. The authors are candid that this drags SQL into nested relations, where relations become values, and call that a major step for relational systems rather than pretending it is free."
+      },
+      {
+        "name": "ROLLUP for asymmetric drill-down",
+        "body": "The full cube is overkill for a drill-down report, and parts of it can be meaningless: when the grouping attributes are functionally dependent, as year, week and day are, most cube cells make no sense. ROLLUP therefore emits only the linear chain of super-aggregates, replacing trailing columns with ALL one at a time down to the grand total, so an N-dimensional roll-up adds only N records to the answer set instead of an exponential number. Its answer set is naturally sequential, which is exactly what cumulative aggregates like running sum and running average require, whereas a full cube is inherently non-linear and multidimensional. This is precisely the shape of the classic Sales by Model by Year by Color report the paper opens with."
+      },
+      {
+        "name": "An algebra of grouping operators",
+        "body": "GROUP BY, ROLLUP and CUBE compose in a simple algebra: the CUBE of a ROLLUP is a CUBE, and the ROLLUP of a GROUP BY is a ROLLUP. The paper therefore arranges them in one compound clause with the most powerful operator innermost - group by some columns, roll up others, cube the rest - so a single statement can group on manufacturer, roll up year, month and day, and cube color and model. Because this is a syntactic extension of GROUP BY rather than a new statement, the optimizer sees one aggregation operator instead of a 64-way union of unrelated queries. The same extension generalizes the grouping list to expressions with AS correlation names, which is what finally makes histograms directly expressible."
+      },
+      {
+        "name": "The distributive, algebraic, holistic taxonomy",
+        "body": "The paper's most durable contribution is a classification of aggregate functions by how much state a partial aggregate must carry. A function is distributive if there is a G such that aggregating the sub-aggregates gives the right answer, which covers COUNT, SUM, MIN and MAX, with G being SUM in the case of COUNT. It is algebraic if a fixed-size M-tuple summarizes a sub-aggregate and a final function H finishes it - average carries a sum and a count, and standard deviation, MaxN, MinN and center of mass behave the same way. It is holistic if no constant bound on the size of that state exists, as with median, mode and rank. Only the first two classes allow super-aggregates to be computed from lower-dimensional results rather than from the raw data, and the same property is what makes partitioned and parallel aggregation work."
+      },
+      {
+        "name": "GROUPING() and the minimalist NULL design",
+        "body": "The authors concede that veteran SQL implementers will be terrified of a second non-value alongside NULL, since ALL requires a new keyword, an ALL NOT ALLOWED column attribute in the system catalogs, and special cases through the comparison operators. So they offer a minimalist alternative: put NULL where ALL would go, do not implement ALL(), and add a Boolean GROUPING() function that returns true exactly when a select-list element is a super-aggregate placeholder. The grand total of the running example then comes back as (NULL, NULL, NULL, 941, TRUE, TRUE, TRUE) rather than (ALL, ALL, ALL, 941). This is the design Microsoft SQL Server 6.5 actually shipped, and it is the design the SQL standard ultimately took."
+      },
+      {
+        "name": "Decorations, star and snowflake schemas",
+        "body": "Cube answers usually want columns that are neither grouping columns nor aggregates - a department name sitting next to a department number - which current SQL forbids. The paper proposes allowing such decorations whenever they are functionally dependent on the aggregation columns, and returning NULL for a decoration when the super-aggregate tuple no longer determines it: continent is filled in for a specific nation, but is NULL on the rows where nation is ALL. It then names the surrounding design pattern - a central fact table of detailed events plus side tables giving each dimension's attributes and aggregation granularities, called a star schema when there is one table per dimension and a snowflake schema when the granularities are themselves broken out. The paper also warns that these granularities really form a lattice rather than a pure hierarchy, since days nest in weeks but weeks do not nest cleanly in months, quarters or years."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "Semantics of GROUP BY CUBE",
+        "body": "CUBE first aggregates over all the select-list attributes exactly as a standard GROUP BY does, producing the core of the cube. It then unions in each super-aggregate of the global cube, substituting ALL for the columns being collapsed, which for N attributes yields 2^N - 1 super-aggregate groupings. If the dimensions have cardinalities C1 through CN, the result relation has the product of (Ci + 1) rows, the extra value in each domain being ALL: the 18-row SALES table of the running example, with 2 models, 3 years and 3 colors, becomes a 48-row cube of 3 x 4 x 4. ROLLUP is the same construction restricted to the chain of tuples that replaces trailing columns with ALL one position at a time."
+      },
+      {
+        "h": "The aggregate function interface",
+        "body": "Aggregates are pluggable through three callbacks over a private scratchpad handle, a design taken from Informix Illustra and IBM's DB2 Common Server: Init or start allocates and initializes the handle, Iter or next folds one value into it, and Final or end computes the result from the saved state and deallocates the handle. Average, for instance, initializes count and sum to zero, increments count and adds to sum for each non-null value, and divides sum by count at the end. More sophisticated systems also let an aggregate declare a computation cost so the query optimizer knows to minimize calls to expensive functions. This callback design, minus the cost declaration, became part of the proposed SQL standard, and it is what makes user-defined aggregates over cubes possible at all."
+      },
+      {
+        "h": "The naive 2^N algorithm",
+        "body": "The simplest cube algorithm allocates one handle for every cube cell up front. When a tuple (x1, x2, ..., xN, v) arrives, Iter(handle, v) is called 2^N times, once for each cell whose coordinate in every position is either xi or ALL. After all input tuples are consumed, Final is invoked on each of the product-of-(Ci + 1) cells in the cube. On a base table of cardinality T this makes T x 2^N calls to Iter, and it is the only method the paper knows for holistic aggregates; roll-up has a corresponding order-N algorithm."
+      },
+      {
+        "h": "Computing super-aggregates from the core",
+        "body": "For distributive functions it is far cheaper to derive super-aggregates from the core group-by than from the base table, cutting the number of Iter calls by approximately a factor of T. Hold the core as an N-dimensional array whose axes have size Ci + 1, then produce each lower-dimensional slab by projecting one dimension away: CUBE(ALL, x2, ..., xN) = F({CUBE(i, x2, ..., xN) | i = 1..C1}). N such computations give all the (N-1)-dimensional super-aggregates, and the procedure repeats one dimension at a time until the all-ALL cell is reached. Where a lower-dimensional cell can be derived from either of two slabs - aggregating the bottom row or the right column of a cross tab - both give the same answer, so the algorithm should aggregate along the axis with the smaller cardinality."
+      },
+      {
+        "h": "Folding scratchpads for algebraic aggregates",
+        "body": "An algebraic aggregate cannot be built from finished sub-aggregate values, because the super-aggregate needs the intermediate state - the sum and count behind an average, not the average itself. The cube algorithm therefore keeps a handle for every cell of the core, which the group-by operation already does, and when the core completes it passes that set of handles into each (N-1)-dimensional super-aggregate. This requires one new callback, Iter_super(&handle, &handle), which folds the sub-aggregate scratchpad on the right into the super-aggregate scratchpad on the left. The handles of each level are then passed up to the super-super-aggregates, repeating until the (ALL, ALL, ..., ALL) cell has been computed, and the smallest-cardinality-first ordering rule applies at every level."
+      },
+      {
+        "h": "Memory, sparsity and parallelism",
+        "body": "If the aggregates fit in memory, use arrays or hashing keyed on the aggregation columns with one aggregate value per entry, and if dimension values are large strings, keep a hashed symbol table mapping each string to an integer so values become dense and the cube can be stored as an N-dimensional array. If the cube does not fit, fall back on the standard group-by machinery - sorting or hybrid hashing to bring equal values together, then aggregating with a sequential scan; sorting suits ROLLUP anyway because users usually want the answer ordered. Super-aggregates are likely to be orders of magnitude smaller than the core, so they will very probably fit in memory even when the core does not. A sparse core should materialize only its non-null cells, indexed by hashing or a B-tree, and when the source data spans many disks or nodes each partition is aggregated in parallel and the partial results are combined by exactly the same logic as the algebraic and distributive fold."
+      },
+      {
+        "h": "Maintaining a materialized cube",
+        "body": "Roughly six months of SQL Server 6.5 field experience showed customers computing and storing cubes, then defining triggers on the underlying tables so the cube is updated dynamically - which raises a question the computation sections do not answer. Insert is easy for max: visit the 2^N super-aggregate cells covering the new record and take the max of the current and new value, and the work can be shortened because a value that loses one comparison will lose in all lower dimensions. Delete is not: removing the current largest value forces 2^N cells to find a new global maximum, which seems to require recomputing the entire cube, so max is distributive for SELECT and INSERT but holistic for DELETE. The paper therefore posits orthogonal distributive, algebraic and holistic hierarchies for SELECT, INSERT and DELETE, notes that COUNT and SUM are algebraic under all three and hence cheap to maintain, and leaves the rest as open work."
+      }
+    ],
+    "evidence": [
+      "A survey of standard benchmarks shows aggregation is pervasive, not exotic: TPC-D's 16 queries contain 27 aggregates and 15 GROUP BYs, including one 6-dimensional and three 3-dimensional GROUP BYs; AS3AP has 20 aggregates in 23 queries; Wisconsin has 3 aggregates and 2 GROUP BYs in 18 queries; even the OLTP benchmark TPC-C contains 4 aggregates across 18 queries.",
+      "The size of a cube is the product of (Ci + 1) over the N dimensions: the 18-row SALES table with 2 models, 3 years and 3 colors yields a 48-row cube of 3 x 4 x 4. If every dimension has cardinality 4, a 4-dimensional cube is 2.4 times larger than the base GROUP BY, and since real cardinalities run to tens or hundreds the cube is normally only a little larger than the core, while an N-dimensional roll-up adds only N records.",
+      "Expressing a six-dimensional cross-tab in conventional SQL requires a 64-way union of 64 different GROUP BY operators, and because the result is too complex to analyze for optimization, most SQL systems will execute 64 scans of the data and 64 sorts or hashes.",
+      "The naive cube algorithm invokes Iter T x 2^N times on a base table of cardinality T and then Final once per cube cell; computing the super-aggregates from the core group-by instead reduces the number of calls by approximately a factor of T.",
+      "The taxonomy is stated with its conditions: distributive means there is a G with F({Xij}) = G({F({Xij | i = 1..I}) | j = 1..J}), holding for COUNT, SUM, MIN and MAX with G = SUM for COUNT; algebraic means a fixed M-tuple valued G plus a finishing H, covering average, standard deviation, MaxN, MinN and center of mass; holistic means no constant M bounds the sub-aggregate state, as for median, mode and rank, for which the paper knows no method better than the 2^N algorithm.",
+      "The proposal was not hypothetical at publication: Microsoft SQL Server 6.5 had supported CUBE and ROLLUP for about six months using the NULL plus GROUPING() encoding, customers were already materializing cubes and refreshing them with triggers, and the paper reports that many of these features were being added to the SQL Standard."
+    ],
+    "limits": [
+      "Conceded by the paper: ALL is a second non-value alongside NULL, and adding it touches many aspects of the language - a new keyword, an ALL NOT ALLOWED clause in column definitions and system catalogs, special rules for =, <, <=, >=, > and IN, and the rule that ALL participates in no aggregate except COUNT. The authors themselves retreat to the NULL plus GROUPING() encoding, which is what shipped and what the standard adopted, so the paper's most elegant idea is the one the world declined to implement.",
+      "Conceded: holistic aggregates such as median, mode and rank have no computation better than the T x 2^N naive algorithm, and the paper explicitly says it will not say more about cubes of holistic functions, arguing that users avoid them by approximating medians and quartiles statistically. That is an appeal to practice rather than a result, and it was later sketch data structures, not this paper, that gave those functions bounded state.",
+      "Conceded: the cube is exponential in the number of dimensions and can be meaningless when grouping attributes are functionally dependent, as with a cube over year, week and day. The authors investigated letting the programmer specify the exact list of super-aggregates wanted, but hit complexities related to collation, correlation and expressions and abandoned it, betting that ROLLUP and CUBE would serve most applications; later SQL added GROUPING SETS to supply precisely the arbitrary subset they gave up on.",
+      "Conceded and left open: incrementally maintaining a materialized cube is a different and harder problem than computing it, because a function's class differs per operation - max is distributive for SELECT and INSERT but delete-holistic, so deleting the current maximum can force 2^N cells and effectively the whole cube to be recomputed. The paper says only that these ideas deserve more study.",
+      "Exposed by later work: the paper gives no cost model for choosing which sub-cubes to precompute, no algorithm for sharing sorts and hash tables across the 2^N group-bys, and no treatment of the dimension granularity lattice it admits is more complex than a hierarchy. Those gaps were filled by the view-selection and multidimensional-aggregate research it can only cite in passing, and by later cube algorithms such as PipeSort, Overlap and BUC, and by storage-estimation work for aggregates in the presence of hierarchies."
+    ],
+    "legacy": "CUBE, ROLLUP, GROUPING SETS and the GROUPING() function entered SQL:1999 essentially as proposed here, and ship today in DB2, Oracle (which added GROUPING_ID for multi-column disambiguation), SQL Server, PostgreSQL since 9.5, MySQL's WITH ROLLUP, Hive, Spark SQL, BigQuery, Snowflake and DuckDB - the syntax in this paper is the syntax analysts still type. The distributive, algebraic and holistic taxonomy escaped OLAP entirely and became the standard way to reason about partial aggregation and aggregate pushdown: MapReduce combiners, Spark's reduceByKey and aggregateByKey, and Flink's AggregateFunction with createAccumulator, add, merge and getResult are the Init, Iter, Iter_super and Final interface of this paper under new names. Approximate sketches such as HyperLogLog for distinct counts and t-digest or KLL for quantiles are best read as the industry's answer to the holistic class the paper declined to solve, converting holistic functions into algebraic ones with bounded state. The materialization question raised in the maintenance section launched a whole literature: Harinarayan, Rajaraman and Ullman's greedy view selection, the PipeSort and Overlap algorithms of Agrawal et al., BUC and Dwarf, and the general theory of incremental materialized-view maintenance. Commercially the cube abstraction became a product category, from Arbor Essbase and Microsoft OLAP Services through Apache Kylin and Apache Druid, which precompute cuboids much as described here. Even the column-store warehouses that abandoned precomputed cubes kept the vocabulary this paper standardized: dimension, measure, roll-up, drill-down, star schema and snowflake schema.",
+    "terms": [
+      {
+        "t": "Data cube (CUBE operator)",
+        "d": "The relation produced by aggregating a table over every subset of its N grouping columns, so each combination of dimension values, including the collapsed ones, appears as one row. The paper's point is that this is a relation, not a report format."
+      },
+      {
+        "t": "ALL value",
+        "d": "A distinguished value placed in a grouping column of a super-aggregate row to mark that the column was aggregated away. The paper reads it as the set the aggregate ranged over, for example ALL(Model) = {Chevy, Ford}, rather than as an unknown like NULL."
+      },
+      {
+        "t": "Super-aggregate",
+        "d": "Any cube row containing at least one ALL, that is, an aggregate over a lower-dimensional subspace of the cube. N grouping columns produce 2^N - 1 super-aggregate groupings on top of the core group-by."
+      },
+      {
+        "t": "ROLLUP",
+        "d": "The asymmetric degenerate form of CUBE that replaces trailing grouping columns with ALL one at a time, producing the successively coarser sub-totals of a drill-down report. An N-dimensional roll-up adds only N records to the core answer set."
+      },
+      {
+        "t": "Cross tab",
+        "d": "A symmetric two-dimensional aggregation displayed with row totals, column totals and a grand total. The paper shows the compact array form is exactly equivalent to the relational form that uses the ALL value, and that both generalize to N dimensions."
+      },
+      {
+        "t": "Distributive aggregate function",
+        "d": "An aggregate F for which some G satisfies F({Xij}) = G({F({Xij | i}) | j}), so sub-aggregates can simply be aggregated again. COUNT, SUM, MIN and MAX are distributive, with F = G for all but COUNT, where G is SUM."
+      },
+      {
+        "t": "Algebraic aggregate function",
+        "d": "An aggregate whose sub-aggregate can be summarized by a fixed-size M-tuple and completed by a function H. Average keeps a sum and a count; standard deviation, MaxN, MinN and center of mass are the paper's other examples."
+      },
+      {
+        "t": "Holistic aggregate function",
+        "d": "An aggregate for which no constant bound M exists on the storage needed to describe a sub-aggregate, so super-aggregates cannot be derived from partial results. Median, mode (MostFrequent) and rank are the paper's examples."
+      },
+      {
+        "t": "GROUPING()",
+        "d": "A Boolean function proposed by the paper that returns TRUE when a select-list element is a super-aggregate placeholder and FALSE otherwise. It lets a system encode ALL as NULL while still distinguishing it from a genuine NULL in the data."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "The novelty is that cubes are relations. Consequently, the cube operator can be imbedded in more complex non-procedural data analysis programs.",
+        "cite": "Abstract"
+      },
+      {
+        "q": "A six dimension cross-tab requires a 64-way union of 64 different GROUP BY operators to build the underlying representation.",
+        "cite": "§2"
+      },
+      {
+        "q": "Aggregate function F() is holistic if there is no constant bound on the size of the storage needed to describe a sub-aggregate.",
+        "cite": "§5"
+      }
+    ]
+  },
+  "zh": {
+    "title": "Data Cube：一個一般化 Group-By、Cross-Tab 與小計的關聯式聚合運算子",
+    "authors": "Jim Gray、Surajit Chaudhuri、Adam Bosworth、Andrew Layman 等人（Microsoft Research，Redmond, WA），以及 Hamid Pirahesh 與 Frank Pellow（IBM Research，San Jose, CA）",
+    "venue": "Data Mining and Knowledge Discovery 1(1): 29-53，1997；Microsoft 技術報告 MSR-TR-97-32（延伸摘要發表於 ICDE 1996）",
+    "oneLiner": "CUBE 運算子：一個 SQL 子句就一次算完 N 個維度上所有的 group-by，而且結果仍是一個關聯。",
+    "tldr": "分析工作習慣同時沿多個維度做彙總，但 SQL 只有五個聚合函式與 GROUP BY，產出的是零維或一維聚合，因此一張六維交叉分析表得手寫成 64 個 GROUP BY 的 64 路 UNION。本論文定義 CUBE 運算子，一句敘述就算出 N 個分組欄位所有子集合的聚合；同時定義其不對稱的退化形式 ROLLUP，只產生逐層變粗的小計，僅比核心 group-by 多出 N 列。為了讓這些超級聚合（super-aggregate）列仍然是關聯式的，作者在每個分組欄位的定義域上多加一個 ALL 值，用來代表該次聚合所涵蓋的集合，於是 cube 就是一個普通的關聯，可以和其餘 SQL 自由組合。在計算面，論文把聚合函式分成 distributive、algebraic、holistic 三類，並指出前兩類可以把核心 group-by 的暫存區（scratchpad）逐層往上折疊成超級聚合，而不必重新掃描原始資料表。這套設計幾乎立刻被採用：SQL Server 6.5 當時已出貨 CUBE 與 ROLLUP，SQL 標準也吸收了這套語法。",
+    "context": "1990 年代中期，決策支援的工作流程是一個 extract-visualize-analyze 迴圈：先把彙總後的資料從 SQL 資料庫抽出成檔案或資料表，再放進試算表或視覺化工具呈現，然後據此擬定下一個查詢。這個迴圈的視覺化端早就以 N 維方式思考——Excel 樞紐分析表、內建交叉分析的報表工具、Microsoft Access 的 TRANSFORM-PIVOT 運算子、Essbase 的多維陣列——但資料庫端只有 COUNT、SUM、MIN、MAX、AVG，以及每個群組只回傳一列的 GROUP BY。各家廠商各自以互不相容的方式補洞：Red Brick 加了 Rank、N_tile、Ratio_To_Total 與累積型聚合，Informix Illustra 與 IBM DB2 Common Server 則讓使用者以 Init、Iter、Final 三個 callback 註冊新的聚合函式。聚合也絕非冷門需求——論文自己對標準基準測試的統計顯示，TPC-D 的 16 個查詢裡就有 27 個聚合與 15 個 GROUP BY，連 OLTP 基準測試裡都出現聚合。真正缺的，是一個在形狀上與下游工具同樣是 N 維的關聯式運算子。",
+    "problem": [
+      "標準 GROUP BY 把關聯切成互斥的 tuple 集合，每個集合只回傳一個聚合值，因此 SQL 只能表達零維或一維聚合，而資料分析要的是它的 N 維推廣。",
+      "SQL92 無法直接以計算出來的類別分組，所以要做直方圖——把時間戳記歸成日、把經緯度歸成國家——只能間接寫成一個 table-valued 子查詢，再對它做 GROUP BY。",
+      "報表上那種每層都有小計的 roll-up 版面並不是關聯式的：Model 與 Year 底下的空白格實際上是 NULL，而 NULL 無法構成鍵值。",
+      "最直覺的補救是像 Chris Date 建議的那樣，每個聚合層級各加一個答案欄位，但欄位數會隨被聚合屬性的冪集合成長——一個 6 維 TPC-D 查詢就要 64 個欄位——造成命名困難且名稱極長。",
+      "試算表的樞紐分析表是用欄位的「值」而不是欄位名稱來產生欄位，因此對兩個基數為 N 與 M 的欄位做 pivot，會得到 N x M 個欄位，爆炸得更嚴重。",
+      "用傳統 SQL 寫對稱的交叉分析，等於對每個維度子集合各寫一個 GROUP BY 再 UNION；六個維度就是 64 路 UNION，而這種寫法複雜到最佳化器無從分析，多數系統只能掃描資料 64 次、排序或雜湊 64 次。"
+    ],
+    "ideas": [
+      {
+        "name": "CUBE：N 維的 GROUP BY",
+        "body": "cube 運算子把 N 個聚合屬性各視為 N 維空間的一個軸：先用一般的 GROUP BY 算出核心（core），再把所有以 ALL 取代某個分組欄位子集合而得的超級聚合 UNION 進來。這些子集合正是分組欄位的冪集合，共 2^N 種分組，其中 2^N - 1 種屬於超級聚合。關鍵在於結果是一個與核心同 schema 的關聯，因此 cube 的輸出可以再被 SELECT、被 JOIN、被嵌進更複雜的非程序式分析程式，而不只是報表工具的一個功能。由於結果列數是各維度 (Ci + 1) 的乘積，只要維度基數夠大，cube 其實只比核心 group-by 稍大一點。"
+      },
+      {
+        "name": "把 ALL 值看成集合",
+        "body": "論文沒有把 schema 撐成 2^N 個欄位，而是在每個維度的定義域上多加一個 ALL 值，用來標示這一列是超級聚合。依照 Joe Hellerstein 的建議，ALL 不該讀成「未知」，而該讀成該次聚合所涵蓋的那個集合，所以 Model.ALL 就等於集合 {Chevy, Ford}。這個讀法正好定義了關聯運算子在 cube 輸出上的語意——等於、大小比較與 IN——而 ALL() 函式會回傳其背後的集合，套用在任何一般值上則回傳 NULL。作者也坦承這等於把 SQL 拖進巢狀關聯的世界，讓關聯本身成為值，並直言這對關聯式系統是一大步，而非免費午餐。"
+      },
+      {
+        "name": "ROLLUP：不對稱的 drill-down",
+        "body": "對 drill-down 報表而言完整的 cube 是殺雞用牛刀，而且部分結果根本沒有意義：當分組屬性彼此函數相依，例如年、週、日，多數 cube 格子毫無意義。因此 ROLLUP 只產生那條線性的超級聚合鏈，從最右邊的欄位開始逐一換成 ALL，一路到總計，使得 N 維 roll-up 只在答案集合中多加 N 列，而非指數級的列數。它的答案集合天然是循序的，這正是 running sum、running average 這類累積型聚合所需要的，而完整 cube 本質上是非線性、多維的。這也正是論文開頭那張 Sales by Model by Year by Color 報表的形狀。"
+      },
+      {
+        "name": "分組運算子的代數",
+        "body": "GROUP BY、ROLLUP 與 CUBE 之間有一組簡潔的代數：ROLLUP 的 CUBE 還是 CUBE，GROUP BY 的 ROLLUP 還是 ROLLUP。因此論文把三者排進同一個複合子句、能力最強的放在最內層——對某些欄位 group by、對某些欄位 roll up、對其餘欄位 cube——於是一句敘述就能對 manufacturer 分組、對年月日 roll up、再對 color 與 model 做 cube。因為這是 GROUP BY 的語法擴充而非新敘述，最佳化器看到的是一個聚合運算子，而不是 64 個彼此無關查詢的 UNION。同一套擴充也把分組清單一般化成可帶 AS 相關名稱的運算式，直方圖至此才真正能直接寫出來。"
+      },
+      {
+        "name": "distributive、algebraic、holistic 三分法",
+        "body": "本論文最歷久不衰的貢獻，是依「部分聚合需要攜帶多少狀態」來分類聚合函式。若存在某個 G，使得把子聚合再聚合就能得到正確答案，該函式即為 distributive，COUNT、SUM、MIN、MAX 都屬此類，其中 COUNT 對應的 G 是 SUM。若子聚合可以用固定大小的 M-tuple 概括、再由函式 H 收尾，則為 algebraic：平均值攜帶 sum 與 count，標準差、MaxN、MinN 與質心也是同樣道理。若狀態大小沒有常數上界，則為 holistic，例如中位數、眾數與 rank。只有前兩類能從較低維度的結果推出超級聚合，而不必回頭讀原始資料；同一個性質也正是分割式與平行聚合能夠成立的原因。"
+      },
+      {
+        "name": "GROUPING() 與極簡的 NULL 設計",
+        "body": "作者承認，資深 SQL 實作者一定會對 NULL 之外再多一個非值感到恐懼：ALL 需要新關鍵字、需要在欄位定義與系統目錄中加上 ALL NOT ALLOWED 屬性，還要在各比較運算子中處理特例。於是他們提出極簡替代方案：本該放 ALL 的地方改放 NULL、不實作 ALL()，並加入一個布林函式 GROUPING()，當 select 清單中的元素是超級聚合佔位符時回傳 TRUE。範例中的總計因此變成 (NULL, NULL, NULL, 941, TRUE, TRUE, TRUE)，而不是 (ALL, ALL, ALL, 941)。這正是 Microsoft SQL Server 6.5 實際出貨的設計，也是 SQL 標準最後採納的設計。"
+      },
+      {
+        "name": "decoration 與 star／snowflake schema",
+        "body": "cube 的答案常常需要既非分組欄位、也非聚合值的欄位——例如部門編號旁邊的部門名稱——而現行 SQL 並不允許。論文主張，只要這種 decoration 欄位對聚合欄位函數相依，就可以出現在 SELECT 清單中；而當超級聚合的 tuple 已不足以決定它時，就回傳 NULL：指定了 nation 時 continent 會填入值，但 nation 為 ALL 的列上 continent 就是 NULL。接著論文為周邊的設計模式命名：中央一張記錄事件細節的 fact table，加上為各維度提供屬性與聚合粒度的側表，每個維度一張表稱為 star schema，粒度本身再拆開則稱為 snowflake schema。論文也提醒，這些粒度實際上構成的是 lattice 而非純階層，因為日可以巢狀於週，週卻無法乾淨地巢狀於月、季或年。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "GROUP BY CUBE 的語意",
+        "body": "CUBE 先對 select 清單中所有屬性做一次標準 GROUP BY，得到 cube 的核心。接著把整個 cube 的每個超級聚合 UNION 進來，被摺疊掉的欄位以 ALL 取代；對 N 個屬性而言，這會產生 2^N - 1 種超級聚合分組。若各維度基數為 C1 到 CN，結果關聯的列數就是各 (Ci + 1) 的乘積，每個定義域多出來的那個值即 ALL：範例中 2 個車款、3 個年份、3 種顏色的 18 列 SALES 表，會變成 3 x 4 x 4 共 48 列的 cube。ROLLUP 則是同一套構造，只保留那條「從最右邊欄位起逐一換成 ALL」的 tuple 鏈。"
+      },
+      {
+        "h": "聚合函式介面",
+        "body": "聚合函式透過三個 callback 與一塊私有 scratchpad handle 掛進系統，設計取自 Informix Illustra 與 IBM DB2 Common Server：Init（start）配置並初始化 handle，Iter（next）把一個值折進去，Final（end）由儲存的狀態算出結果並釋放 handle。以 Average 為例，handle 中的 count 與 sum 初始化為零，每遇到一個非 null 值就把 count 加一、把值加進 sum，最後以 sum 除以 count。較進階的系統還允許聚合函式宣告計算成本，好讓查詢最佳化器盡量減少呼叫昂貴函式的次數。這套 callback 設計（成本宣告除外）後來成為 SQL 標準草案的一部分，也是使用者自訂聚合能套用在 cube 上的前提。"
+      },
+      {
+        "h": "樸素的 2^N 演算法",
+        "body": "最簡單的 cube 演算法是一開始就為每個 cube 格子各配置一個 handle。當 tuple (x1, x2, ..., xN, v) 進來時，Iter(handle, v) 會被呼叫 2^N 次——每個座標在每個位置上不是 xi 就是 ALL 的格子各一次。所有輸入 tuple 處理完後，系統再對 cube 中 (Ci + 1) 乘積個格子逐一呼叫 Final。若基底資料表基數為 T，這總共是 T x 2^N 次 Iter 呼叫；對 holistic 聚合而言，這也是論文所知的唯一方法，而 roll-up 則有對應的 order-N 演算法。"
+      },
+      {
+        "h": "由核心推算超級聚合",
+        "body": "對 distributive 函式來說，從核心 group-by 而非從基底資料表推算超級聚合便宜得多，可把 Iter 呼叫次數約略降低 T 倍。把核心存成一個各軸大小為 Ci + 1 的 N 維陣列，再逐一投影掉一個維度，就得到每一片低一維的切片：CUBE(ALL, x2, ..., xN) = F({CUBE(i, x2, ..., xN) | i = 1..C1})。做 N 次這樣的計算即可得到所有 N-1 維超級聚合，然後一次少一個維度地重複下去，直到全部為 ALL 的那一格。若某個低維格子可由兩片切片中的任一片推得——以交叉分析表來說，就是聚合最底下那一列或最右邊那一欄——兩者答案相同，因此演算法應沿基數較小的那個軸聚合。"
+      },
+      {
+        "h": "algebraic 聚合的 scratchpad 折疊",
+        "body": "algebraic 聚合無法用已完成的子聚合「值」往上疊，因為超級聚合需要的是中間狀態——平均值背後的 sum 與 count，而不是平均值本身。因此 cube 演算法為核心的每個格子各保留一個 handle（這本來就是 group-by 運算的一部分），核心算完後，再把這一整組 handle 交給各個 N-1 維的超級聚合。這需要一個新的 callback：Iter_super(&handle, &handle)，把右邊的子聚合 scratchpad 折進左邊的超級聚合 scratchpad。每一層的 handle 再往上傳給更高層的超級聚合，如此反覆直到 (ALL, ALL, ..., ALL) 那一格算完並呼叫 Final；「先沿較小基數聚合」的排序原則在每一層都適用。"
+      },
+      {
+        "h": "記憶體、稀疏性與平行化",
+        "body": "若聚合結果放得進記憶體，就用以聚合欄位為鍵的陣列或雜湊表，每個項目存一個聚合值；若維度值是長字串，則維護一張雜湊符號表把每個字串映射成整數，讓值變得稠密，cube 便能存成 N 維陣列。若放不下，就退回標準 group-by 機制——以排序或 hybrid hashing 把相同值聚在一起，再用循序掃描聚合；ROLLUP 特別適合排序，因為使用者通常本來就要排序過的答案。超級聚合通常比核心小上好幾個數量級，所以即使核心放不進記憶體，超級聚合多半仍放得下。稀疏的核心只該物化非 null 的格子，並以雜湊或 B-tree 建索引；當來源資料橫跨多顆磁碟或多個節點時，各分割先平行聚合，再以與 algebraic／distributive 折疊完全相同的邏輯合併部分結果。"
+      },
+      {
+        "h": "維護已物化的 cube",
+        "body": "SQL Server 6.5 約半年的實地經驗顯示，客戶會把 cube 算出來存起來，再對底層資料表定義 trigger，讓資料變動時動態更新 cube——這帶出了計算章節沒有回答的問題。以 max 為例，insert 很簡單：走訪涵蓋這筆新記錄的 2^N 個超級聚合格子，取現值與新值的較大者；而且可以提早結束，因為一個值只要輸掉一次比較，在所有較低維度也會輸。delete 就不同了：刪掉目前的最大值，會迫使 2^N 個格子重新尋找全域最大值，看起來得重算整個 cube，所以 max 對 SELECT 與 INSERT 是 distributive，對 DELETE 卻是 holistic。論文因而提出 SELECT、INSERT、DELETE 各自有一組正交的 distributive／algebraic／holistic 階層，指出 COUNT 與 SUM 在三者下皆為 algebraic 故易於維護，其餘則留作待研究的課題。"
+      }
+    ],
+    "evidence": [
+      "對標準基準測試的統計顯示聚合是普遍需求而非特例：TPC-D 的 16 個查詢中有 27 個聚合與 15 個 GROUP BY，其中包含一個 6 維與三個 3 維的 GROUP BY；AS3AP 的 23 個查詢中有 20 個聚合；Wisconsin 的 18 個查詢中有 3 個聚合與 2 個 GROUP BY；連 OLTP 基準測試 TPC-C 的 18 個查詢中都有 4 個聚合。",
+      "cube 的大小是 N 個維度上 (Ci + 1) 的乘積：2 個車款、3 個年份、3 種顏色的 18 列 SALES 表，會產生 3 x 4 x 4 共 48 列的 cube。若每個維度基數都是 4，4 維 cube 比基底 GROUP BY 大 2.4 倍；但真實基數往往是數十到數百，因此 cube 通常只比核心大一點點，而 N 維 roll-up 更是只多出 N 列。",
+      "用傳統 SQL 表達六維交叉分析，需要 64 個不同 GROUP BY 運算子的 64 路 UNION；而且這種結果複雜到無法進行最佳化分析，多數 SQL 系統只能掃描資料 64 次、排序或雜湊 64 次。",
+      "樸素的 cube 演算法在基數為 T 的基底資料表上會呼叫 Iter T x 2^N 次，再對每個 cube 格子各呼叫一次 Final；改由核心 group-by 推算超級聚合，可把呼叫次數約略降低 T 倍。",
+      "三分法連同其條件都被明確寫出：distributive 指存在 G 使 F({Xij}) = G({F({Xij | i = 1..I}) | j = 1..J})，COUNT、SUM、MIN、MAX 皆成立，其中 COUNT 對應的 G 是 SUM；algebraic 指存在固定大小的 M-tuple 值函式 G 與收尾函式 H，涵蓋平均值、標準差、MaxN、MinN 與質心；holistic 指不存在常數 M 能界定子聚合狀態，如中位數、眾數與 rank，論文對這一類也坦承不知有比 2^N 演算法更好的方法。",
+      "這份提案在發表時已非紙上談兵：Microsoft SQL Server 6.5 以 NULL 加 GROUPING() 的編碼方式支援 CUBE 與 ROLLUP 已約半年，客戶已在物化 cube 並以 trigger 更新，論文也指出其中許多特性正被加入 SQL 標準。"
+    ],
+    "limits": [
+      "論文自承：ALL 是繼 NULL 之後的第二個非值，導入它會牽動語言的許多層面——新關鍵字、欄位定義與系統目錄中的 ALL NOT ALLOWED 子句、=、<、<=、>=、> 與 IN 的特例規則，以及「ALL 除 COUNT 外不參與任何聚合」的規定。作者自己最後退回 NULL 加 GROUPING() 的編碼，而那正是實際出貨、也被標準採納的版本；換句話說，論文最優雅的那個構想，正是世界選擇不實作的那一個。",
+      "論文自承：中位數、眾數、rank 這類 holistic 聚合，沒有比 T x 2^N 樸素演算法更好的計算方式，論文明說不再多談 holistic 函式的 cube，理由是使用者會以統計方法近似中位數與四分位數而避開它們。這是訴諸實務而非證明；真正讓這些函式擁有有界狀態的，是後來的 sketch 資料結構，而不是這篇論文。",
+      "論文自承：cube 的大小對維度數呈指數成長，而且當分組屬性彼此函數相依時（例如對年、週、日做 cube）根本沒有意義。作者曾研究讓程式設計者精確指定想要哪些超級聚合，但碰上 collation、correlation 與運算式相關的複雜度而放棄，賭 ROLLUP 與 CUBE 足以服務多數應用；後來的 SQL 加入 GROUPING SETS，提供的正是他們放棄的那種任意子集合。",
+      "論文自承且留為開放問題：增量維護一個已物化的 cube，與第一次計算它是截然不同且更難的問題，因為函式的分類會隨操作而異——max 對 SELECT 與 INSERT 是 distributive，對 DELETE 卻是 holistic，刪掉當前最大值可能迫使 2^N 個格子、實際上等於整個 cube 重算。論文只說這些想法值得更多研究。",
+      "後續研究揭露的不足：論文沒有給出「該預先物化哪些子 cube」的成本模型，沒有給出在 2^N 個 group-by 之間共用排序與雜湊表的演算法，也沒有處理它自己承認比階層更複雜的維度粒度 lattice。這些缺口後來由它只能順帶引用的 view selection 與多維聚合研究補上，也由 PipeSort、Overlap、BUC 等後續 cube 演算法，以及考慮階層的聚合儲存量估計研究補上。"
+    ],
+    "legacy": "CUBE、ROLLUP、GROUPING SETS 與 GROUPING() 幾乎原封不動地進入 SQL:1999，如今出現在 DB2、Oracle（另加 GROUPING_ID 以區分多欄位情況）、SQL Server、PostgreSQL 9.5 之後、MySQL 的 WITH ROLLUP、Hive、Spark SQL、BigQuery、Snowflake 與 DuckDB——分析師今天敲的語法，就是這篇論文寫下的語法。distributive／algebraic／holistic 三分法更完全跳出 OLAP，成為思考部分聚合與聚合下推的通用語彙：MapReduce 的 combiner、Spark 的 reduceByKey 與 aggregateByKey、Flink 的 AggregateFunction（createAccumulator、add、merge、getResult），本質上就是本論文 Init、Iter、Iter_super、Final 介面的化名。近似 sketch——計算相異值的 HyperLogLog、估計分位數的 t-digest 與 KLL——最好理解為業界對論文避開的 holistic 類別所給的答案：把 holistic 函式轉成狀態有界的 algebraic 函式。維護章節提出的物化問題則開啟了一整條研究線：Harinarayan、Rajaraman 與 Ullman 的貪婪式 view selection、Agrawal 等人的 PipeSort 與 Overlap 演算法、BUC 與 Dwarf，以及增量物化檢視表維護的一般理論。在商業上，cube 抽象成為一個產品類別，從 Arbor Essbase、Microsoft OLAP Services，一路到 Apache Kylin 與 Apache Druid，都以與此處描述相近的方式預先計算 cuboid。即使是放棄預算 cube 的欄式資料倉儲，也保留了這篇論文所確立的詞彙：維度、度量、roll-up、drill-down、star schema 與 snowflake schema。",
+    "terms": [
+      {
+        "t": "Data cube（CUBE 運算子）",
+        "d": "把一張資料表在 N 個分組欄位的所有子集合上做聚合所得到的關聯，每一種維度值組合（含被摺疊掉的維度）各成一列。論文的重點在於它是一個關聯，而不是一種報表版面。"
+      },
+      {
+        "t": "ALL 值",
+        "d": "放在超級聚合列的分組欄位中的特殊值，標示該欄位已被聚合掉。論文主張把它讀成該次聚合所涵蓋的集合，例如 ALL(Model) = {Chevy, Ford}，而不是像 NULL 那樣的未知值。"
+      },
+      {
+        "t": "超級聚合（super-aggregate）",
+        "d": "任何至少含一個 ALL 的 cube 列，也就是在 cube 的較低維度子空間上算出的聚合。N 個分組欄位會在核心 group-by 之外再產生 2^N - 1 種超級聚合分組。"
+      },
+      {
+        "t": "ROLLUP",
+        "d": "CUBE 的不對稱退化形式，從最右邊的分組欄位開始逐一換成 ALL，產生 drill-down 報表中逐層變粗的小計。N 維 roll-up 只在核心答案集合上多加 N 列。"
+      },
+      {
+        "t": "交叉分析表（cross tab）",
+        "d": "帶有列總計、欄總計與總計的對稱二維聚合。論文指出這種緊湊的陣列表示，與使用 ALL 值的關聯式表示完全等價，而且兩者都可推廣到 N 維。"
+      },
+      {
+        "t": "distributive 聚合函式",
+        "d": "存在某個 G 使 F({Xij}) = G({F({Xij | i}) | j}) 的聚合函式，也就是子聚合可以直接再被聚合。COUNT、SUM、MIN、MAX 都屬此類；除 COUNT 的 G 是 SUM 外，其餘皆為 F = G。"
+      },
+      {
+        "t": "algebraic 聚合函式",
+        "d": "子聚合可以用固定大小的 M-tuple 概括、再由函式 H 收尾的聚合函式。平均值攜帶 sum 與 count；標準差、MaxN、MinN 與質心是論文舉的其他例子。"
+      },
+      {
+        "t": "holistic 聚合函式",
+        "d": "描述一個子聚合所需的儲存空間不存在常數上界 M 的聚合函式，因此無法由部分結果推出超級聚合。論文所舉的例子是中位數、眾數（MostFrequent）與 rank。"
+      },
+      {
+        "t": "GROUPING()",
+        "d": "論文提出的布林函式，當 select 清單中的元素是超級聚合佔位符時回傳 TRUE，否則回傳 FALSE。它讓系統可以用 NULL 編碼 ALL，同時仍能與資料中真正的 NULL 區分開來。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "The novelty is that cubes are relations. Consequently, the cube operator can be imbedded in more complex non-procedural data analysis programs.",
+        "cite": "摘要"
+      },
+      {
+        "q": "A six dimension cross-tab requires a 64-way union of 64 different GROUP BY operators to build the underlying representation.",
+        "cite": "§2"
+      },
+      {
+        "q": "Aggregate function F() is holistic if there is no constant bound on the size of the storage needed to describe a sub-aggregate.",
+        "cite": "§5"
+      }
+    ]
+  }
+}

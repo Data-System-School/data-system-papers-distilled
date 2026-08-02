@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="Serializable ACID transactions at NoSQL scale, built by unbundling the database and proving every feature correct in deterministic simulation." />
+<meta property="og:title" content="FoundationDB: A Distributed Unbundled Transactional Key Value Store — Papers Distilled" />
+<meta property="og:description" content="Serializable ACID transactions at NoSQL scale, built by unbundling the database and proving every feature correct in deterministic simulation." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/foundationdb.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="FoundationDB: A Distributed Unbundled Transactional Key Value Store — Papers Distilled" />
+<meta name="twitter:description" content="Serializable ACID transactions at NoSQL scale, built by unbundling the database and proving every feature correct in deterministic simulation." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>FoundationDB: A Distributed Unbundled Transactional Key Value Store — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/foundationdb.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/foundationdb.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/foundationdb.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/foundationdb.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-4">2020–2026</a>
+        <span class="sep">/</span>
+        <span>FoundationDB as a layered distributed transaction substrate</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Distributed SQL</span>
+        <h1>FoundationDB: A Distributed Unbundled Transactional Key Value Store</h1>
+        <p class="one-liner">Serializable ACID transactions at NoSQL scale, built by unbundling the database and proving every feature correct in deterministic simulation.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>Jingyu Zhou, Meng Xu, Alexander Shraer, Bala Namasivayam, et al. - 21 authors from Apple Inc., Snowflake Inc., and antithesis.com</span></span>
+            <span class="fact"><b>Venue</b><span>SIGMOD 2021 (ACM SIGMOD International Conference on Management of Data), June 2021</span></span>
+            <span class="fact"><b>Year</b><span>2009; open-sourced 2018</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://www.foundationdb.org/files/fdb-paper.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/foundationdb.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/foundationdb.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Cloud services needed a store that scaled like NoSQL yet still offered multi-key ACID transactions, and nothing on offer gave both without special hardware or pervasive locking. FoundationDB unbundles the database into a control plane of Paxos Coordinators plus a data plane split three ways: a stateless transaction system, a log system of replicated sharded queues, and a storage system of SQLite-backed StorageServers, so read capacity and write capacity scale independently. Strict serializability comes from combining MVCC read versions handed out by a single Sequencer with optimistic concurrency control run on range-partitioned Resolvers, where the commit version doubles as the log sequence number and thereby defines the serial order outright. Instead of masking failures with quorums, FDB detects any failure in the transaction system, proactively tears the whole thing down, and rebuilds it in a new epoch, which lets it tolerate f failures with f+1 replicas and finish recovery in a median of 3.08 seconds. Every feature is exercised inside a deterministic discrete-event simulator with randomized fault injection, which is why CloudKit ran FDB for more than 0.5M disk years without a single data corruption event.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>By the late 2000s the scalable storage tier under a cloud service was almost always a NoSQL store - Bigtable, Dynamo, PNUTS, Cassandra, MongoDB, CouchDB. To reach billions of users these systems gave up transactional semantics and offered eventual consistency instead, which handed every application developer the job of reasoning about interleavings of updates from concurrent operations. The alternative, a real database, bundled a storage engine, a data model, and a query language together, forcing users to choose all three or none, while layered efforts such as Percolator, Tephra and Omid bolted transactional APIs onto key-value stores but only reached snapshot isolation. The systems that did offer distributed transactions - Spanner with TrueTime, CockroachDB with hybrid-logical clocks, and unbundled designs like Deuteronomy - all established the serial order at the moment locks were acquired, and paid for fault tolerance with 2f+1 replicas. Meanwhile everyone tested distributed systems with non-deterministic fault injection, which is precisely the technique that cannot reproduce the deep bug it just found, and model checking could verify a protocol but not the implementation that shipped.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>NoSQL systems bought scale by sacrificing transactional semantics, offering only eventual consistency and forcing application developers to reason about the interleavings of updates from concurrent operations.</span></li>
+            <li><span>Most databases bundle a storage engine, a data model, and a query language, forcing users to choose all three or none; features that help some applications force everyone who does not need them, or needs a slightly different form of them, to work around them.</span></li>
+            <li><span>Masking failures with quorums, the standard approach in distributed databases, requires 2f+1 replicas to tolerate f failures, which is a large resource multiplier at petabyte scale.</span></li>
+            <li><span>Trying to fix every distinct failure scenario inside the transaction path multiplies rarely executed error-handling code, and code that rarely runs is code that is rarely correct.</span></li>
+            <li><span>Recovery in the ARIES tradition depends on periodic checkpoints and on replaying redo and undo log records, so recovery time grows with the log size at exactly the moment clients are waiting for the database to come back.</span></li>
+            <li><span>Unexpected process and network failures, message reorderings and other sources of non-determinism expose subtle bugs that are extremely difficult to reproduce or debug, and because a database is stateful such a bug can produce corruption that is not discovered for months; deep bugs that need a particular sequence of crashes defeat ordinary end-to-end testing, and model checking verifies a model rather than the actual implementation.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Unbundled control plane and data plane</h3><p>FDB splits the cluster into a control plane that persists critical system metadata on Coordinators forming an Active Disk Paxos group, and a data plane that does the actual work. The data plane is itself unbundled three ways: a transaction system of Sequencer, Proxies and Resolvers that is entirely stateless and does in-memory transaction processing, a log system of LogServers that hold the write-ahead log, and a storage system of StorageServers that hold the data and serve reads. Every role is a separate process type, so an operator provisions and scales each one independently, and can even place heterogeneous roles on different server instance types to optimize for cost. This works because the singletons - ClusterController, Sequencer, DataDistributor, Ratekeeper - only perform limited metadata operations and never sit on the data path, so they never become bottlenecks.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>A deliberately minimal feature set, with layers above</h3><p>FDB offers only get, set, getRange and clear over an ordered key space, with no structured semantics, no query language, no data model or schema management, and no secondary indices. The argument is not that these features are useless but that offering them would benefit some applications while forcing all the others - those that do not need them, or need a slightly different form - to work around them. Everything richer is built as a layer: a stateless application on top that supplies a data model, and which inherits FDB&#x27;s transactions for free. The evidence for the bet is the breadth of what got built - the FoundationDB Record Layer for relational structure and indexes, the Document Layer, a JanusGraph storage adapter for graphs, and CouchDB being re-implemented as an FDB layer in its newest release.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Serializable snapshot isolation from OCC plus MVCC</h3><p>A transaction gets a read version guaranteed to be no less than any commit version issued before it started, reads a consistent MVCC snapshot at that version, and buffers writes on the client. At commit it gets a commit version larger than any existing read or commit version, and that single number both defines the serial history and serves as the Log Sequence Number for the rest of the system. Because the transaction observes the results of all previously committed transactions and is ordered after them, the result is strict serializability rather than mere serializability. Conflict detection is then a pure read-write check on Resolvers with no locks anywhere, which greatly simplifies the interaction between the transaction system and the storage system; the price is keeping recent commit history in Resolver memory and accepting that a transaction is not guaranteed to commit.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Version assignment before conflict detection</h3><p>Unlike write-snapshot isolation, which assigns the commit timestamp only after checking the read set, FDB decides the commit version first and resolves afterwards. This inversion is what makes batching possible: a Proxy can group many client transactions, ask the Sequencer for one commit version for the whole batch, and send the batch to Resolvers as a unit, so both version assignment and conflict detection are amortized. The Sequencer advances the version at one million versions per second, and batching lets Proxies commit tens of thousands of transactions per second without stressing it. The batch degree is adjusted dynamically - smaller when the system is lightly loaded to keep commit latency low, larger when it is busy to sustain throughput.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Make failure a common case</h3><p>FDB does not attempt to survive failures in place. The Sequencer monitors Proxies, Resolvers and LogServers, and on any failure - or any configuration change - it simply terminates; the ClusterController notices, recruits a new Sequencer, and the whole transaction management system is rebuilt in a new epoch. All failure handling therefore collapses into one recovery operation, which becomes a common and well-tested code path instead of a thicket of rarely exercised special cases. The strategy is only sound if recovery is fast, which is why FDB attacks Mean-Time-To-Recovery so hard, and it pays for itself twice: normal transaction processing gets simpler, and because failures are recovered from rather than masked, FDB needs only f+1 replicas rather than 2f+1 to tolerate f failures.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Recovery with no redo and no undo</h3><p>Recovery is made deliberately cheap: there is no checkpoint and no log replay. The insight is that redo log processing is the same as the normal log forward path - StorageServers are always pulling logs from LogServers and applying them in the background - so redo is decoupled from recovery entirely rather than being work recovery has to do. Recovery therefore only needs to determine where the redo log ended, and the new transaction system can start accepting transactions before the old LogServers have been fully drained. Undo is equally cheap because only mutations that have left the five-second MVCC window are written to the SQLite B-tree, so rolling back means discarding in-memory multi-versioned data. The consequence is that recovery time is bounded by system metadata size rather than by data or log size.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Deterministic simulation before the database</h3><p>Before writing the database, the team wrote a deterministic discrete-event simulator that runs many FDB servers inside a single physical process with a simulated network, disk, clock and random number generator. To make this possible all database code is deterministic and multithreaded concurrency is avoided outright - one database node is deployed per core - with concurrency expressed instead through Flow, a syntactic extension to C++ providing async/await-style actors. The value is not just that faults can be injected but that every bug found is exactly reproducible, so adding logging does not perturb the event ordering and the same failure can be replayed until it is understood. Simulation also runs faster than real time by fast-forwarding the clock whenever CPU utilization is low, which is precisely the situation in the long quiet stretches where distributed systems bugs hide.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>End-to-end commit path</h3><p>A client contacts a Proxy for a read version; the Proxy asks the Sequencer for a version no less than any previously issued commit version and returns it. The client then reads directly from StorageServers at that version and buffers its writes locally, with read-your-writes served by merging look-up results with the uncommitted local writes. At commit the client ships the read set and write set, as key ranges, to a Proxy, which obtains a commit version from the Sequencer, sends the transaction to the range-partitioned Resolvers, and on unanimous admission broadcasts the log message to LogServers. The transaction is committed once all designated LogServers report durability; the Proxy then reports the committed version back to the Sequencer, so that later read versions are ordered after it, and only then answers the client. Read-only transactions never take this path at all - they are serializable at their read version and the client commits them locally without contacting the cluster.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Resolver conflict detection</h3><p>Each Resolver keeps lastCommit, a map from recently modified key range to the commit version that modified it, implemented as a version-augmented probabilistic SkipList. For a transaction Tx, every range in the read set Rr is intersected against lastCommit, and if any intersecting entry has a commit version greater than Tx&#x27;s read version the transaction aborts; because the check is over ranges rather than individual keys it also prevents phantom reads. Otherwise every range in the write set Rw is stamped with Tx&#x27;s commit version and the transaction is admitted. The key space is divided across Resolvers so this runs in parallel, and a transaction commits only if all Resolvers admit it - which means a transaction rejected by one Resolver may already have polluted lastCommit on another, producing false-positive conflicts for later transactions. In practice this is tolerable because a transaction&#x27;s ranges usually fall inside one Resolver and stale entries expire out of the five-second MVCC window; Resolver range boundaries are also adjusted dynamically to balance load.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Logging protocol and mutation tagging</h3><p>The Proxy consults its in-memory shard map to find which StorageServers own the modified key range, and attaches those StorageServer tags to the mutation. Each tag has a preferred LogServer, so the mutation body is sent only to those preferred LogServers plus however many extra are needed to meet the replication degree; every other LogServer still receives the message but with an empty body, so all of them stay in LSN order. The header carries the LSN, the previous LSN, and the Proxy&#x27;s Known Committed Version, and a Proxy advances its KCV to an LSN once all replica LogServers have acknowledged that it is durable. Shipping the redo log onward from LogServers to StorageServers is not part of the commit path: StorageServers pull aggressively, even before the data is durable on the log system, which keeps multi-version reads fast but means semi-committed updates may later need rollback. Because durability already lives on the LogServers, StorageServers can buffer in memory and write batches to disk with a longer delay, coalescing updates for I/O efficiency.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Determining the Recovery Version</h3><p>The Sequencer of a new epoch reads the previous transaction system state from Coordinators and locks it so no other Sequencer can recover concurrently, then stops the old LogServers. Each LogServer replies with two numbers: its Durable Version, the maximum LSN it has persisted, and the maximum Known Committed Version it received from any Proxy. With m old LogServers and replication degree k, once more than m-k have replied the Sequencer takes the maximum of the KCVs as the Previous Epoch&#x27;s End Version, since everything below it is fully replicated, and the minimum of the DVs as the Recovery Version. The new epoch starts at PEV+1, and logs in the range PEV+1 through RV are copied from the old LogServers to the new ones to heal the replication degree - only a few seconds of data, so the copy is cheap. The first transaction of the new epoch is a special recovery transaction that tells StorageServers the RV, and they roll back by discarding in-memory multi-versioned data above it, then resume pulling from the new LogServers.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Reconfiguration, epochs and bootstrapping</h3><p>FDB depends on no external service. All user data and most system metadata, under the 0xFF key prefix, live in StorageServers; the metadata about StorageServers lives in LogServers; and the configuration of the log system lives in every Coordinator. Servers use the Coordinators as a disk Paxos group to elect a ClusterController when none exists, and that ClusterController recruits a Sequencer, which reads the old log system configuration from Coordinators, spawns a new transaction system and log system, has Proxies recover the system metadata from the old log system, and finally writes the new log system configuration back to the Coordinators before accepting transactions. Each such generation is an epoch, identified by its unique Sequencer process. Because Proxies and Resolvers are stateless their recovery is free; the entire cost is in stopping and draining the old LogServers correctly.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Replication and fault-domain-aware teams</h3><p>Three different replication strategies coexist. Control plane metadata sits on Coordinators under Active Disk Paxos and survives as long as a majority is live. Log records are replicated synchronously to k = f+1 LogServers, and the Proxy only answers the client once all k have persisted, so a single LogServer failure triggers a full transaction system recovery. Shards are replicated asynchronously to k = f+1 StorageServers forming a team, with each StorageServer hosting many shards so its data spreads across many teams, and DataDistributor migrating shards away from any team that loses a process. Placement is more sophisticated than Copysets: FDB builds replica sets at both host and process level so that a replica group never puts two processes in the same fault domain, meaning data loss requires simultaneous failure of every host in a selected host group.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>The simulator and its fault injection</h3><p>The simulator spawns many FDB servers communicating over a simulated network inside one discrete-event simulation, with the production build being a thin shim over the same interfaces to real system calls. Workloads, also written in Flow, drive the servers and carry fault injection instructions, mock applications, configuration changes and direct internal invocations, and they are composable so test cases can be assembled from pieces. Faults injected include machine, rack and data-center fail-stop failures and reboots, network partitions and latency problems, disk misbehaviour such as corruption of unsynchronized writes on reboot, and randomized event times, with injection rates tuned so an excessive fault rate does not collapse the reachable state space. On top of that sits buggification: at many points in the code base the simulation may inject unusual but contract-preserving behaviour such as an unnecessary error return, an injected delay, or an odd tuning parameter, which also guarantees no particular tuning value silently becomes necessary for correctness. Swarm testing randomizes cluster size, configuration, workloads, fault parameters, tuning parameters and which buggification points are enabled, while conditional coverage macros let a developer assert that a rare condition is actually being reached across simulation runs.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>The production geo-replicated Apple cluster measured has 58 machines (25 in each of the primary and remote data centers, 4 in each of two satellites), 862 FDB processes plus 55 spares, and 292 TB of data on 464 SSDs; over a month it averaged 390.4K read operations per second, 138.5K write operations per second and 1.467M keys read per second.</span></li>
+            <li><span>On that cluster, read latency averaged about 1 ms with a 99.9 percentile of about 19 ms, and commit latency averaged about 22 ms with a 99.9 percentile of about 281 ms - the commit average sits below the 60.6 ms inter-region WAN latency precisely because cross-region replication is asynchronous. The average transaction conflict rate over the month was 0.73 percent.</span></li>
+            <li><span>Scaling from 4 to 24 machines (2 to 22 Proxies and LogServers, replication degree 3), write throughput grew from 67 to 391 MBps (5.84X) at 100 operations per transaction and from 73 to 467 MBps (6.40X) at 500; read throughput grew from 2,946 to 10,096 MBps (3.43X) and from 5,055 to 21,830 MBps (4.32X); a 90/10 read-write mix grew from 593k to 2,779k operations per second (4.69X). LogServers saturate CPU at peak write, StorageServers at peak read, and Resolvers plus Proxies on the mixed workload.</span></li>
+            <li><span>On a 24-machine configuration with 2 Resolvers, 22 Proxies, 22 LogServers and 336 StorageServers, mean latencies below 100k operations per second were about 0.35 ms to read a key, 1 ms to get a read version and 2 ms to commit; at 2m operations per second Resolvers and Proxies saturate and commit latency spikes to 368 ms.</span></li>
+            <li><span>Across 289 reconfiguration traces from production clusters hosting hundreds of TBs, the median recovery took 3.08 seconds and the 90th percentile 5.28 seconds, because recovery time depends on system metadata size rather than data or log size; the measured production cluster had exactly one recovery in August 2020, lasting 8.61 seconds, which corresponds to five 9s of availability, and client reads were unaffected throughout since StorageServers keep serving.</span></li>
+            <li><span>Supporting measurements: a single-threaded Resolver sustains 280K transactions per second in a microbenchmark; StorageServer lag behind LogServers over 12 production hours had a 99.9 percentile of 3.96 ms for average lag and 208.6 ms for maximum lag; and CloudKit has deployed FDB for more than 0.5M disk years without a single data corruption event, with continuous replica comparison never finding an inconsistent replica.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>Conceded by the paper: optimistic concurrency control does not guarantee that a transaction will ever commit, and Resolvers must retain recent commit history in memory. Worse, a transaction aborted by one Resolver may already have been admitted by others that then stamped their lastCommit, causing false-positive conflicts for unrelated transactions. FDB argues this is acceptable only because its multi-tenant production conflict rate is under 1 percent.</span></li>
+            <li><span>Conceded by the paper: the five-second MVCC window is a hard ceiling on transaction duration, chosen to bound memory in Resolvers and StorageServers, and it comes with 10 KB keys, 100 KB values and 10 MB transactions. Long-running work must be manually decomposed into many small transactions, a pattern FDB had to package as an abstraction called TaskBucket for its own backup system.</span></li>
+            <li><span>Conceded by the paper: simulation cannot reliably detect performance issues such as an imperfect load balancing algorithm, cannot test third-party libraries or any first-party code not written in Flow, and is blind to bugs in dependencies - several FDB bugs came from the true operating system contract being weaker than the team believed it to be. This forced FDB to avoid external dependencies, including deleting its Zookeeper dependency and writing its own Paxos in Flow.</span></li>
+            <li><span>Conceded by the paper: because log records must reach all k = f+1 LogServers before a commit is acknowledged, any single LogServer failure triggers a full transaction system recovery, and the whole no-quorum stance is stated to be best suited for local or metro area deployments. A manual cross-region failover after a simultaneous total region failure gives A, C and I of ACID but potentially exhibits a Durability failure.</span></li>
+            <li><span>Partly conceded, partly exposed later: the write path is the real ceiling, since every read version and commit version comes from one Sequencer advancing at a million versions per second, and the paper&#x27;s own scaling test shows Resolvers and Proxies saturating while commit latency spikes to 368 ms. Section 6 already lists the mitigations underway - splitting Proxies into a get-read-version proxy and a commit proxy, adding a storage cache - and later FDB releases continued down that road, as they did in replacing the modified SQLite B-tree engine with RocksDB.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Apple open-sourced FoundationDB in 2018, and the architecture in this paper is still what ships: Coordinators, Sequencer, Proxies (since split into get-read-version and commit proxies exactly as Section 6 anticipated), Resolvers, LogServers, StorageServers, with RocksDB eventually joining the modified SQLite engine. The layer thesis was vindicated by what got built on it - the FoundationDB Record Layer, which gives CloudKit relational structure, indexes and a query planner over the same key-value core; the Document Layer; the JanusGraph storage adapter; CouchDB rebuilding its newest line as an FDB layer; and later Deno KV and Tigris Data. Snowflake uses FoundationDB as its transactional metadata store, so the same substrate sits under a cloud data warehouse and under a mobile sync service, which is roughly the argument the paper was making. Its most transferable idea turned out to be the testing methodology: three of this paper&#x27;s authors carry the antithesis.com affiliation, having founded Antithesis to sell deterministic simulation testing as a service, and TigerBeetle, RisingWave, Convex and the Rust madsim and turmoil ecosystems all build simulators in FDB&#x27;s image, with the swarm testing harness open-sourced as Joshua. The unbundled shape - a stateless transaction tier over a replicated log over a storage tier that tails that log - is the same decomposition that cloud-native storage-compute separation converged on, and the f+1 recover-rather-than-mask stance remains the sharpest counter-example to the assumption that fault tolerance requires quorum agreement on the commit path.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“FoundationDB adopts an unbundled architecture that decouples an in-memory transaction management system, a distributed storage system, and a built-in distributed configuration system.”</p>
+        <footer>Abstract</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“instead of fixing all possible failure scenarios, the transaction system proactively shuts down when it detects a failure. As a result, all failure handling is reduced to a single recovery operation, which becomes a common and well-tested code path.”</p>
+        <footer>§2.1</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“In FDB, the recovery is purposely made very cheap—there is no checkpoint, and no need to re-apply redo or undo log during recovery.”</p>
+        <footer>§2.4.4</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Unbundled architecture</dt><dd>A database split so that the transaction component and the data component are separate systems, following Lomet et al. In FDB the split goes further: the transaction system, the log system and the storage system are three independently scalable tiers, and transaction logging is decoupled from the transaction component as well.</dd></div>
+        <div class="term"><dt>Layer</dt><dd>A stateless application built on top of FDB that supplies a data model, query capability or other database features that FDB deliberately omits. Layers inherit FDB&#x27;s strictly serializable transactions, which is what lets a relational store, a document store and a graph store all sit on the same key-value core.</dd></div>
+        <div class="term"><dt>Sequencer</dt><dd>The singleton process that assigns every transaction its read version and its commit version, advancing versions at one million per second. Its commit versions define the serial history of the database and are used directly as Log Sequence Numbers.</dd></div>
+        <div class="term"><dt>Resolver</dt><dd>A stateless process that performs FDB&#x27;s optimistic concurrency control by checking a transaction&#x27;s read ranges against a history of recently modified key ranges. The key space is partitioned across Resolvers and a transaction commits only if every Resolver admits it.</dd></div>
+        <div class="term"><dt>LogServer</dt><dd>A member of the log system, acting as a replicated, sharded, distributed persistent queue that stores write-ahead log data for particular StorageServers. A commit is acknowledged only after all k = f+1 designated LogServers report the record durable.</dd></div>
+        <div class="term"><dt>Storage team</dt><dd>The group of k = f+1 StorageServers that asynchronously replicate a given shard. A StorageServer belongs to many teams so its data spreads widely, and DataDistributor moves shards off any team that loses a process.</dd></div>
+        <div class="term"><dt>Known Committed Version (KCV)</dt><dd>The maximum LSN a given Proxy has confirmed committed, meaning every replica LogServer acknowledged it durable. Proxies piggyback their KCV on log messages, and recovery takes the maximum KCV across LogServers as the previous epoch&#x27;s end version.</dd></div>
+        <div class="term"><dt>Recovery Version (RV)</dt><dd>The chosen end of the redo log for a failed epoch, computed as the minimum Durable Version across the old LogServers. Any data above the RV in old LogServers and StorageServers is discarded, which is FDB&#x27;s entire substitute for undo log processing.</dd></div>
+        <div class="term"><dt>Buggification</dt><dd>A fault injection technique in which the code base itself offers the simulator opportunities to inject unusual but contract-preserving behaviour, such as returning an error from an operation that normally succeeds, delaying a fast operation, or picking an odd tuning parameter. It makes rare states common and ensures no tuning value quietly becomes necessary for correctness.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>2009; open-sourced 2018</span></div>
+            <div class="tl-row"><b>Milestone</b><span>FoundationDB as a layered distributed transaction substrate</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>Many distributed databases need serializable transactions, but building reliable transaction infrastructure repeatedly is hard.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>FoundationDB separated a transactional core from higher-level layers and storage abstractions.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Showed a layered path for building multiple data models over a strong distributed transaction substrate.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 8: Transactions</span> <span class="badge badge-quiet">Ch. 10: Consistency &amp; Consensus</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="duckdb.html"><b>← Previous paper</b><span>DuckDB: an Embeddable Analytical Database</span></a>
+    <a class="next" href="flink2.html"><b>Next paper →</b><span>Disaggregated State Management in Apache Flink 2.0</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://www.foundationdb.org/files/fdb-paper.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

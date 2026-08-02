@@ -1,0 +1,1269 @@
+[
+ {
+  "slug": "relational-model",
+  "source": "https://www.seas.upenn.edu/~zives/03f/cis550/codd.pdf",
+  "tlIndex": 4,
+  "milestone": {
+   "year": "1970",
+   "title": "Relational model",
+   "era": "1960s–1970s",
+   "category": "Data model",
+   "problem": "Users had to navigate physical record links; applications were tightly coupled to access paths and storage details.",
+   "solution": "Codd proposed representing data as relations/tables and using formal logic so users specify what they want, not how to traverse records.",
+   "impact": "Established logical data independence, declarative querying, and the foundation for SQL databases.",
+   "ddia": [
+    {
+     "why": "Codd’s relational model is the foundational data model around which this entire chapter is organized.",
+     "ch": "Ch. 3: Data Models"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "1970",
+   "title": "關聯式模型（relational model）",
+   "era": "1960s–1970s",
+   "category": "Data model",
+   "problem": "使用者必須沿著實體記錄連結逐一導覽；應用程式與存取路徑及儲存細節緊密耦合。",
+   "solution": "Codd 提出以關聯（relation）／表格表示資料，並用形式邏輯讓使用者描述想要什麼，而非如何走訪記錄。",
+   "impact": "確立了邏輯資料獨立性與宣告式查詢，奠定 SQL 資料庫的基礎。",
+   "ddia": [
+    {
+     "why": "Codd 的關聯式模型是本章整體架構所圍繞的基礎資料模型。",
+     "ch": "Ch. 3: Data Models"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "btree",
+  "source": "https://infolab.usc.edu/csci585/Spring2010/den_ar/indexing.pdf",
+  "tlIndex": 5,
+  "milestone": {
+   "year": "1970–1972",
+   "title": "B-tree",
+   "era": "1960s–1970s",
+   "category": "Storage engine",
+   "problem": "Sequential and hash-based indexes could not support efficient range queries, ordered traversals, and dynamic insertions on disk storage.",
+   "solution": "B-trees organized keys in balanced, fan-out-optimized tree nodes that minimized disk seeks for point lookups and range scans.",
+   "impact": "Became the dominant on-disk index structure for nearly every relational database, file system, and storage engine for decades.",
+   "ddia": [
+    {
+     "why": "The B-tree is the primary index structure contrasted with LSM-trees, forming the core trade-off analysis of this chapter.",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "1970–1972",
+   "title": "B-tree",
+   "era": "1960s–1970s",
+   "category": "Storage engine",
+   "problem": "循序式與雜湊式索引無法在磁碟儲存上有效支援範圍查詢、有序走訪與動態插入。",
+   "solution": "B-tree 將鍵值組織成平衡、高扇出（fan-out）的樹節點，讓點查詢與範圍掃描的磁碟尋道次數降到最低。",
+   "impact": "數十年來成為幾乎所有關聯式資料庫、檔案系統與儲存引擎最主要的磁碟索引結構。",
+   "ddia": [
+    {
+     "why": "B-tree 是與 LSM-tree 對照的主要索引結構，構成本章核心的取捨分析。",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "ingres",
+  "source": "https://www.cs.cmu.edu/~natassa/courses/15-721/papers/p225-stonebraker.pdf",
+  "tlIndex": 6,
+  "milestone": {
+   "year": "1972–1976",
+   "title": "INGRES research system",
+   "era": "1960s–1970s",
+   "category": "Query processing",
+   "problem": "The relational model was elegant, but skeptics questioned whether relational databases could be practical and performant.",
+   "solution": "INGRES implemented a working relational DBMS and query language for real users and research workloads.",
+   "impact": "Influenced commercial relational systems and the lineage that eventually produced PostgreSQL.",
+   "ddia": [
+    {
+     "why": "INGRES pioneered relational query language research, contributing to the declarative query paradigm discussed here.",
+     "ch": "Ch. 3: Data Models"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "1972–1976",
+   "title": "INGRES 研究系統",
+   "era": "1960s–1970s",
+   "category": "Query processing",
+   "problem": "關聯式模型雖然優雅，但懷疑者質疑關聯式資料庫是否真的實用且具備足夠效能。",
+   "solution": "INGRES 實作出可供真實使用者與研究工作負載使用的關聯式 DBMS 與查詢語言。",
+   "impact": "影響了商用關聯式系統，其技術脈絡最終催生了 PostgreSQL。",
+   "ddia": [
+    {
+     "why": "INGRES 開創了關聯式查詢語言研究，對本章討論的宣告式查詢典範有重要貢獻。",
+     "ch": "Ch. 3: Data Models"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "transaction-concept",
+  "source": "https://jimgray.azurewebsites.net/papers/theTransactionConcept.pdf",
+  "tlIndex": 9,
+  "milestone": {
+   "year": "Late 1970s–1980s",
+   "title": "Transaction processing theory and ACID systems",
+   "era": "1980s–1990s",
+   "category": "Transactions",
+   "problem": "Concurrent users and crashes made database updates unsafe: partial writes, lost updates, dirty reads, and inconsistent state were common risks.",
+   "solution": "Transaction processing theory formalized atomicity, consistency, isolation, durability, commit protocols, locking, and recovery.",
+   "impact": "Created the correctness foundation for enterprise OLTP, banking, reservations, inventory, and other mission-critical systems.",
+   "ddia": [
+    {
+     "why": "This chapter is built around the ACID transaction guarantees that these foundational systems formalized.",
+     "ch": "Ch. 8: Transactions"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "1970 年代末–1980 年代",
+   "title": "交易處理理論與 ACID 系統",
+   "era": "1980s–1990s",
+   "category": "Transactions",
+   "problem": "並行使用者與系統當機讓資料庫更新充滿風險：部分寫入、遺失更新、dirty read 與不一致狀態屢見不鮮。",
+   "solution": "交易處理理論將 atomicity、consistency、isolation、durability，以及 commit 協定、鎖定與復原機制形式化。",
+   "impact": "為企業 OLTP、銀行、訂位、庫存等任務關鍵系統建立了正確性的理論基礎。",
+   "ddia": [
+    {
+     "why": "本章正是圍繞這些奠基系統所形式化的 ACID 交易保證而展開。",
+     "ch": "Ch. 8: Transactions"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "transaction-survey",
+  "source": "https://arxiv.org/pdf/2310.04601",
+  "tlIndex": 9,
+  "milestone": {
+   "year": "Late 1970s–1980s",
+   "title": "Transaction processing theory and ACID systems",
+   "era": "1980s–1990s",
+   "category": "Transactions",
+   "problem": "Concurrent users and crashes made database updates unsafe: partial writes, lost updates, dirty reads, and inconsistent state were common risks.",
+   "solution": "Transaction processing theory formalized atomicity, consistency, isolation, durability, commit protocols, locking, and recovery.",
+   "impact": "Created the correctness foundation for enterprise OLTP, banking, reservations, inventory, and other mission-critical systems.",
+   "ddia": [
+    {
+     "why": "This chapter is built around the ACID transaction guarantees that these foundational systems formalized.",
+     "ch": "Ch. 8: Transactions"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "1970 年代末–1980 年代",
+   "title": "交易處理理論與 ACID 系統",
+   "era": "1980s–1990s",
+   "category": "Transactions",
+   "problem": "並行使用者與系統當機讓資料庫更新充滿風險：部分寫入、遺失更新、dirty read 與不一致狀態屢見不鮮。",
+   "solution": "交易處理理論將 atomicity、consistency、isolation、durability，以及 commit 協定、鎖定與復原機制形式化。",
+   "impact": "為企業 OLTP、銀行、訂位、庫存等任務關鍵系統建立了正確性的理論基礎。",
+   "ddia": [
+    {
+     "why": "本章正是圍繞這些奠基系統所形式化的 ACID 交易保證而展開。",
+     "ch": "Ch. 8: Transactions"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "postgres",
+  "source": "https://arxiv.org/pdf/1901.01973",
+  "tlIndex": 13,
+  "milestone": {
+   "year": "1986 onward",
+   "title": "POSTGRES",
+   "era": "1980s–1990s",
+   "category": "Extensible DBMS",
+   "problem": "First-generation relational systems had rigid scalar types and limited support for complex application-specific objects and operators.",
+   "solution": "POSTGRES introduced object-relational extensibility, user-defined types/operators, and rules.",
+   "impact": "Became the intellectual ancestor of PostgreSQL and influenced extensible database architecture.",
+   "ddia": [
+    {
+     "why": "POSTGRES’s extensible type system pushed data models beyond rigid relational schemas with user-defined types.",
+     "ch": "Ch. 3: Data Models"
+    },
+    {
+     "why": "POSTGRES explored novel storage approaches including its append-only, log-structured storage engine design.",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "1986 起",
+   "title": "POSTGRES",
+   "era": "1980s–1990s",
+   "category": "Extensible DBMS",
+   "problem": "第一代關聯式系統的純量型別過於僵硬，對複雜的應用專屬物件與運算子支援有限。",
+   "solution": "POSTGRES 引入物件關聯式的可擴展性、使用者自訂型別／運算子與規則系統。",
+   "impact": "成為 PostgreSQL 的思想源頭，深刻影響可擴展資料庫架構。",
+   "ddia": [
+    {
+     "why": "POSTGRES 的可擴展型別系統以使用者自訂型別，將資料模型推向僵硬關聯式 schema 之外。",
+     "ch": "Ch. 3: Data Models"
+    },
+    {
+     "why": "POSTGRES 探索了新穎的儲存方式，包括其 append-only、log-structured 的儲存引擎設計。",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "gamma",
+  "source": "https://www.vldb.org/conf/1986/P228.PDF",
+  "tlIndex": 14,
+  "milestone": {
+   "year": "1986–1990s",
+   "title": "Gamma and shared-nothing parallel DB research",
+   "era": "1980s–1990s",
+   "category": "Parallel DBMS",
+   "problem": "Relational query execution needed to scale beyond a single server without centralized bottlenecks.",
+   "solution": "Gamma showed how data partitioning and parallel relational operators could run on shared-nothing architectures.",
+   "impact": "Influenced parallel databases, MPP warehouses, and later distributed analytical engines.",
+   "ddia": [
+    {
+     "why": "Gamma’s shared-nothing architecture is a foundational research reference for partitioned parallel database design.",
+     "ch": "Ch. 7: Sharding"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "1986–1990s",
+   "title": "Gamma 與 shared-nothing 平行資料庫研究",
+   "era": "1980s–1990s",
+   "category": "Parallel DBMS",
+   "problem": "關聯式查詢執行需要突破單一伺服器的限制，同時避免集中式瓶頸。",
+   "solution": "Gamma 展示了資料分割與平行關聯式運算子如何在 shared-nothing 架構上運行。",
+   "impact": "影響了平行資料庫、MPP 資料倉儲，以及後來的分散式分析引擎。",
+   "ddia": [
+    {
+     "why": "Gamma 的 shared-nothing 架構是分割式平行資料庫設計的奠基研究。",
+     "ch": "Ch. 7: Sharding"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "parallel-cacm",
+  "source": "https://pages.cs.wisc.edu/~dewitt/includes/paralleldb/cacm.pdf",
+  "tlIndex": 14,
+  "milestone": {
+   "year": "1986–1990s",
+   "title": "Gamma and shared-nothing parallel DB research",
+   "era": "1980s–1990s",
+   "category": "Parallel DBMS",
+   "problem": "Relational query execution needed to scale beyond a single server without centralized bottlenecks.",
+   "solution": "Gamma showed how data partitioning and parallel relational operators could run on shared-nothing architectures.",
+   "impact": "Influenced parallel databases, MPP warehouses, and later distributed analytical engines.",
+   "ddia": [
+    {
+     "why": "Gamma’s shared-nothing architecture is a foundational research reference for partitioned parallel database design.",
+     "ch": "Ch. 7: Sharding"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "1986–1990s",
+   "title": "Gamma 與 shared-nothing 平行資料庫研究",
+   "era": "1980s–1990s",
+   "category": "Parallel DBMS",
+   "problem": "關聯式查詢執行需要突破單一伺服器的限制，同時避免集中式瓶頸。",
+   "solution": "Gamma 展示了資料分割與平行關聯式運算子如何在 shared-nothing 架構上運行。",
+   "impact": "影響了平行資料庫、MPP 資料倉儲，以及後來的分散式分析引擎。",
+   "ddia": [
+    {
+     "why": "Gamma 的 shared-nothing 架構是分割式平行資料庫設計的奠基研究。",
+     "ch": "Ch. 7: Sharding"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "aries",
+  "source": "https://web.stanford.edu/class/cs345d-01/rl/aries.pdf",
+  "tlIndex": 15,
+  "milestone": {
+   "year": "1992",
+   "title": "ARIES recovery algorithm",
+   "era": "1980s–1990s",
+   "category": "Transactions",
+   "problem": "Databases needed fast, correct recovery after crashes while supporting fine-grained locking and high concurrency.",
+   "solution": "ARIES used write-ahead logging, repeating history during redo, and logical undo for robust crash recovery.",
+   "impact": "Became one of the most influential recovery algorithms in commercial database systems.",
+   "ddia": [
+    {
+     "why": "ARIES defined write-ahead logging and crash recovery—techniques central to transaction durability guarantees.",
+     "ch": "Ch. 8: Transactions"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "1992",
+   "title": "ARIES 復原演算法",
+   "era": "1980s–1990s",
+   "category": "Transactions",
+   "problem": "資料庫需要在當機後快速且正確地復原，同時支援細粒度鎖定與高並行度。",
+   "solution": "ARIES 採用 write-ahead logging、redo 階段重演歷史（repeating history）與邏輯 undo，實現穩健的當機復原。",
+   "impact": "成為商用資料庫系統中最具影響力的復原演算法之一。",
+   "ddia": [
+    {
+     "why": "ARIES 定義了 write-ahead logging 與當機復原——這些技術是交易持久性保證的核心。",
+     "ch": "Ch. 8: Transactions"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "data-cube",
+  "source": "https://arxiv.org/pdf/cs/0701155",
+  "tlIndex": 18,
+  "milestone": {
+   "year": "1995–1997",
+   "title": "Data Cube and OLAP relational aggregation",
+   "era": "1980s–1990s",
+   "category": "Data warehouse / OLAP",
+   "problem": "SQL GROUP BY was too limited for multidimensional roll-up, drill-down, subtotals, and cross-tabs.",
+   "solution": "The cube operator generalized aggregation for multidimensional OLAP queries.",
+   "impact": "Influenced SQL extensions, OLAP engines, and business-intelligence query semantics.",
+   "ddia": [
+    {
+     "why": "OLAP cubes and materialized aggregates are discussed as storage-level optimizations for analytical queries.",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "1995–1997",
+   "title": "Data Cube 與 OLAP 關聯式聚合",
+   "era": "1980s–1990s",
+   "category": "Data warehouse / OLAP",
+   "problem": "SQL 的 GROUP BY 難以支援多維度的 roll-up、drill-down、小計與交叉分析。",
+   "solution": "CUBE 運算子將聚合一般化，支援多維度的 OLAP 查詢。",
+   "impact": "影響了 SQL 擴充、OLAP 引擎與商業智慧的查詢語意。",
+   "ddia": [
+    {
+     "why": "OLAP cube 與物化聚合（materialized aggregates）在本章中作為分析查詢的儲存層最佳化來討論。",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "lsm-tree",
+  "source": "https://dsf.berkeley.edu/cs286/papers/lsm-acta1996.pdf",
+  "tlIndex": 19,
+  "milestone": {
+   "year": "1996",
+   "title": "Log-Structured Merge Tree (LSM-tree)",
+   "era": "1980s–1990s",
+   "category": "Storage engine",
+   "problem": "Traditional disk indexes were inefficient for high-write workloads because random in-place updates were expensive.",
+   "solution": "LSM-trees batch writes in memory and merge sorted components over time, trading write efficiency against controlled read amplification.",
+   "impact": "Became foundational for Bigtable, Cassandra, HBase, LevelDB, RocksDB, and many key-value stores.",
+   "ddia": [
+    {
+     "why": "The LSM-tree is a core storage structure contrasted with B-trees, optimized for write-heavy workloads.",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "1996",
+   "title": "Log-Structured Merge Tree (LSM-tree)",
+   "era": "1980s–1990s",
+   "category": "Storage engine",
+   "problem": "傳統磁碟索引在高寫入工作負載下效率不佳，因為隨機的原地更新（in-place update）成本高昂。",
+   "solution": "LSM-tree 先在記憶體中批次累積寫入，再隨時間合併已排序的區段，以可控的讀取放大換取寫入效率。",
+   "impact": "成為 Bigtable、Cassandra、HBase、LevelDB、RocksDB 等眾多鍵值儲存系統的基礎。",
+   "ddia": [
+    {
+     "why": "LSM-tree 是與 B-tree 對照的核心儲存結構，為寫入密集的工作負載而最佳化。",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "paxos-parliament",
+  "source": "https://lamport.azurewebsites.net/pubs/lamport-paxos.pdf",
+  "tlIndex": 20,
+  "milestone": {
+   "year": "1989–2001",
+   "title": "Paxos consensus algorithm",
+   "era": "1980s–1990s",
+   "category": "Distributed systems",
+   "problem": "Replicated distributed systems needed machines to agree on state despite failures and message delays.",
+   "solution": "Paxos formalized fault-tolerant distributed consensus for replicated logs and state machines.",
+   "impact": "Became a foundation for metadata services, distributed databases, and coordination systems.",
+   "ddia": [
+    {
+     "why": "Paxos is the canonical consensus algorithm whose properties, limitations, and variants are analyzed in depth.",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "1989–2001",
+   "title": "Paxos 共識演算法",
+   "era": "1980s–1990s",
+   "category": "Distributed systems",
+   "problem": "具備複本的分散式系統需要在機器故障與訊息延遲下，仍能對狀態達成一致。",
+   "solution": "Paxos 為 replicated log 與狀態機形式化了容錯的分散式共識。",
+   "impact": "成為 metadata 服務、分散式資料庫與協調系統的基礎。",
+   "ddia": [
+    {
+     "why": "Paxos 是最經典的共識演算法，其特性、限制與變體在本章有深入分析。",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "paxos-simple",
+  "source": "https://lamport.azurewebsites.net/pubs/paxos-simple.pdf",
+  "tlIndex": 20,
+  "milestone": {
+   "year": "1989–2001",
+   "title": "Paxos consensus algorithm",
+   "era": "1980s–1990s",
+   "category": "Distributed systems",
+   "problem": "Replicated distributed systems needed machines to agree on state despite failures and message delays.",
+   "solution": "Paxos formalized fault-tolerant distributed consensus for replicated logs and state machines.",
+   "impact": "Became a foundation for metadata services, distributed databases, and coordination systems.",
+   "ddia": [
+    {
+     "why": "Paxos is the canonical consensus algorithm whose properties, limitations, and variants are analyzed in depth.",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "1989–2001",
+   "title": "Paxos 共識演算法",
+   "era": "1980s–1990s",
+   "category": "Distributed systems",
+   "problem": "具備複本的分散式系統需要在機器故障與訊息延遲下，仍能對狀態達成一致。",
+   "solution": "Paxos 為 replicated log 與狀態機形式化了容錯的分散式共識。",
+   "impact": "成為 metadata 服務、分散式資料庫與協調系統的基礎。",
+   "ddia": [
+    {
+     "why": "Paxos 是最經典的共識演算法，其特性、限制與變體在本章有深入分析。",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "cap",
+  "source": "https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer2.pdf",
+  "tlIndex": 23,
+  "milestone": {
+   "year": "2000–2002",
+   "title": "CAP theorem / Brewer’s conjecture formalized",
+   "era": "2000s",
+   "category": "Distributed systems",
+   "problem": "Distributed-system designers needed a clear framework for the trade-offs caused by network partitions.",
+   "solution": "CAP clarified that under partition, systems must trade off consistency and availability.",
+   "impact": "Strongly shaped NoSQL and distributed database design debates in the 2000s and 2010s.",
+   "ddia": [
+    {
+     "why": "CAP’s impossibility result arises directly from the unreliable networks and partial failures discussed here.",
+     "ch": "Ch. 9: Distributed Systems"
+    },
+    {
+     "why": "The CAP theorem and PACELC framework shape the consistency–availability trade-off analysis in this chapter.",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2000–2002",
+   "title": "CAP 定理／Brewer 猜想的形式化",
+   "era": "2000s",
+   "category": "Distributed systems",
+   "problem": "分散式系統的設計者需要一個清晰的框架，來理解網路分區（partition）帶來的取捨。",
+   "solution": "CAP 闡明在網路分區發生時，系統必須在一致性與可用性之間做出取捨。",
+   "impact": "深刻影響了 2000 與 2010 年代 NoSQL 與分散式資料庫的設計論辯。",
+   "ddia": [
+    {
+     "why": "CAP 的不可能性結果，正是源自本章討論的不可靠網路與部分故障。",
+     "ch": "Ch. 9: Distributed Systems"
+    },
+    {
+     "why": "CAP 定理與 PACELC 框架形塑了本章對一致性與可用性取捨的分析。",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "gfs",
+  "source": "https://research.google.com/archive/gfs-sosp2003.pdf",
+  "tlIndex": 25,
+  "milestone": {
+   "year": "2003",
+   "title": "Google File System (GFS)",
+   "era": "2000s",
+   "category": "Distributed storage",
+   "problem": "Google needed fault-tolerant file storage for huge datasets on unreliable commodity servers.",
+   "solution": "GFS optimized distributed storage for large files, sequential access, replication, and failure recovery.",
+   "impact": "Influenced HDFS and large-scale distributed storage design.",
+   "ddia": [
+    {
+     "why": "GFS uses single-leader replication with automatic failover for fault tolerance across commodity hardware.",
+     "ch": "Ch. 6: Replication"
+    },
+    {
+     "why": "GFS distributes file chunks across servers, applying partitioning principles for parallel I/O throughput.",
+     "ch": "Ch. 7: Sharding"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2003",
+   "title": "Google File System (GFS)",
+   "era": "2000s",
+   "category": "Distributed storage",
+   "problem": "Google 需要在不可靠的商用伺服器上，為巨量資料集提供容錯的檔案儲存。",
+   "solution": "GFS 針對大檔案、循序存取、複寫與故障復原最佳化分散式儲存。",
+   "impact": "影響了 HDFS 與大規模分散式儲存設計。",
+   "ddia": [
+    {
+     "why": "GFS 採用單一 leader 複寫搭配自動故障轉移，在商用硬體上達成容錯。",
+     "ch": "Ch. 6: Replication"
+    },
+    {
+     "why": "GFS 將檔案分塊（chunk）分散於多台伺服器，運用分割原理獲得平行 I/O 吞吐量。",
+     "ch": "Ch. 7: Sharding"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "mapreduce",
+  "source": "https://research.google.com/archive/mapreduce-osdi04.pdf",
+  "tlIndex": 26,
+  "milestone": {
+   "year": "2004",
+   "title": "MapReduce",
+   "era": "2000s",
+   "category": "Big data processing",
+   "problem": "Writing reliable distributed batch jobs over huge datasets required manual scheduling, failure handling, and data distribution.",
+   "solution": "MapReduce let developers write map and reduce functions while the runtime handled distribution, retries, and aggregation.",
+   "impact": "Defined the first mainstream big-data programming model and inspired Hadoop MapReduce.",
+   "ddia": [
+    {
+     "why": "MapReduce is the foundational batch processing paradigm that this entire chapter builds upon.",
+     "ch": "Ch. 11: Batch Processing"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2004",
+   "title": "MapReduce",
+   "era": "2000s",
+   "category": "Big data processing",
+   "problem": "在巨量資料集上撰寫可靠的分散式批次工作，需要手動處理排程、故障與資料分配。",
+   "solution": "MapReduce 讓開發者只需撰寫 map 與 reduce 函式，由執行環境負責分配、重試與彙總。",
+   "impact": "定義了第一個主流的大數據程式設計模型，並啟發了 Hadoop MapReduce。",
+   "ddia": [
+    {
+     "why": "MapReduce 是本章通篇賴以建立的基礎批次處理典範。",
+     "ch": "Ch. 11: Batch Processing"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "cstore",
+  "source": "https://db.csail.mit.edu/projects/cstore/vldb.pdf",
+  "tlIndex": 27,
+  "milestone": {
+   "year": "2005",
+   "title": "C-Store and Vertica-style column stores",
+   "era": "2000s",
+   "category": "Data warehouse / OLAP",
+   "problem": "Row stores wasted I/O for analytical queries that scanned a few columns across many rows.",
+   "solution": "Columnar storage improved compression, column pruning, vectorized scans, and analytical performance.",
+   "impact": "Influenced modern cloud warehouses and analytical engines.",
+   "ddia": [
+    {
+     "why": "C-Store’s column-oriented storage is a central innovation in analytical data storage and retrieval.",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2005",
+   "title": "C-Store 與 Vertica 一系的欄式儲存",
+   "era": "2000s",
+   "category": "Data warehouse / OLAP",
+   "problem": "分析查詢往往只掃描少數欄位，row store 卻為此浪費大量 I/O。",
+   "solution": "欄式儲存改善了壓縮、欄位裁剪（column pruning）、向量化掃描與分析效能。",
+   "impact": "影響了現代雲端資料倉儲與分析引擎。",
+   "ddia": [
+    {
+     "why": "C-Store 的欄式儲存是分析型資料儲存與檢索的核心創新。",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "vertica",
+  "source": "https://andrew.nerdnetworks.org/pdf/p1790_andrewlamb_vldb2012.pdf",
+  "tlIndex": 27,
+  "milestone": {
+   "year": "2005",
+   "title": "C-Store and Vertica-style column stores",
+   "era": "2000s",
+   "category": "Data warehouse / OLAP",
+   "problem": "Row stores wasted I/O for analytical queries that scanned a few columns across many rows.",
+   "solution": "Columnar storage improved compression, column pruning, vectorized scans, and analytical performance.",
+   "impact": "Influenced modern cloud warehouses and analytical engines.",
+   "ddia": [
+    {
+     "why": "C-Store’s column-oriented storage is a central innovation in analytical data storage and retrieval.",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2005",
+   "title": "C-Store 與 Vertica 一系的欄式儲存",
+   "era": "2000s",
+   "category": "Data warehouse / OLAP",
+   "problem": "分析查詢往往只掃描少數欄位，row store 卻為此浪費大量 I/O。",
+   "solution": "欄式儲存改善了壓縮、欄位裁剪（column pruning）、向量化掃描與分析效能。",
+   "impact": "影響了現代雲端資料倉儲與分析引擎。",
+   "ddia": [
+    {
+     "why": "C-Store 的欄式儲存是分析型資料儲存與檢索的核心創新。",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "cassandra",
+  "source": "https://www.cs.cornell.edu/projects/ladis2009/papers/lakshman-ladis2009.pdf",
+  "tlIndex": 32,
+  "milestone": {
+   "year": "2008–2010",
+   "title": "Cassandra and wide-column NoSQL",
+   "era": "2000s",
+   "category": "Distributed storage",
+   "problem": "Large web applications needed high write throughput, high availability, and no single point of failure.",
+   "solution": "Cassandra combined Dynamo-like distribution with Bigtable-like data modeling.",
+   "impact": "Became a major open-source distributed database for write-heavy and always-on workloads.",
+   "ddia": [
+    {
+     "why": "Cassandra uses LSM-tree storage inherited from Bigtable’s design principles.",
+     "ch": "Ch. 4: Storage & Retrieval"
+    },
+    {
+     "why": "Cassandra’s leaderless replication follows the Dynamo model with tunable consistency levels.",
+     "ch": "Ch. 6: Replication"
+    },
+    {
+     "why": "Cassandra partitions data using consistent hashing across a token ring topology.",
+     "ch": "Ch. 7: Sharding"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2008–2010",
+   "title": "Cassandra 與寬欄（wide-column）NoSQL",
+   "era": "2000s",
+   "category": "Distributed storage",
+   "problem": "大型 Web 應用需要高寫入吞吐量、高可用性，且不能有單點故障。",
+   "solution": "Cassandra 結合 Dynamo 式的分散架構與 Bigtable 式的資料建模。",
+   "impact": "成為寫入密集、永遠在線工作負載的主要開源分散式資料庫。",
+   "ddia": [
+    {
+     "why": "Cassandra 使用承襲自 Bigtable 設計理念的 LSM-tree 儲存。",
+     "ch": "Ch. 4: Storage & Retrieval"
+    },
+    {
+     "why": "Cassandra 的 leaderless 複寫遵循 Dynamo 模型，並提供可調整的一致性層級。",
+     "ch": "Ch. 6: Replication"
+    },
+    {
+     "why": "Cassandra 以 consistent hashing 在 token ring 拓撲上分割資料。",
+     "ch": "Ch. 7: Sharding"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "hive",
+  "source": "https://www.vldb.org/pvldb/vol2/vldb09-938.pdf",
+  "tlIndex": 37,
+  "milestone": {
+   "year": "2009",
+   "title": "Hive",
+   "era": "2000s",
+   "category": "Big data processing",
+   "problem": "MapReduce was too low-level for analysts and BI users who wanted SQL-like access to Hadoop data.",
+   "solution": "Hive introduced a SQL-like warehouse layer over Hadoop datasets.",
+   "impact": "Helped SQL become the common interface for big-data systems.",
+   "ddia": [
+    {
+     "why": "Hive brought SQL-like declarative processing to the Hadoop batch processing ecosystem.",
+     "ch": "Ch. 11: Batch Processing"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2009",
+   "title": "Hive",
+   "era": "2000s",
+   "category": "Big data processing",
+   "problem": "對想以類 SQL 方式存取 Hadoop 資料的分析師與 BI 使用者而言，MapReduce 太過底層。",
+   "solution": "Hive 在 Hadoop 資料集之上引入類 SQL 的資料倉儲層。",
+   "impact": "推動 SQL 成為大數據系統的共通介面。",
+   "ddia": [
+    {
+     "why": "Hive 將類 SQL 的宣告式處理帶入 Hadoop 批次處理生態系。",
+     "ch": "Ch. 11: Batch Processing"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "spark",
+  "source": "https://www.usenix.org/legacy/event/hotcloud10/tech/full_papers/Zaharia.pdf",
+  "tlIndex": 40,
+  "milestone": {
+   "year": "2010",
+   "title": "Apache Spark",
+   "era": "2010s",
+   "category": "Big data processing",
+   "problem": "MapReduce was inefficient for iterative machine learning, interactive exploration, and multi-stage pipelines.",
+   "solution": "Spark introduced resilient distributed datasets and memory-oriented cluster computation.",
+   "impact": "Became a dominant general-purpose big-data engine for ETL, ML, streaming, and SQL workloads.",
+   "ddia": [
+    {
+     "why": "Spark’s in-memory dataflow engine superseded MapReduce as the modern standard for batch processing.",
+     "ch": "Ch. 11: Batch Processing"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2010",
+   "title": "Apache Spark",
+   "era": "2010s",
+   "category": "Big data processing",
+   "problem": "MapReduce 對迭代式機器學習、互動式探索與多階段管線的效率不佳。",
+   "solution": "Spark 引入 resilient distributed datasets（RDD）與以記憶體為中心的叢集運算。",
+   "impact": "成為 ETL、ML、串流與 SQL 工作負載的主流通用大數據引擎。",
+   "ddia": [
+    {
+     "why": "Spark 的記憶體內資料流引擎取代 MapReduce，成為批次處理的現代標準。",
+     "ch": "Ch. 11: Batch Processing"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "kafka",
+  "source": "https://pages.cs.wisc.edu/~akella/CS744/F17/838-CloudPapers/Kafka.pdf",
+  "tlIndex": 42,
+  "milestone": {
+   "year": "2011",
+   "title": "Apache Kafka",
+   "era": "2010s",
+   "category": "Streaming",
+   "problem": "Companies needed reliable high-volume event ingestion and a way to decouple producers from consumers.",
+   "solution": "Kafka provided a durable distributed commit log with topics, partitions, replay, and consumer groups.",
+   "impact": "Became core infrastructure for streaming pipelines, event-driven systems, and real-time data platforms.",
+   "ddia": [
+    {
+     "why": "Kafka’s append-only log is the defining example of log-based stream processing infrastructure.",
+     "ch": "Ch. 12: Stream Processing"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2011",
+   "title": "Apache Kafka",
+   "era": "2010s",
+   "category": "Streaming",
+   "problem": "企業需要可靠的高流量事件擷取，以及讓 producer 與 consumer 解耦的方式。",
+   "solution": "Kafka 提供耐久的分散式 commit log，支援 topic、partition、重播（replay）與 consumer group。",
+   "impact": "成為串流管線、事件驅動系統與即時資料平台的核心基礎設施。",
+   "ddia": [
+    {
+     "why": "Kafka 的 append-only log 是 log-based 串流處理基礎設施的代表性範例。",
+     "ch": "Ch. 12: Stream Processing"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "spanner",
+  "source": "https://www.usenix.org/system/files/conference/osdi12/osdi12-final-16.pdf",
+  "tlIndex": 44,
+  "milestone": {
+   "year": "2012",
+   "title": "Spanner",
+   "era": "2010s",
+   "category": "Distributed SQL",
+   "problem": "Global services needed data replicated across regions while still supporting strong, externally consistent transactions.",
+   "solution": "Spanner combined replication, distributed transactions, TrueTime, and SQL-like semantics.",
+   "impact": "Reframed the relationship between global scale and transactional consistency.",
+   "ddia": [
+    {
+     "why": "Spanner uses synchronous replication across globally distributed datacenters for durability.",
+     "ch": "Ch. 6: Replication"
+    },
+    {
+     "why": "Spanner provides externally consistent distributed transactions using TrueTime for global ordering.",
+     "ch": "Ch. 8: Transactions"
+    },
+    {
+     "why": "Spanner relies on Paxos-based consensus for each shard’s replication group coordination.",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2012",
+   "title": "Spanner",
+   "era": "2010s",
+   "category": "Distributed SQL",
+   "problem": "全球性服務需要跨區域複寫資料，同時仍支援強一致、外部一致（externally consistent）的交易。",
+   "solution": "Spanner 結合複寫、分散式交易、TrueTime 與類 SQL 語意。",
+   "impact": "重新定義了全球規模與交易一致性之間的關係。",
+   "ddia": [
+    {
+     "why": "Spanner 在全球分散的資料中心之間使用同步複寫以確保持久性。",
+     "ch": "Ch. 6: Replication"
+    },
+    {
+     "why": "Spanner 以 TrueTime 實現全域排序，提供外部一致的分散式交易。",
+     "ch": "Ch. 8: Transactions"
+    },
+    {
+     "why": "Spanner 每個 shard 的複寫群組協調都仰賴 Paxos 共識。",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "calvin",
+  "source": "https://cs.yale.edu/homes/thomson/publications/calvin-sigmod12.pdf",
+  "tlIndex": 45,
+  "milestone": {
+   "year": "2012",
+   "title": "Calvin deterministic transactions",
+   "era": "2010s",
+   "category": "Distributed SQL",
+   "problem": "Distributed transactions incurred high coordination cost, especially under contention across partitions.",
+   "solution": "Calvin used deterministic transaction ordering to reduce runtime coordination complexity.",
+   "impact": "Influenced distributed SQL and deterministic transaction-processing architectures.",
+   "ddia": [
+    {
+     "why": "Calvin’s deterministic transaction ordering eliminates coordination overhead during execution.",
+     "ch": "Ch. 8: Transactions"
+    },
+    {
+     "why": "Calvin uses consensus to agree on a global transaction order before execution begins.",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2012",
+   "title": "Calvin 決定性交易",
+   "era": "2010s",
+   "category": "Distributed SQL",
+   "problem": "分散式交易的協調成本很高，跨分區發生競爭時尤其嚴重。",
+   "solution": "Calvin 以決定性（deterministic）交易排序來降低執行期協調的複雜度。",
+   "impact": "影響了分散式 SQL 與決定性交易處理架構。",
+   "ddia": [
+    {
+     "why": "Calvin 的決定性交易排序消除了執行期間的協調負擔。",
+     "ch": "Ch. 8: Transactions"
+    },
+    {
+     "why": "Calvin 在執行開始前先以共識對全域交易順序達成一致。",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "presto",
+  "source": "https://trino.io/Presto_SQL_on_Everything.pdf",
+  "tlIndex": 48,
+  "milestone": {
+   "year": "2012–2013",
+   "title": "Presto / Trino-style distributed SQL",
+   "era": "2010s",
+   "category": "Query processing",
+   "problem": "Enterprise data lived in many systems; moving everything into one warehouse before querying was costly and slow.",
+   "solution": "Presto enabled interactive SQL over multiple data sources and storage systems.",
+   "impact": "Popularized federated/distributed SQL engines for heterogeneous data platforms.",
+   "ddia": [
+    {
+     "why": "Presto queries partitioned data federated across heterogeneous storage backends.",
+     "ch": "Ch. 7: Sharding"
+    },
+    {
+     "why": "Presto extends batch processing concepts to interactive, low-latency distributed SQL queries.",
+     "ch": "Ch. 11: Batch Processing"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2012–2013",
+   "title": "Presto / Trino 式分散式 SQL",
+   "era": "2010s",
+   "category": "Query processing",
+   "problem": "企業資料散落在許多系統中；先把所有資料搬進單一倉儲再查詢，既昂貴又緩慢。",
+   "solution": "Presto 讓互動式 SQL 能直接查詢多種資料來源與儲存系統。",
+   "impact": "讓聯邦式／分散式 SQL 引擎在異質資料平台上普及。",
+   "ddia": [
+    {
+     "why": "Presto 查詢的是聯邦在異質儲存後端之間的分割資料。",
+     "ch": "Ch. 7: Sharding"
+    },
+    {
+     "why": "Presto 將批次處理概念延伸到互動式、低延遲的分散式 SQL 查詢。",
+     "ch": "Ch. 11: Batch Processing"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "rocksdb",
+  "source": "https://www.usenix.org/system/files/fast21-dong.pdf",
+  "tlIndex": 49,
+  "milestone": {
+   "year": "2012–2013",
+   "title": "RocksDB",
+   "era": "2010s",
+   "category": "Storage engine",
+   "problem": "Distributed applications needed an embeddable high-performance key-value engine optimized for SSDs and large write-heavy workloads.",
+   "solution": "RocksDB industrialized LSM-tree storage with production tuning, compaction control, and SSD-oriented performance.",
+   "impact": "Became a storage-engine substrate for many databases, stream processors, and distributed systems.",
+   "ddia": [
+    {
+     "why": "RocksDB is the modern LSM-tree engine that embodies the write-optimized storage trade-offs discussed here.",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2012–2013",
+   "title": "RocksDB",
+   "era": "2010s",
+   "category": "Storage engine",
+   "problem": "分散式應用需要可嵌入的高效能鍵值引擎，並針對 SSD 與大型寫入密集工作負載最佳化。",
+   "solution": "RocksDB 將 LSM-tree 儲存工業化，提供生產級調校、compaction 控制與面向 SSD 的效能。",
+   "impact": "成為眾多資料庫、串流處理器與分散式系統的儲存引擎基底。",
+   "ddia": [
+    {
+     "why": "RocksDB 是現代 LSM-tree 引擎，體現本章討論的寫入最佳化儲存取捨。",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "raft",
+  "source": "https://raft.github.io/raft.pdf",
+  "tlIndex": 51,
+  "milestone": {
+   "year": "2014",
+   "title": "Raft consensus algorithm",
+   "era": "2010s",
+   "category": "Distributed systems",
+   "problem": "Paxos-style consensus was powerful but difficult for engineers to understand and implement correctly.",
+   "solution": "Raft decomposed consensus into leader election, log replication, and safety properties with an understandability-first design.",
+   "impact": "Became widely adopted in practical distributed databases and coordination systems.",
+   "ddia": [
+    {
+     "why": "Raft is the consensus algorithm designed to be more understandable than Paxos, analyzed alongside it.",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2014",
+   "title": "Raft 共識演算法",
+   "era": "2010s",
+   "category": "Distributed systems",
+   "problem": "Paxos 式共識威力強大，但工程師難以理解並正確實作。",
+   "solution": "Raft 以可理解性優先的設計，將共識拆解為 leader 選舉、log 複寫與安全性三個部分。",
+   "impact": "被實務上的分散式資料庫與協調系統廣泛採用。",
+   "ddia": [
+    {
+     "why": "Raft 是為了比 Paxos 更易理解而設計的共識演算法，本章將兩者並列分析。",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "snowflake",
+  "source": "https://www.cs.cmu.edu/~15721-f24/papers/Snowflake.pdf",
+  "tlIndex": 58,
+  "milestone": {
+   "year": "2014–2016",
+   "title": "Snowflake cloud data warehouse",
+   "era": "2010s",
+   "category": "Cloud data systems",
+   "problem": "Traditional warehouses coupled storage, compute, scaling, and workload management too tightly.",
+   "solution": "Snowflake separated storage and compute with elastic scaling and multi-cluster workload isolation.",
+   "impact": "Defined a cloud-native warehouse architecture that reshaped enterprise analytics purchasing and design.",
+   "ddia": [
+    {
+     "why": "Snowflake’s separation of storage and compute is a defining cloud-native architecture trade-off.",
+     "ch": "Ch. 1: Data Systems Trade-offs"
+    },
+    {
+     "why": "Snowflake uses micro-partitioned columnar storage with automatic clustering for analytical workloads.",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2014–2016",
+   "title": "Snowflake 雲端資料倉儲",
+   "era": "2010s",
+   "category": "Cloud data systems",
+   "problem": "傳統資料倉儲把儲存、運算、擴展與工作負載管理綁得太緊。",
+   "solution": "Snowflake 分離儲存與運算，提供彈性擴展與多叢集的工作負載隔離。",
+   "impact": "定義了雲端原生資料倉儲架構，重塑企業分析的採購與設計。",
+   "ddia": [
+    {
+     "why": "Snowflake 的儲存與運算分離是雲端原生架構取捨的定義性範例。",
+     "ch": "Ch. 1: Data Systems Trade-offs"
+    },
+    {
+     "why": "Snowflake 使用微分區（micro-partition）欄式儲存與自動 clustering 服務分析工作負載。",
+     "ch": "Ch. 4: Storage & Retrieval"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "delta-lake",
+  "source": "https://vldb.org/pvldb/vol13/p3411-armbrust.pdf",
+  "tlIndex": 68,
+  "milestone": {
+   "year": "2016–2020, mainstream in 2020s",
+   "title": "Apache Hudi, Apache Iceberg, Delta Lake, and lakehouse architecture",
+   "era": "2020–2026",
+   "category": "Lakehouse",
+   "problem": "Data lakes were often just files on object storage: weak transactions, poor schema evolution, hard concurrency, and fragile metadata.",
+   "solution": "Lakehouse table formats added ACID-like semantics, schema evolution, time travel, indexing/metadata, and table abstraction over object storage.",
+   "impact": "Merged warehouse-like reliability with lake-like open storage economics.",
+   "ddia": [
+    {
+     "why": "Table formats add ACID semantics and schema evolution to file-based analytical storage layers.",
+     "ch": "Ch. 4: Storage & Retrieval"
+    },
+    {
+     "why": "These formats enable CDC and incremental ingestion patterns rooted in stream processing architectures.",
+     "ch": "Ch. 12: Stream Processing"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2016–2020，2020 年代成為主流",
+   "title": "Apache Hudi、Apache Iceberg、Delta Lake 與 lakehouse 架構",
+   "era": "2020–2026",
+   "category": "Lakehouse",
+   "problem": "data lake 常常只是物件儲存上的一堆檔案：交易能力薄弱、schema 演進困難、並行控制艱難、metadata 脆弱。",
+   "solution": "Lakehouse 表格式在物件儲存之上加入類 ACID 語意、schema 演進、time travel、索引／metadata 與資料表抽象。",
+   "impact": "融合了資料倉儲級的可靠性與 data lake 的開放儲存經濟性。",
+   "ddia": [
+    {
+     "why": "表格式為檔案式分析儲存層加入了 ACID 語意與 schema 演進。",
+     "ch": "Ch. 4: Storage & Retrieval"
+    },
+    {
+     "why": "這些格式支援源自串流處理架構的 CDC 與增量擷取模式。",
+     "ch": "Ch. 12: Stream Processing"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "lakehouse",
+  "source": "https://www.cidrdb.org/cidr2021/papers/cidr2021_paper17.pdf",
+  "tlIndex": 68,
+  "milestone": {
+   "year": "2016–2020, mainstream in 2020s",
+   "title": "Apache Hudi, Apache Iceberg, Delta Lake, and lakehouse architecture",
+   "era": "2020–2026",
+   "category": "Lakehouse",
+   "problem": "Data lakes were often just files on object storage: weak transactions, poor schema evolution, hard concurrency, and fragile metadata.",
+   "solution": "Lakehouse table formats added ACID-like semantics, schema evolution, time travel, indexing/metadata, and table abstraction over object storage.",
+   "impact": "Merged warehouse-like reliability with lake-like open storage economics.",
+   "ddia": [
+    {
+     "why": "Table formats add ACID semantics and schema evolution to file-based analytical storage layers.",
+     "ch": "Ch. 4: Storage & Retrieval"
+    },
+    {
+     "why": "These formats enable CDC and incremental ingestion patterns rooted in stream processing architectures.",
+     "ch": "Ch. 12: Stream Processing"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2016–2020，2020 年代成為主流",
+   "title": "Apache Hudi、Apache Iceberg、Delta Lake 與 lakehouse 架構",
+   "era": "2020–2026",
+   "category": "Lakehouse",
+   "problem": "data lake 常常只是物件儲存上的一堆檔案：交易能力薄弱、schema 演進困難、並行控制艱難、metadata 脆弱。",
+   "solution": "Lakehouse 表格式在物件儲存之上加入類 ACID 語意、schema 演進、time travel、索引／metadata 與資料表抽象。",
+   "impact": "融合了資料倉儲級的可靠性與 data lake 的開放儲存經濟性。",
+   "ddia": [
+    {
+     "why": "表格式為檔案式分析儲存層加入了 ACID 語意與 schema 演進。",
+     "ch": "Ch. 4: Storage & Retrieval"
+    },
+    {
+     "why": "這些格式支援源自串流處理架構的 CDC 與增量擷取模式。",
+     "ch": "Ch. 12: Stream Processing"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "duckdb",
+  "source": "https://duckdb.org/pdf/SIGMOD2019-demo-duckdb.pdf",
+  "tlIndex": 69,
+  "milestone": {
+   "year": "2019–2020s",
+   "title": "DuckDB",
+   "era": "2020–2026",
+   "category": "Query processing",
+   "problem": "Developers had SQLite for embedded OLTP-style use, but no comparably simple in-process database optimized for analytics.",
+   "solution": "DuckDB offered embedded, vectorized analytical SQL over local data, files, and data frames.",
+   "impact": "Made local analytical processing and notebook/dataframe SQL much easier.",
+   "ddia": [
+    {
+     "why": "DuckDB’s vectorized columnar engine applies analytical storage techniques to embedded, in-process databases.",
+     "ch": "Ch. 4: Storage & Retrieval"
+    },
+    {
+     "why": "DuckDB brings batch-style analytical query processing to single-node, in-process execution.",
+     "ch": "Ch. 11: Batch Processing"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2019–2020 年代",
+   "title": "DuckDB",
+   "era": "2020–2026",
+   "category": "Query processing",
+   "problem": "開發者有 SQLite 可做嵌入式 OLTP 用途，卻沒有同樣簡單、針對分析最佳化的 in-process 資料庫。",
+   "solution": "DuckDB 提供嵌入式、向量化的分析 SQL，可直接查詢本機資料、檔案與 data frame。",
+   "impact": "讓本機分析處理與 notebook／dataframe SQL 變得容易許多。",
+   "ddia": [
+    {
+     "why": "DuckDB 的向量化欄式引擎將分析儲存技術帶入嵌入式、in-process 資料庫。",
+     "ch": "Ch. 4: Storage & Retrieval"
+    },
+    {
+     "why": "DuckDB 把批次式分析查詢處理帶到單機、in-process 執行。",
+     "ch": "Ch. 11: Batch Processing"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "foundationdb",
+  "source": "https://www.foundationdb.org/files/fdb-paper.pdf",
+  "tlIndex": 76,
+  "milestone": {
+   "year": "2009; open-sourced 2018",
+   "title": "FoundationDB as a layered distributed transaction substrate",
+   "era": "2020–2026",
+   "category": "Distributed SQL",
+   "problem": "Many distributed databases need serializable transactions, but building reliable transaction infrastructure repeatedly is hard.",
+   "solution": "FoundationDB separated a transactional core from higher-level layers and storage abstractions.",
+   "impact": "Showed a layered path for building multiple data models over a strong distributed transaction substrate.",
+   "ddia": [
+    {
+     "why": "FoundationDB provides serializable ACID transactions as a composable, layered substrate for higher-level systems.",
+     "ch": "Ch. 8: Transactions"
+    },
+    {
+     "why": "FoundationDB uses Paxos-based consensus for fault-tolerant distributed coordination.",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2009；2018 年開源",
+   "title": "FoundationDB：分層式分散式交易基底",
+   "era": "2020–2026",
+   "category": "Distributed SQL",
+   "problem": "許多分散式資料庫都需要可序列化交易，但反覆打造可靠的交易基礎設施非常困難。",
+   "solution": "FoundationDB 將交易核心與上層的 layer 及儲存抽象分離。",
+   "impact": "示範了在強大的分散式交易基底之上，以分層方式建構多種資料模型的路徑。",
+   "ddia": [
+    {
+     "why": "FoundationDB 以可組合的分層基底形式，提供可序列化的 ACID 交易給上層系統。",
+     "ch": "Ch. 8: Transactions"
+    },
+    {
+     "why": "FoundationDB 使用 Paxos 式共識實現容錯的分散式協調。",
+     "ch": "Ch. 10: Consistency & Consensus"
+    }
+   ]
+  }
+ },
+ {
+  "slug": "flink2",
+  "source": "https://www.vldb.org/pvldb/vol18/p4846-mei.pdf",
+  "tlIndex": 80,
+  "milestone": {
+   "year": "2025",
+   "title": "Apache Flink 2.0 disaggregated state management",
+   "era": "2020–2026",
+   "category": "Streaming",
+   "problem": "Stateful stream processors struggled with local-state scaling, snapshots, rescaling, and resource spikes.",
+   "solution": "Flink 2.0 decoupled compute from state storage using remote storage plus local caching.",
+   "impact": "Improved scalability and operational flexibility for stateful real-time processing.",
+   "ddia": [
+    {
+     "why": "Flink 2.0’s disaggregated state management advances the stream processing architecture discussed in this chapter.",
+     "ch": "Ch. 12: Stream Processing"
+    }
+   ]
+  },
+  "milestoneZh": {
+   "year": "2025",
+   "title": "Apache Flink 2.0 分離式狀態管理",
+   "era": "2020–2026",
+   "category": "Streaming",
+   "problem": "有狀態的串流處理器在本地狀態擴展、快照、重新調整規模與資源尖峰上都很吃力。",
+   "solution": "Flink 2.0 以遠端儲存加上本地快取，將運算與狀態儲存解耦。",
+   "impact": "改善了有狀態即時處理的可擴展性與維運彈性。",
+   "ddia": [
+    {
+     "why": "Flink 2.0 的分離式狀態管理推進了本章討論的串流處理架構。",
+     "ch": "Ch. 12: Stream Processing"
+    }
+   ]
+  }
+ }
+]

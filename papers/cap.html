@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="The definitive restatement of CAP: not pick two of three, but the impossibility of safety plus liveness on an unreliable network." />
+<meta property="og:title" content="Perspectives on the CAP Theorem — Papers Distilled" />
+<meta property="og:description" content="The definitive restatement of CAP: not pick two of three, but the impossibility of safety plus liveness on an unreliable network." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/cap.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Perspectives on the CAP Theorem — Papers Distilled" />
+<meta name="twitter:description" content="The definitive restatement of CAP: not pick two of three, but the impossibility of safety plus liveness on an unreliable network." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>Perspectives on the CAP Theorem — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/cap.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/cap.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/cap.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/cap.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-2">2000s</a>
+        <span class="sep">/</span>
+        <span>CAP theorem / Brewer’s conjecture formalized</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Distributed systems</span>
+        <h1>Perspectives on the CAP Theorem</h1>
+        <p class="one-liner">The definitive restatement of CAP: not pick two of three, but the impossibility of safety plus liveness on an unreliable network.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>Seth Gilbert (National University of Singapore) and Nancy A. Lynch (Massachusetts Institute of Technology)</span></span>
+            <span class="fact"><b>Venue</b><span>IEEE Computer 45(2), 2012</span></span>
+            <span class="fact"><b>Year</b><span>2000–2002</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer2.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/cap.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/cap.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Twelve years after Eric Brewer conjectured a fundamental trade-off between consistency, availability and partition tolerance, the two researchers who turned that conjecture into a theorem revisit what it actually says. They state it precisely: in a network subject to communication failures, no web service can implement an atomic read/write shared memory that also guarantees a response to every request. The proof is a short indistinguishability argument — isolate one server from the rest, hide its acknowledged write, and the surviving server must either answer without knowing or never answer at all. The paper&#x27;s main move is to argue that CAP is not a special law of web services but one instance of the oldest result in distributed computing, the impossibility of guaranteeing safety and liveness together in an unreliable system, and it connects CAP to FLP, partial synchrony, failure detectors and k-set agreement. The last third catalogues how real systems escape: Chubby buys consistency with best-effort availability, Akamai buys availability with best-effort consistency, and TACT, PNUTS and Craigslist-style segmentation deliberately give up a little of both.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>In 2000 Eric Brewer floated CAP as a conjecture in a keynote, with no formal model behind it; Gilbert and Lynch supplied the model and the proof in SIGACT News in 2002. Over the following decade CAP escaped the theory community and became the founding slogan of the NoSQL movement — consistency, availability, partition tolerance, pick any two — printed on conference slides and vendor comparison charts. That reading was actively misleading, because partition tolerance is not a property a designer selects, it is a description of the network the system is deployed on, and consistency in the theorem means one narrow thing, atomicity of a single read/write register, rather than whatever a given product calls consistency. Meanwhile practitioners were shipping systems that appeared to sit between the corners, or outside them entirely, with no vocabulary for what they had built. This paper is the original authors coming back to clean that up and to place the result inside the theory it actually belongs to.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>Consistency has no single meaning across services: a service that returns the constant pi to 100 decimal places needs no coordination among servers at all and falls outside CAP entirely, while other services need transactional semantics that a sequential specification cannot even express.</span></li>
+            <li><span>Availability in the theorem is only the requirement that every request eventually receive a response, yet in practice a response that is sufficiently late is just as bad as a response that never occurs, so the formal property is far weaker than what users actually demand.</span></li>
+            <li><span>Partition tolerance is a statement about the underlying system rather than about the algorithm: communication among servers is unreliable, messages may be delayed and sometimes lost forever, and servers may split into groups that cannot communicate — a condition imposed on the designer, not chosen by them.</span></li>
+            <li><span>A server on one side of a partition cannot distinguish a previous write of one value that was acknowledged on the other side from a previous write of a different value, so it must either eventually return a response and risk returning the wrong one, or never return a response at all.</span></li>
+            <li><span>Under asynchrony there is no a priori bound on message delivery time, so the same indistinguishability arises in executions where no message is ever actually lost, which kills the appealing design of being consistent in normal operation and degrading only when partitions occur.</span></li>
+            <li><span>Once a designer must sacrifice something, there is no established vocabulary for the middle ground: how stale data may be, which data, which operations, and what composite guarantee a segmented system actually provides — the paper calls the last of these an open question.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>A precise statement of CAP</h3><p>The paper pins down all three words before proving anything. Consistency is atomicity of a service defined by a sequential specification, made concrete as a single emulated read/write register: for every operation there is a single instant between the request and the response at which the operation appears to occur, as if all operations ran on one centralized server. Availability is only that every request eventually receives a response — deliberately the weakest useful form, because even that is enough to create problems. Partition tolerance is not a guarantee the algorithm offers but a description of the environment: messages may be delayed and sometimes lost forever. With those three fixed, the theorem collapses to one sentence: in a network subject to communication failures, no web service can implement an atomic read/write shared memory that guarantees a response to every request.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>The indistinguishability proof</h3><p>The proof needs no machinery beyond a single execution. Split the servers into two disjoint sets, one containing only p1 and the other containing p2 through pn, and drop every message from p1 to p2. A client now reads from p2. Whether p1 previously acknowledged a write of v1 or a write of v2, p2 sees exactly the same thing, so no amount of waiting can separate the two worlds. It works because correctness of the response depends on information that is, by construction, unreachable — the only remaining choices are to guess or to hang, which is precisely losing consistency or losing availability.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Asynchrony subsumes partitions</h3><p>The sharpest observation in the paper is that the same argument runs in executions where nothing is lost. If communication is asynchronous, meaning processes have no a priori bound on how long delivery takes, a sufficiently delayed message is operationally identical to a lost one. A server that must eventually respond will eventually decide the system is partitioned and answer, and it may answer incorrectly even though no partition ever existed. The consequence is a design pattern being ruled out, not merely a theorem being generalized: you cannot build a system that is consistent whenever the network is healthy and returns bad answers only during genuine partitions, because the system cannot tell which regime it is in.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>CAP as safety versus liveness</h3><p>This is the paper&#x27;s reframing and its main contribution over the 2002 proof. A safety property says nothing bad ever happens and must hold at every point of every execution; consistency is a textbook safety property, since it claims every response is correct with respect to prior operations. A liveness property says that eventually something good happens and constrains no instant in time; availability is a textbook liveness property. CAP therefore reads: no protocol implementing an atomic read/write register can guarantee both safety and liveness in a system prone to partitions — and partitions are only one flavour of unreliability, alongside crash failures, message loss and Byzantine behaviour. Seen this way CAP stops being a web-services curiosity and becomes one member of a family of impossibility results that includes FLP and the k-set agreement lower bounds.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Consensus is strictly harder than a register</h3><p>The paper is careful about how CAP relates to FLP rather than conflating them. Consensus requires agreement and validity, which are safety properties, plus termination, which is liveness; achieving agreement is provably harder than implementing an atomic read/write register. Because the register is the weaker object, CAP immediately implies that consensus is unachievable in a system subject to partitions. The implication does not run backwards, and the paper says so in a footnote: FLP assumes no partitions at all, only that one unknown process may crash, so neither result implies the other. That matters practically, because most deployed systems replicate a log and therefore look more like consensus than like a single register.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Synchrony is the dial that buys both back</h3><p>If safety and liveness are jointly impossible under asynchrony, the natural question is how much network timing you need to recover them, and the paper surveys the answers. A fully synchronous network — synchronized clocks, a fixed and known delivery bound, a fixed and known step rate — lets consensus be solved for any number of crash failures. The interesting regime is Dwork, Lynch and Stockmeyer&#x27;s eventual synchrony, where the network may misbehave arbitrarily as long as it eventually stabilizes for long enough, which is the model essentially every production consensus implementation is built for. Failure detectors give an equivalent account: the weakest oracle sufficient for consensus is Omega, which is essentially a leader election service — which is why every practical protocol has a master or primary at its heart.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Consistency is a continuum, not a switch</h3><p>Rather than treating consistency as present or absent, the paper points at the line of work that quantifies it. In k-set agreement processes may output up to k distinct values, so 1-set agreement is exactly consensus and n-set agreement is trivial, and the Godel Prize work of Borowsky, Gafni, Herlihy, Saks, Shavit and Zaharoglou showed k-set agreement is solvable if and only if there are at most k-1 crash failures. That is a dial: k measures exactly how much disagreement you must buy to keep liveness under k-1 failures. The engineering counterpart is Yu and Vahdat&#x27;s continuous consistency and its conit unit, which lets an application state numerically how stale it will tolerate — and change that number at runtime.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>The system model</h3><p>The service is a fixed set of servers p1 through pn, possibly spread over geographically distant data centers, plus an arbitrary set of clients that issue requests and expect responses. Correctness is given by a sequential specification: a hypothetical single centralized server holds the state, processes requests in order, and emits responses. The service under analysis is the simplest object that still requires coordination, a read/write atomic shared memory exposing one emulated register. The paper explicitly scopes out trivial services that need no coordination, and notes that weakly consistent and transactional services face the same trade-offs but are not analyzed here.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Constructing the counterexample execution</h3><p>Partition the servers into the disjoint sets containing p1 alone and containing p2 through pn, and let every message from p1 to p2 be lost forever. Consider two executions: in one a client wrote v1 at p1 and received an ok; in the other it wrote v2 at p1 and received an ok. In both, a client subsequently issues a read at p2. Because p2&#x27;s entire local view — its state and every message it has received — is identical in the two executions, any decision procedure at p2 behaves identically in both, so it cannot return v1 in one and v2 in the other. Availability forces a response, atomicity forbids the stale one, and the two requirements collide.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Extending the argument to asynchrony</h3><p>Now remove the partition and keep the network merely asynchronous, with no known bound on delivery time. Delay the message from p1 to p2 long enough that p2&#x27;s availability obligation fires first. To satisfy availability, p2 must respond before it can rule out an unseen write, so it returns a value that may be stale even though every message will eventually arrive. The practical reading is that no implementable predicate distinguishes slow from disconnected, so a system cannot condition its correctness on whether a partition is currently happening.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Design point one: consistency with best-effort availability</h3><p>Guarantee correctness regardless of network behaviour and then engineer availability as hard as possible, which is the right choice when servers sit in one data center where partitions are rare. Chubby is the paper&#x27;s worked example: a small-file filesystem used across Google&#x27;s infrastructure for metadata sharing, coarse-grained locking and, increasingly, naming in place of DNS. Its core is a primary-backup distributed database whose replicas keep synchronized logs via Paxos, so it operates as long as no more than half the servers fail and makes progress whenever the network is reliable; if the servers are partitioned, the service goes unavailable by design. The availability engineering is in the fast path — read-only requests are prioritized and the replicated state machine protocol is modified so they incur no additional network traffic — and users are told to expect occasional delays during primary changes rather than treat them as errors.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Design point two: availability with best-effort consistency</h3><p>When users demand a response in all situations and the service spans a wide area rather than one data center, the achievable availability of a strongly consistent design degrades fast, so consistency is what gets sacrificed. Content delivery as pioneered by Akamai is the canonical case: images and video are cached on servers in data centers throughout the world and each user is served from a nearby cache, so proximity delivers both speed and resilience to connectivity problems. The cost is that an updated page takes time to propagate to every cache, and there is no guarantee that two users reading at the same instant see the same bytes. The trade is right here precisely because the workload tolerates it — a slightly out-of-date page usually causes little harm, while a slow page loses the user, and the geographic dispersal of users leaves no other option.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Tuning the trade-off numerically</h3><p>Between the two corners sits explicit, quantified staleness: it may be acceptable for content to be one hour out of date but not one day, and as long as connectivity has been good within that window the system can be both fresh enough and available. Yu and Vahdat&#x27;s continuous consistency theory and the TACT toolkit implement this, letting a replicated application specify its desired consistency in conits, a unit of continuous consistency. The threshold can be adjusted while the application runs: an airline reservation system can rely on stale seat counts while the plane is mostly empty and demand progressively tighter consistency as it fills, so it never overbooks. Note what this buys and costs — the system guarantees neither strong consistency nor availability, but it survives far more network disruption before it has to break either one.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Segmenting the system into differently-guaranteed parts</h3><p>The most common real design splits a service into components that each pick their own trade-off, so the whole guarantees neither property while each part gets exactly what it needs. The paper enumerates five axes: data partitioning, where a shopping cart and product inventory may be stale but checkout, billing and shipping records must be strongly consistent; operation partitioning, where reads stay available and writes may block during a partition, as PNUTS does with different guarantees for different read and write types; functional partitioning, where one application uses Chubby for locks, DNS for naming and a CDN for content; user partitioning, where Craigslist splits east and west coast data centers so that most users hit a locally consistent, locally available copy; and hierarchical partitioning, which applies these repeatedly so availability improves toward the leaves and consistency weakens toward the root. A footnote flags the trap: if every read returns a response and every write is consistent, then a single crashed server makes the system unresponsive for all writes.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>The central theorem is proved, not measured: in a network subject to communication failures, no web service can implement an atomic read/write shared memory that guarantees a response to every request. The assumptions are exactly a sequential specification with atomic operations, availability as eventual response, and links that may delay or permanently drop messages.</span></li>
+            <li><span>The stronger corollary is that the same failure occurs with no message loss at all: under asynchrony, where processes have no a priori bound on delivery time, there exist partition-free executions in which an available server returns an inconsistent answer, so consistency cannot be guaranteed even in the absence of partitions.</span></li>
+            <li><span>FLP is cited as the neighbouring result under strictly weaker faults: with no partitions and a single unknown crash failure, consensus is impossible, and for every protocol guaranteeing agreement and validity there exists a failure-free execution in which the algorithm never terminates.</span></li>
+            <li><span>The synchrony bounds are quantitative. Consensus in a fully synchronous system requires f+1 rounds when up to f servers may crash; for eventual synchrony, Dutta and Guerraoui proved at least f+2 rounds of synchrony are necessary and Alistarh et al. proved f+2 rounds are also sufficient.</span></li>
+            <li><span>Fault tolerance depends sharply on the timing model: a synchronous system solves consensus for any number of crash failures, an asynchronous system cannot solve it with even one, and an eventually synchronous system solves it only when fewer than n/2 of the n servers crash — at n/2 or more, a partitioning argument like CAP&#x27;s restores impossibility.</span></li>
+            <li><span>The consistency continuum has tight bounds too: k-set agreement, which permits up to k distinct outputs, is solvable if and only if at most k-1 processes crash, and in a synchronous system with t failures exactly floor(t/k)+1 rounds are necessary and sufficient.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>The paper concedes its scope is narrow by choice. It analyzes only simple services with sequential specifications and atomic operations, on the grounds of simplicity; trivial services are excluded outright, and services with transactional or non-sequential semantics are asserted to face the same trade-offs without being analyzed.</span></li>
+            <li><span>The paper concedes that availability as defined is weaker than what anyone actually wants — it requires only an eventual response, while noting that in real systems a response that is sufficiently late is just as bad as one that never comes. The theorem therefore says nothing about latency, which is the axis most production designs are actually tuning.</span></li>
+            <li><span>The paper concedes that the segmentation strategies it recommends have no clean formal characterization: it is not always clear what guarantees a segmented system provides, since this depends on the application and the particular partitioning, and it states that understanding these schemes better remains an open question.</span></li>
+            <li><span>The paper concedes that CAP&#x27;s failure model does not cover the threats that were growing at the time of writing: a denial-of-service attack cannot simply be modelled as a network partition, malicious server compromise needs a different account of the trade-off, and wireless networks exhibit unpredictable message loss and highly variable latency rather than the semi-stable partitions that motivated CAP.</span></li>
+            <li><span>Later work pushed further on the same gap. Brewer&#x27;s own retrospective in the same 2012 venue argued the two-of-three framing is misleading and that partitions are rare enough that the real design question is what to do during and after one, while Abadi&#x27;s PACELC added the else-latency axis that CAP is silent about — the trade-off between consistency and latency that a replicated system pays even when the network is perfectly healthy.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">The 2002 Gilbert and Lynch proof gave the NoSQL era its licence to abandon strong consistency, and this 2012 retrospective is the correction: it replaced the two-of-three slogan with the safety-versus-liveness framing that is now the standard way the result is taught. The two branches it describes are visible in the systems that followed — Dynamo, Cassandra and Riak took best-effort consistency with quorums, hinted handoff and eventually CRDTs, while Chubby, ZooKeeper, etcd, Spanner and CockroachDB took guaranteed consistency with Paxos or Raft and accepted unavailability of a minority partition. Its section on eventual synchrony is the model those consensus systems actually assume, and its observation that the weakest failure detector Omega is essentially leader election is exactly what a Raft term leader or a Multi-Paxos distinguished proposer implements. The segmentation catalogue turned out to be the most predictive part: per-operation and per-request consistency choices are now standard product surface, appearing as DynamoDB&#x27;s eventually consistent versus strongly consistent reads, Cassandra&#x27;s per-query consistency levels, Cosmos DB&#x27;s five named consistency levels, and PNUTS&#x27; own per-record timeline consistency. The quantified middle ground it surveyed through conits and k-set agreement continued into CRDTs, the CALM theorem and coordination-avoidance work, all asking the same question of how much consistency survives without coordination. Published alongside Brewer&#x27;s CAP Twelve Years Later and Abadi&#x27;s PACELC, it marks the moment the field stopped arguing about which two letters to pick and started designing partition-recovery behaviour instead.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“In a network subject to communication failures, it is impossible for any web service to implement an atomic read/write shared memory that guarantees a response to every request.”</p>
+        <footer>§2</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“Thus it is even impossible to guarantee consistency when there are no partitions, and return a bad (inconsistent) answer only when partitions occur.”</p>
+        <footer>§2</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“The CAP Theorem, in this light, is simply one example of the fundamental fact that you cannot achieve both safety and liveness in an unreliable distributed system.”</p>
+        <footer>§1</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Consistency</dt><dd>In this paper, atomicity of a service whose semantics are given by a sequential specification: every response is correct with respect to prior operations, as if a single centralized server had processed all requests in order. It is a safety property, and it is not the C of ACID.</dd></div>
+        <div class="term"><dt>Availability</dt><dd>The requirement that each request eventually receives a response, with no bound on how long that takes. It is a liveness property, and the paper notes it is deliberately weaker than practical requirements, since a sufficiently late response is as useless as none.</dd></div>
+        <div class="term"><dt>Partition tolerance</dt><dd>Not a guarantee the service provides but a property of the environment it runs in: communication among servers is unreliable, messages may be delayed and sometimes lost forever, and servers may split into groups that cannot communicate with each other.</dd></div>
+        <div class="term"><dt>Safety property</dt><dd>A property stating that nothing bad ever happens, which must hold at every point of every execution. Consistency requirements are almost always safety properties, as are the agreement and validity conditions of consensus.</dd></div>
+        <div class="term"><dt>Liveness property</dt><dd>A property stating that eventually something good happens; it constrains no single instant, only what must occur if an execution runs long enough. Availability and the termination condition of consensus are the paper&#x27;s examples.</dd></div>
+        <div class="term"><dt>Atomic (sequential specification)</dt><dd>A service is atomic if for every operation there is a single instant between its request and its response at which the operation appears to occur. The sequential specification is the reference definition against which that instant is judged: one centralized server, one request at a time.</dd></div>
+        <div class="term"><dt>Eventual synchrony</dt><dd>Dwork, Lynch and Stockmeyer&#x27;s partial-synchrony model in which the network may alternate between synchronous and asynchronous periods, but eventually stabilizes and stays synchronous long enough to solve consensus. The paper notes most practical consensus implementations target this model.</dd></div>
+        <div class="term"><dt>Failure detector Omega</dt><dd>The weakest oracle sufficient to solve consensus in an asynchronous crash-prone system, established by Chandra, Hadzilacos and Toueg. It essentially encapsulates a leader election service, which is why real protocols centre on a master or primary.</dd></div>
+        <div class="term"><dt>k-set agreement</dt><dd>A relaxation of consensus in which processes may collectively output up to k distinct values, with validity and termination unchanged. 1-set agreement is consensus and n-set agreement is trivial; k-set agreement is solvable exactly when at most k-1 processes crash.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>2000–2002</span></div>
+            <div class="tl-row"><b>Milestone</b><span>CAP theorem / Brewer’s conjecture formalized</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>Distributed-system designers needed a clear framework for the trade-offs caused by network partitions.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>CAP clarified that under partition, systems must trade off consistency and availability.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Strongly shaped NoSQL and distributed database design debates in the 2000s and 2010s.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 9: Distributed Systems</span> <span class="badge badge-quiet">Ch. 10: Consistency &amp; Consensus</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="paxos-simple.html"><b>← Previous paper</b><span>Paxos Made Simple</span></a>
+    <a class="next" href="gfs.html"><b>Next paper →</b><span>The Google File System</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer2.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>

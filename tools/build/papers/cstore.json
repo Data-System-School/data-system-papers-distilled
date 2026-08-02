@@ -1,0 +1,283 @@
+{
+  "slug": "cstore",
+  "en": {
+    "title": "C-Store: A Column-oriented DBMS",
+    "authors": "Mike Stonebraker, Daniel J. Abadi, Adam Batkin, Xuedong Chen, et al. (MIT CSAIL; Brandeis University; UMass Boston; Brown University)",
+    "venue": "VLDB 2005 (31st VLDB Conference, Trondheim, Norway)",
+    "oneLiner": "A read-optimized column store built from overlapping sorted projections, compressed columns, and a hybrid write store with snapshot isolation.",
+    "tldr": "C-Store is a read-optimized relational DBMS built on the premise that CPU cycles are abundant and disk bandwidth is not. Instead of tables plus indexes it stores only projections: overlapping groups of columns, each group sorted on its own sort key, horizontally partitioned into segments and heavily compressed with an encoding chosen from the column's sort order and cardinality. Updates land in a small B-tree-based Writeable Store and are migrated in bulk into the large Read-optimized Store by an LSM-style tuple mover, while read-only queries run at an epoch timestamp under snapshot isolation and take no locks at all. Full rows are reassembled across differently sorted projections using storage keys and join indices, and the same redundancy delivers K-safety on a shared-nothing grid. On a seven-query TPC-H subset C-Store ran on average 164 times faster than a commercial row store and 21 times faster than a commercial column store, while occupying less disk than either.",
+    "context": "In 2005 every major DBMS vendor shipped a record-oriented storage engine: the attributes of a tuple laid out contiguously so one disk write pushes an entire record out, with B-tree primary and secondary indexes bolted on top. That layout is write-optimized and excellent for OLTP, but warehouses and other read-mostly systems - CRM, electronic library card catalogs, ad-hoc inquiry systems - bulk-load periodically and then scan a few columns of very large tables for a long time. Column stores already existed in the market, notably Sybase IQ, Addamark and KDB, but they typically kept columns in entry sequence, which makes appends cheap at the cost of a retrieval order that suits almost no query. Warehouse operators such as Walmart already maintained two copies of their data because log-based recovery on a terabyte data set was prohibitive, and the OLAP vendors leaned on precomputed data cubes and materialized views, which only pay off when the query set is known in advance. C-Store targeted precisely the case they could not serve: unanticipated ad-hoc queries, with on-line updates, over a shared-nothing grid of commodity blade computers.",
+    "problem": [
+      "A row store must read all the attributes of a tuple even when a query touches only a few of them, so warehouse scans burn the scarcest resource in the machine, which is disk bandwidth rather than CPU.",
+      "Conventional engines pad attributes to byte or word boundaries and store values in their native format, a sensible choice when CPU was expensive but a waste now that CPUs are getting faster far more quickly than disk bandwidth is growing.",
+      "B-tree primary and secondary indexes are effective in an OLTP write-optimized environment but do not perform well in a read-optimized one, where bitmap indexes, cross-table indexes and materialized views are more advantageous.",
+      "Existing column stores such as KDB and Addamark keep columns in entry sequence order, which makes insertion cheap but leaves a less-than-optimal retrieval structure, while storing columns in a non-entry sequence makes insertions very difficult and expensive.",
+      "Running many large ad-hoc queries alongside a smaller stream of OLTP-style update transactions under conventional dynamic locking produces substantial read-write conflict, blocking and deadlock.",
+      "Recovery by DBMS log processing on a terabyte warehouse is prohibitively expensive, and grids of tens to hundreds of nodes cannot be hand-tuned because there are not enough skilled DBAs to go around."
+    ],
+    "ideas": [
+      {
+        "name": "Projections instead of tables and indexes",
+        "body": "C-Store stores no base tables at all; the only physical objects are projections, each anchored on a logical table and holding one or more of its columns plus, optionally, columns pulled in from other tables along a chain of n:1 foreign-key relationships. A projection retains duplicate rows and therefore has exactly as many rows as its anchor table, is stored column by column, and every one of its columns is laid out in the single order given by the projection's sort key. Because a projection is materialized in sorted order rather than being an unordered heap with indexes bolted on, a predicate over the sort key becomes a range scan and adjacent values become highly compressible. The chosen set of projections must be covering, so that every column of every table lives in at least one projection and any SQL query can be answered."
+      },
+      {
+        "name": "Overlapping redundancy that pays twice",
+        "body": "The same column may exist in several projections, sorted differently in each, which is a deliberate break from the one-physical-copy discipline of row stores. That redundancy buys availability: when the administrator asks for K-safety, projections and join indices are laid out so that after any K node failures a covering set still exists and can be mapped into a common sort order. It also buys speed, because the optimizer's main decision is simply which projection to answer a query from, and a query that matches a projection's sort order avoids sorting and reads less. Aggressive compression is what makes the redundancy affordable, and the paper's own benchmark schema, with five overlapping projections, still fit in under half the space the row store needed for tables plus indexes."
+      },
+      {
+        "name": "Encoding chosen from order and cardinality",
+        "body": "Every RS column is compressed with one of exactly four encodings, selected from two properties: whether the column is sorted on its own values (self-order) or on some other column of the same projection (foreign-order), and how many distinct values it holds. Sorting is what manufactures the redundancy that compression consumes, so the same decision that makes a projection fast for a query also makes it small on disk, and the two design levers reinforce each other instead of competing. That is the argument for supporting many sort orders at once: aggressive coding means extra orderings do not cause an explosion in space. Each encoding keeps a densepack B-tree over the coded objects, so compression never costs the ability to search."
+      },
+      {
+        "name": "An executor that runs on compressed data",
+        "body": "The query executor is built from ten node types whose operands and results are projections, columns and bitstrings, not rows, and its operators are written to consume the compressed representations directly rather than decompressing first. Select does not restrict its input; it emits a bitstring, which Mask applies later, and BAnd, BOr and BNot combine bitstrings so predicates compose without ever materializing tuples. A Select over a Type 2 column can be answered by reading only those bitmaps whose values satisfy the predicate, even though the column is not sorted on that value, which is a plan a row engine has no way to express. The paper is explicit that this ability to process compressed data, not columnar layout alone, is the key to C-Store's performance advantage."
+      },
+      {
+        "name": "The WS/RS hybrid and the tuple mover",
+        "body": "Keeping columns in a sort order other than entry sequence makes in-place insertion ruinous, so C-Store splits storage into two engines: a small Writeable Store architected for high-performance inserts and updates, and a much larger Read-optimized Store that accepts new data only as bulk movement from WS. WS implements the identical logical design - same projections, same sort keys, same join indices - so that only one optimizer has to be written, but it stores uncompressed (value, storage key) pairs in B-trees and is expected to be largely main-memory resident. A background tuple mover performs a merge-out borrowed from the LSM-tree, merging ordered WS objects with large RS blocks into a fresh copy of RS that is installed when the merge completes. Deletes are only marked, updates are an insert plus a delete, and the mover eventually sweeps everything into the compressed side."
+      },
+      {
+        "name": "Snapshot isolation without locks, redo, or PREPARE",
+        "body": "Read-only queries run in historical mode at an effective time no later than a system-wide high water mark, before which no uncommitted transactions remain, so they set no locks whatsoever and never contend with the update stream. Read-write transactions still use strict two-phase locking, but the log carries only UNDO records - REDO is replaced by copying state from surviving projections on other sites - and distributed commit omits the PREPARE phase of two-phase commit entirely. This is safe only because K-safety guarantees another copy of the data already exists: a site told to commit that crashes before writing anything durable rebuilds its state by querying other projections. C-Store is therefore trading the generality of a redo log and 2PC against redundancy it is already paying for on availability grounds."
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "Projections, sort keys and segments",
+        "body": "A projection is written as its columns followed by a vertical bar and its sort key, for example EMP2(dept, age, DEPT.floor | DEPT.floor), and tuples are sorted on the key columns in left-to-right order while each of the K columns becomes its own data structure. Every projection is horizontally partitioned into one or more segments carrying a segment identifier Sid greater than zero, and C-Store supports only value-based partitioning on the projection's sort key, so each segment owns a key range and the set of ranges partitions the key space. Segments are also the unit of placement on the grid: all columns of a segment are co-located, a join index is co-located with its sending segment, and each WS segment sits with the RS segments covering the same key range. Choosing the projections, segments, sort keys and join indices is the C-Store physical design problem, to be solved automatically against a training workload and a space budget B while meeting the required K-safety."
+      },
+      {
+        "h": "Storage keys and join indices",
+        "body": "Inside a segment every value of every column is associated with a storage key, and values in different columns of the same segment carrying the same storage key belong to one logical row. In RS the storage key is simply the ordinal number of the record in the segment and is never stored, only calculated; in WS it is stored explicitly as an integer larger than the largest RS storage key, drawn from a node-local counter with the site id appended so that nodes never have to synchronize to allocate keys. A join index from projection T1 to T2 is a collection of per-segment tables of rows (s: Sid in T2, k: storage key in segment s), one row per tuple, and since both projections are anchored at the same table the mapping is always one-to-one; equivalently it re-sorts T1's order into T2's order. Reconstructing a table requires a path of join indices carrying every attribute into some common sort order, and the paper deliberately stores each column in several projections so that few join indices are needed, because each one must be updated whenever either side is modified."
+      },
+      {
+        "h": "The four RS encodings",
+        "body": "Type 1, self-order with few distinct values, is a sequence of triples (v, f, n) giving the value, the position where it first appears and its run length, so a group of 4s in positions 12 through 18 is (4, 12, 7), with one triple per distinct value and a clustered B-tree over the value field. Type 2, foreign-order with few distinct values, is a sequence of pairs (v, b) where b is a bitmap of the positions holding v, so the column 0,0,1,1,2,1,0,2,1 becomes (0, 110000100), (1, 001101001) and (2, 000010010); the sparse bitmaps are themselves run-length encoded and offset-index B-trees map positions back to values. Type 3, self-order with many distinct values, is block-oriented delta coding in which the first entry of each block is a value with its storage key and every later entry is a delta from its predecessor, turning 1,4,7,7,8,12 into 1,3,3,0,1,4. Type 4, foreign-order with many distinct values, is left unencoded; because RS has no on-line updates all of these B-trees can be densepacked with no empty space, and with 64 to 128K disk blocks their height stays at two or less."
+      },
+      {
+        "h": "WS: an updatable column store",
+        "body": "WS is also a column store implementing exactly the same physical design as RS, but nothing is compressed because WS is assumed trivial in size relative to RS, and WS is partitioned the same way so there is a 1:1 mapping between WS and RS segments. Each column is a collection of (v, sk) pairs held in a conventional B-tree keyed on the storage key, and the sort key of each projection is additionally represented by (s, sk) pairs in a B-tree on the sort key field, where sk is the storage key at which sort-key value s first appears. A search by sort key therefore consults the latter B-tree to find the storage keys of interest and then the per-column B-trees to fetch the remaining fields of those records. An insert becomes one physical insert per column per projection plus the sort-key entry, all sharing a single storage key, which is why the design is built on BerkeleyDB B-trees with a very large main-memory buffer pool so hot WS structures stay resident."
+      },
+      {
+        "h": "Snapshot isolation: epochs, HWM and LWM",
+        "body": "Time is divided into coarse epochs, expected to be many seconds each, and one site is designated the timestamp authority. To advance the high water mark the TA broadcasts an end-of-epoch message; each site increments its current epoch from e to e+1 so newly arriving transactions run with timestamp e+1, waits for every transaction that began in epoch e or earlier to complete, then replies epoch complete; once all sites have replied the TA sets the HWM to e and broadcasts it, after which read-only transactions may read data from epoch e or earlier with no locks and a guarantee that it is committed. Visibility is computed record by record from an insertion vector, holding the insertion epoch of each WS record, and a deleted record vector, holding 0 or the deletion epoch for each record; the DRV is kept in WS because it must be updatable and is compressed with the Type 2 bitmap scheme since it is mostly zeros, and RS needs no insertion vector because the tuple mover guarantees nothing in RS was inserted after the LWM. A low water mark bounds how far into the past a query may reach, avoiding the onerous cost of general time travel, and epoch numbers are meant to wrap like TCP sequence numbers once no DRV entry still refers to them."
+      },
+      {
+        "h": "Tuple mover and the merge-out process",
+        "body": "The tuple mover runs as a background task looking for worthy (RS, WS) segment pairs and performs a merge-out process, MOP, on one pair at a time. MOP finds all records in the chosen WS segment with an insertion time at or before the LWM and splits them: records also deleted at or before the LWM are discarded outright, since no user query can run as of a time when they existed, and the rest are moved to RS. It creates a new segment RS', reads in blocks from the columns of the old RS segment, drops any RS item whose DRV value is at or below the LWM, merges in the WS column values and writes the result into RS' as it grows; the most recent insertion time in RS' becomes the segment's new tlastmove, always at or below the LWM. Because records receive new storage keys in RS' every join index that points at the segment must be maintained, and only once RS' and its indices are complete does the system cut over from RS to RS' and free the old disk space - an old-master/new-master scheme chosen because essentially every data object moves anyway."
+      },
+      {
+        "h": "Transactions, commit and recovery",
+        "body": "Read-write transactions set read and write locks under strict two-phase locking, implementing a distributed lock table across sites, with deadlock resolved by timeout and abort of one participant. Logging is NO-FORCE and STEAL but only UNDO records are written, and they are logical, as in ARIES, because physical logging over the WS B-trees would produce far too many records; rollback scans that UNDO log backwards. Each transaction has a master that assigns work to sites and decides the outcome; when it receives COMMIT it waits for all workers to finish outstanding actions and then sends commit or abort with no PREPARE phase, so a site can be told to commit and crash before any update or log record reaches stable storage. Recovery handles three cases: a site with no data loss rolls forward updates queued for it elsewhere; a catastrophic loss of both RS and WS is rebuilt from other projections and join indices; and the common case of WS damage with RS intact is repaired by querying remote projections for tuples with insertion_epoch above the local tlastmove and at or below the HWM, whose deletion_epoch is 0 or at or above the LWM, followed by the queued updates."
+      }
+    ],
+    "evidence": [
+      "The benchmark is a simplified TPC-H at scale 10 - lineitem, orders and customer reduced to INTEGER and CHAR(1) columns, 60,000,000 line items totalling 1.8 GB - run on a single 3.0 GHz Pentium under RedHat Linux with 2 GB of memory and 750 GB of disk, against a commercial row store and a commercial column store with locking and logging turned off.",
+      "Under a 2.7 GB storage budget, roughly 1.5 times the raw data size, C-Store's five projections occupied 1.987 GB and the column store 2.650 GB, while the row store could not fit at all and was given 4.480 GB; C-Store thus used 40 percent of the row store's space despite being the only system storing redundant copies.",
+      "Across the seven queries C-Store was on average 164 times faster than the commercial row store and 21 times faster than the commercial column store in the space-constrained case; the widest gap was Q4, a lineitem-orders join with a MAX aggregate, at 2.09 seconds against 722.90 for the row store and 22.23 for the column store.",
+      "When both competitors were additionally given materialized views corresponding to C-Store's projections their times improved but their footprints exploded: the row store grew to 11.900 GB and was still 6.4 times slower on average, and the column store grew to 4.090 GB and was still 16.5 times slower.",
+      "Simple aggregation shows the compression effect most sharply: Q1, a COUNT grouped by l_shipdate, ran in 0.03 seconds against 6.80 for the row store and 2.24 for the column store, and Q5 ran in 0.31 seconds against 116.56 for the row store.",
+      "The paper decomposes the advantage into four named causes - column representation, storing overlapping projections rather than whole tables, better compression, and operators that run on the compressed representation - and notes that only the first was shared with the competing commercial column store."
+    ],
+    "limits": [
+      "The paper concedes the evaluation is incomplete: only the RS storage engine and executor were running, the WS and tuple mover were too early to benchmark and were not integrated, and RS supported neither segments nor multiple grid nodes, so every number is single-site and read-only and the overhead of updates is unmeasured.",
+      "The paper concedes join indices are very expensive to store and maintain in the presence of updates, because every modification to a projection requires updating every join index that points into or out of it, and its own mitigation - storing each column in several projections - buys fewer indices with yet more space.",
+      "The paper concedes Type 4 columns, foreign-ordered with many distinct values, are simply left unencoded with compression for that case still under investigation, and that operators consuming Type 2 data need one page of memory for each possible value in the column, which constrains the plans the optimizer can choose.",
+      "The paper concedes its snapshot isolation is not general time travel: a read-only query must fall between the low and high water marks, epoch numbers have to be wrapped like TCP sequence numbers to stay bounded, and if WS recovery cannot find a remote cover with an early enough tlastmove the tuple mover must additionally log a storage-key remapping for every tuple it moves.",
+      "Later work exposed the fragility of join indices in practice: Vertica, the commercial descendant, abandoned them and instead requires every table to carry a super projection containing all of its columns, and the automatic physical design tool the paper promised proved to be a substantial research problem of its own."
+    ],
+    "legacy": "C-Store was commercialized almost immediately as Vertica, and the 2012 VLDB paper on that system reads as a report on which C-Store ideas survived contact with customers: projections with explicit sort orders, K-safety through redundant differently-sorted copies, and the write-optimized store plus read-optimized store split with a tuple mover all shipped, while join indices were dropped in favor of super projections holding every column of a table. The compression work grew into Abadi's line of papers on compression-aware execution and late materialization, and into the 2008 comparison showing that simulating a column store inside a row store recovers only a fraction of the benefit. The idea that operators should consume compressed, block-at-a-time column data converged with MonetDB/X100 and VectorWise into the vectorized execution model now used by DuckDB, ClickHouse, Redshift and Snowflake. The columnar file formats of the Hadoop and lakehouse era - Parquet, ORC, Arrow, Snowflake's micro-partitions, BigQuery's Capacitor - inherit the run-length, dictionary and delta encodings and the immutable, densepacked block layout that C-Store's RS defined. The RS/WS pattern reappears wherever an analytic store must absorb writes: Vertica's ROS and WOS, Druid's real-time versus historical segments, and merge-on-read tables in Hudi and Iceberg. Finally, the epoch-timestamp snapshot mechanism prefigures the snapshot and time-travel semantics that Snowflake, Delta Lake and Iceberg now expose as a user-facing feature.",
+    "terms": [
+      {
+        "t": "Projection",
+        "d": "A stored, column-wise, sorted materialization anchored on one logical table, containing some of its columns plus any columns reachable through a chain of n:1 foreign-key relationships. C-Store stores only projections and never the base tables from which they are derived."
+      },
+      {
+        "t": "Sort key",
+        "d": "The column or columns a projection is sorted on, applied left to right and written after a vertical bar. It fixes the segment partitioning, determines which encoding each column of the projection can use, and decides which queries that projection is good for."
+      },
+      {
+        "t": "Segment",
+        "d": "A horizontal partition of a projection carrying an identifier Sid greater than zero and covering one key range of the sort key, with the set of ranges partitioning the key space. Segments are the unit of allocation to grid nodes and the unit the tuple mover works on."
+      },
+      {
+        "t": "Storage key (SK)",
+        "d": "The identifier tying values in different columns of the same segment to a single logical row. In RS it is the record's ordinal position and is calculated rather than stored; in WS it is an explicitly stored integer larger than any RS storage key."
+      },
+      {
+        "t": "Join index",
+        "d": "A per-segment table of (Sid, storage key) entries mapping each tuple of one projection to the same logical row in another projection anchored at the same table, always a one-to-one mapping. A path of join indices lets C-Store reassemble a full table in some common sort order."
+      },
+      {
+        "t": "RS and WS",
+        "d": "The Read-optimized Store holds the bulk of the data, compressed and admitting only bulk insertion from the tuple mover; the Writeable Store is a small uncompressed B-tree-based column store with the identical logical design that absorbs all inserts and deletes."
+      },
+      {
+        "t": "Merge-out process (MOP)",
+        "d": "The tuple mover's LSM-style operation on an (RS, WS) segment pair: take WS records inserted at or before the LWM, discard those already deleted, merge the rest with old RS blocks into a new segment RS', maintain the affected join indices and DRV, then cut over."
+      },
+      {
+        "t": "K-safety",
+        "d": "The configurable property that the loss of any K nodes still leaves a covering set of projections and join indices from which every table can be reconstructed in a common sort order. After a failure C-Store simply continues at K-1 safety until the node is repaired."
+      },
+      {
+        "t": "Epoch, high water mark, low water mark",
+        "d": "Timestamps are coarse epoch numbers handed out by a designated timestamp authority. The HWM is the most recent epoch every site has finished, so read-only queries at or below it see only committed data; the LWM is the earliest epoch they may use, bounding history and WS size."
+      }
+    ],
+    "quotes": [
+      {
+        "q": "CPUs are getting faster at a much greater rate than disk bandwidth is increasing. Hence, it makes sense to trade CPU cycles, which are abundant, for disk bandwidth, which is not.",
+        "cite": "§1"
+      },
+      {
+        "q": "As will be shown in Section 9, the ability to process compressed data is the key to the performance benefits of C-Store.",
+        "cite": "§8.2"
+      },
+      {
+        "q": "In summary, for this seven query benchmark, C-Store is on average 164 times faster than the commercial row-store and 21 times faster than the commercial column-store in the space-constrained case.",
+        "cite": "§9"
+      }
+    ]
+  },
+  "zh": {
+    "title": "C-Store: A Column-oriented DBMS",
+    "authors": "Mike Stonebraker、Daniel J. Abadi、Adam Batkin、Xuedong Chen 等（MIT CSAIL、Brandeis University、UMass Boston、Brown University）",
+    "venue": "VLDB 2005（第 31 屆 VLDB Conference，Trondheim, Norway）",
+    "oneLiner": "以重疊的排序投影、壓縮欄位與可更新寫入儲存打造的讀取最佳化欄式資料庫，並以 snapshot isolation 取代查詢鎖定。",
+    "tldr": "C-Store 是一套讀取最佳化的關聯式資料庫，其前提是 CPU 週期充裕而磁碟頻寬稀缺。它不儲存資料表加索引，只儲存 projection：一組組互相重疊的欄位集合，每組依自己的 sort key 排序，再水平切成 segment，並依欄位的排序方式與相異值數量挑選編碼進行大幅壓縮。更新先寫入以 B-tree 為底、體積很小的 Writeable Store，再由 LSM 風格的 tuple mover 批次搬進龐大的 Read-optimized Store；唯讀查詢則以 epoch 時間戳在 snapshot isolation 下執行，完全不設鎖。跨不同排序的 projection 重建完整資料列，靠的是 storage key 與 join index，而同一份冗餘也在 shared-nothing 叢集上提供 K-safety。在七道 TPC-H 風格查詢上，C-Store 平均比商用 row store 快 164 倍、比商用欄式產品快 21 倍，而且佔用的磁碟空間還更少。",
+    "context": "2005 年，各大資料庫廠商清一色是記錄導向的儲存引擎：一筆 tuple 的各欄位連續擺放，一次磁碟寫入就能把整筆記錄推出去，上面再掛 B-tree 的 primary 與 secondary 索引。這種配置是寫入最佳化的，對 OLTP 極為稱職；但資料倉儲與其他讀取為主的系統（CRM、電子圖書目錄、各式臨機查詢系統）是週期性大量載入，接著長時間對超大表只掃描少數幾個欄位。市場上其實已有欄式產品，例如 Sybase IQ、Addamark 與 KDB，但它們通常把欄位維持在 entry sequence 順序，讓附加寫入很便宜，代價是這個順序幾乎不適合任何查詢。像 Walmart 這樣的倉儲營運者早已保留兩份資料副本，因為在 terabyte 等級資料上跑日誌復原的成本高得離譜；OLAP 廠商則仰賴預先計算的 data cube 與物化視圖，而那只有在查詢集合事先已知時才划算。C-Store 針對的正是它們無法處理的情境：在 shared-nothing 的商用叢集上，對無法事先預期的臨機查詢，同時還要支援線上更新。",
+    "problem": [
+      "row store 就算查詢只碰到少數幾個欄位，也必須把整筆 tuple 的所有欄位讀進來，於是倉儲掃描燒掉的是機器裡最稀缺的資源：磁碟頻寬，而不是 CPU。",
+      "傳統引擎會把欄位補齊到 byte 或 word 邊界，並以原生格式存放數值；在 CPU 昂貴的年代這很合理，但如今 CPU 變快的速度遠高於磁碟頻寬成長的速度，這種做法只是在浪費頻寬。",
+      "B-tree 的 primary 與 secondary 索引在寫入最佳化的 OLTP 環境中很有效，但在讀取最佳化的世界表現不佳；那裡更有利的是 bitmap 索引、cross-table 索引與物化視圖。",
+      "既有欄式系統如 KDB 與 Addamark 把欄位維持在 entry sequence 順序，插入雖便宜，檢索結構卻遠非最佳；反過來若把欄位存成非 entry sequence 的順序，插入又會變得極度困難且昂貴。",
+      "大量讀取集合龐大的臨機查詢，與數量較少、只涉及少數記錄的 OLTP 更新交易混跑，若採用傳統動態鎖定，將產生嚴重的讀寫衝突、阻塞與死結。",
+      "在 terabyte 級倉儲上以日誌處理進行復原的代價高到不可行；而數十到數百節點的叢集也無法靠人工調校，因為合格的 DBA 根本不夠用。"
+    ],
+    "ideas": [
+      {
+        "name": "以 projection 取代資料表與索引",
+        "body": "C-Store 完全不儲存 base table，唯一的實體物件就是 projection：每個 projection 以某張邏輯表為 anchor，包含該表的一個或多個欄位，並可沿著一連串 n:1（外鍵）關係，把其他表的欄位一併拉進來。projection 保留重複列，因此列數與 anchor table 完全相同；它以欄為單位儲存，而其中每個欄位都依同一個 sort key 所定義的順序排列。因為 projection 本身就是排好序的物化結果，而不是無序堆積再外掛索引，對 sort key 的述詞就變成範圍掃描，相鄰數值也變得極易壓縮。所選的 projection 集合必須是 covering 的：每張表的每個欄位至少出現在一個 projection 中，任何 SQL 查詢才回答得出來。"
+      },
+      {
+        "name": "一份冗餘，兩種回報",
+        "body": "同一個欄位可以出現在多個 projection 中，且在每個裡的排序方式不同，這是刻意背離 row store「每張表只有一份實體副本」的紀律。這份冗餘先換來可用性：管理者要求 K-safety 時，projection 與 join index 的配置必須保證任意 K 個節點失效後，仍存在一組 covering 的 projection 能映射到共同排序。它同時換來效能，因為最佳化器最主要的決策就是這個查詢該從哪個 projection 回答，而排序方式吻合的 projection 可以省掉排序、少讀資料。讓這份冗餘負擔得起的關鍵是積極壓縮：論文自己的評測 schema 有五個重疊 projection，佔用空間仍不到 row store 存放資料表加索引所需的一半。"
+      },
+      {
+        "name": "依排序與基數選擇編碼",
+        "body": "RS 的每個欄位都以四種編碼之一壓縮，選擇依據兩項性質：這個欄位是依自身數值排序（self-order），還是依同一 projection 中其他欄位排序（foreign-order）；以及它含有多少相異值。排序正是製造出壓縮所需冗餘的來源，因此讓 projection 對查詢變快的那個決定，同時也讓它在磁碟上變小；兩個設計槓桿彼此加成而非互相牽制。這正是同時支援多種排序的理由：夠積極的編碼讓額外的排序順序不至於造成空間爆炸。每種編碼都在編碼後的物件上維護 densepack 的 B-tree，壓縮因此不會犧牲可搜尋性。"
+      },
+      {
+        "name": "直接在壓縮資料上運算的執行器",
+        "body": "查詢執行器由十種節點型別組成，其運算元與結果是 projection、column 與 bitstring，而非資料列；運算子被寫成直接吃壓縮表示法，而不是先解壓再處理。Select 不會限縮輸入，而是產出一個 bitstring，之後再由 Mask 套用；BAnd、BOr、BNot 則負責合併 bitstring，讓述詞可以組合而完全不必物化 tuple。對 Type 2 欄位做 Select 時，即使該欄位並未依此值排序，也只需讀入符合述詞的那幾個 bitmap——這種執行計畫在 row 引擎中根本無從表達。論文明確指出：帶來效能優勢的關鍵是「能在壓縮資料上運算」，而不只是欄式配置本身。"
+      },
+      {
+        "name": "WS/RS 混合架構與 tuple mover",
+        "body": "把欄位維持在 entry sequence 以外的排序，會讓原地插入的代價高到無法接受，於是 C-Store 把儲存拆成兩個引擎：一個為高效能插入與更新而設計的小型 Writeable Store，以及一個只接受由 WS 批次搬入的龐大 Read-optimized Store。WS 實作與 RS 完全相同的邏輯設計——一樣的 projection、一樣的 sort key、一樣的 join index——因此只需要寫一套最佳化器；但它以未壓縮的 (value, storage key) 配對存在 B-tree 中，並預期大致常駐於記憶體。背景的 tuple mover 執行借自 LSM-tree 的 merge out：把有序的 WS 物件與 RS 大區塊合併，產生一份新的 RS，完成後再掛上。刪除只做標記，更新等於一次插入加一次刪除，最後全部由 tuple mover 掃進壓縮側。"
+      },
+      {
+        "name": "不用鎖、不用 redo、不用 PREPARE 的 snapshot isolation",
+        "body": "唯讀查詢以 historical mode 執行，取一個不晚於全系統 high water mark 的有效時間；在該時間點之前已無未提交交易，因此這類查詢完全不設任何鎖，也不會與更新流互相干擾。讀寫交易仍採嚴格兩階段鎖定，但日誌只寫 UNDO 記錄——REDO 由「從其他節點存活的 projection 複製狀態」取代——而分散式提交則完全省略 two-phase commit 的 PREPARE 階段。這之所以安全，唯一理由是 K-safety 保證資料另有副本：被通知提交卻在寫入任何持久資料前當機的節點，靠查詢其他 projection 重建自身狀態。換言之，C-Store 是拿 redo log 與 2PC 的一般性，去換那份為了可用性本來就已經付費的冗餘。"
+      }
+    ],
+    "mechanics": [
+      {
+        "h": "projection、sort key 與 segment",
+        "body": "projection 的寫法是欄位清單後接一條垂直線再接 sort key，例如 EMP2(dept, age, DEPT.floor | DEPT.floor)；tuple 依 key 欄位由左至右排序，而其中 K 個欄位各自成為一個資料結構。每個 projection 會水平切成一或多個 segment，帶有大於零的 segment identifier（Sid）；C-Store 只支援以 projection 的 sort key 做 value-based 分割，因此每個 segment 擁有一段 key range，而所有 range 恰好切分整個鍵空間。segment 也是叢集上的配置單位：同一個 segment 的所有欄位必須同址，join index 與其 sender segment 同址，每個 WS segment 則與涵蓋相同 key range 的 RS segment 同址。決定 projection、segment、sort key 與 join index 的組合，就是 C-Store 的實體設計問題，須在給定的訓練工作負載與空間預算 B 之下，由工具自動求解並滿足所需的 K-safety。"
+      },
+      {
+        "h": "storage key 與 join index",
+        "body": "在一個 segment 內，每個欄位的每個值都關聯到一個 storage key；同一 segment 中不同欄位若 storage key 相同，就屬於同一個邏輯列。在 RS 中，storage key 就是該記錄在 segment 內的序號，從不儲存而是按需計算；在 WS 中則明確存為整數，且大於任何 RS storage key，由節點本地計數器加上站台 id 產生，因此節點之間不必為了配發 key 而彼此同步。從 projection T1 到 T2 的 join index，是一組以 segment 為單位的表格，每列形如 (s: T2 中的 Sid, k: segment s 中的 storage key)，每個 tuple 一列；由於兩個 projection anchor 在同一張表，這永遠是一對一映射，等價於把 T1 的排序重排成 T2 的排序。要重建一張表，必須找到一條 join index 路徑，把每個欄位都帶到某個共同排序上；論文刻意把每個欄位放進多個 projection，就是為了少維護幾條 join index，因為兩端任一次修改都得同步更新它。"
+      },
+      {
+        "h": "RS 的四種編碼",
+        "body": "Type 1（self-order、相異值少）以三元組 (v, f, n) 序列表示，分別是數值、首次出現位置與出現次數，因此位置 12 到 18 的一串 4 就是 (4, 12, 7)；每個相異值一個三元組，並在 value 欄位上建 clustered B-tree。Type 2（foreign-order、相異值少）以 (v, b) 配對表示，b 是標記 v 出現位置的 bitmap，例如欄位 0,0,1,1,2,1,0,2,1 編成 (0, 110000100)、(1, 001101001) 與 (2, 000010010)；稀疏 bitmap 本身再做 run length encoding，並以 offset index B-tree 把位置映回數值。Type 3（self-order、相異值多）是以區塊為單位的差值編碼：每個 block 的第一筆是實際數值與其 storage key，之後每筆都是與前一筆的差，於是 1,4,7,7,8,12 變成 1,3,3,0,1,4。Type 4（foreign-order、相異值多）則不做編碼；由於 RS 沒有線上更新，上述 B-tree 都能 densepack、不留空隙，搭配 64 至 128K 的大磁碟區塊，樹高可壓在 2 層以內。"
+      },
+      {
+        "h": "WS：可更新的欄式儲存",
+        "body": "WS 同樣是欄式儲存，實作與 RS 完全相同的實體設計，但一律不壓縮，因為相對 RS 而言 WS 的體積被假設微不足道；WS 也以相同方式分割，因此 WS 與 RS 的 segment 是一對一對應。每個欄位是一組 (v, sk) 配對，放在以 storage key 為鍵的傳統 B-tree 中；此外每個 projection 還額外維護 (s, sk) 配對的 B-tree，鍵為 sort key 欄位，sk 是 sort key 值 s 首次出現的 storage key。因此以 sort key 搜尋時，先用後者找出感興趣的 storage key，再透過各欄位的 B-tree 取回該記錄的其餘欄位。一次插入會變成每個 projection 的每個欄位各一次實體插入，再加上 sort key 結構，全部共用同一個 storage key；這正是此設計建在 BerkeleyDB B-tree 之上、並仰賴超大緩衝池讓熱資料常駐記憶體的原因。"
+      },
+      {
+        "h": "snapshot isolation：epoch、HWM 與 LWM",
+        "body": "時間被切成粗粒度的 epoch，預期每個長達數秒以上，並指定一個節點擔任 timestamp authority（TA）。要推進 high water mark 時，TA 廣播 end of epoch 訊息；每個節點把 current epoch 由 e 增為 e+1，使新到的交易以時間戳 e+1 執行，接著等待所有在 epoch e 或更早開始的交易完成，再回覆 epoch complete；當 TA 收齊所有節點的回覆後，就把 HWM 設為 e 並廣播出去，之後唯讀交易即可讀取 epoch e 以前的資料，完全不必設鎖，且保證讀到的都是已提交資料。可見性是逐筆計算的，依據是記錄每筆 WS 記錄插入 epoch 的 insertion vector（IV），以及每筆記錄存放 0 或刪除 epoch 的 deleted record vector（DRV）；DRV 因為必須可更新而存在 WS，又因幾乎全是 0 而以 Type 2 bitmap 方式壓縮，至於 RS 則不需要 IV，因為 tuple mover 保證 RS 中沒有任何記錄是在 LWM 之後插入的。low water mark 則限定查詢能回溯多遠，避免支援一般 time travel 的沉重代價；epoch 編號也預計像 TCP 序號那樣，在沒有任何 DRV 仍指向舊值後回繞重用。"
+      },
+      {
+        "h": "tuple mover 與 merge-out 流程",
+        "body": "tuple mover 以背景工作的形式運行，尋找值得處理的 (RS, WS) segment 配對，每次對一組執行 merge-out 流程（MOP）。MOP 會找出所選 WS segment 中插入時間在 LWM 之前（含）的所有記錄，並一分為二：同樣在 LWM 之前（含）就被刪除的直接丟棄，因為使用者不可能查到它們存在的那段時間；其餘則搬進 RS。它會建立新的 segment RS'，讀入舊 RS segment 的欄位區塊，丟掉 DRV 值小於等於 LWM 的項目，再把 WS 的欄位值合併進來，邊合併邊寫入逐漸長大的 RS'；RS' 中最新的插入時間成為該 segment 新的 tlastmove，且必定小於等於 LWM。由於記錄在 RS' 中會取得新的 storage key，所有指向該 segment 的 join index 都必須維護；等 RS' 與其索引都完成後，系統才從 RS 切換到 RS' 並釋放舊空間——之所以採用 old-master/new-master 而非原地更新，是因為反正幾乎每個資料物件都會被搬動。"
+      },
+      {
+        "h": "交易、提交與復原",
+        "body": "讀寫交易以嚴格兩階段鎖定設置讀寫鎖，各節點共同構成分散式鎖表，死結則以 timeout 偵測並中止其中一個交易來化解。日誌採 NO-FORCE、STEAL 政策，但只寫 UNDO 記錄，且如同 ARIES 採邏輯日誌，因為對 WS 的 B-tree 做實體日誌會產生太多筆記錄；rollback 就是反向掃描這份 UNDO 日誌。每個交易都有一個 master，負責把工作分派到各節點並決定最終結果；收到 COMMIT 後，它等所有 worker 完成未竟動作，再直接送出 commit 或 abort，中間沒有 PREPARE 階段，因此某個節點有可能被通知提交後，卻在任何更新或日誌落到穩定儲存前就當機。復原分三種情況：沒有資料遺失的節點，只需把別處排隊的更新往前套用；RS 與 WS 同時全毀的災難性故障，只能從其他 projection 與 join index 重建；最常見的則是 WS 損壞但 RS 完好，此時該節點對遠端 projection 發出復原查詢，取回 insertion_epoch 大於本地 tlastmove 且小於等於 HWM、deletion_epoch 為 0 或大於等於 LWM 的 tuple，最後再套用排隊中的更新。"
+      }
+    ],
+    "evidence": [
+      "評測使用簡化版的 TPC-H scale 10：lineitem、orders 與 customer 三張表只保留 INTEGER 與 CHAR(1) 欄位，共 60,000,000 筆 line item、約 1.8 GB；硬體是單台 3.0 GHz Pentium、RedHat Linux、2 GB 記憶體與 750 GB 磁碟，對照組是一套商用 row store 與一套商用欄式資料庫，且兩者都關閉鎖定與日誌。",
+      "在 2.7 GB 的儲存預算（約為原始資料量的 1.5 倍）下，C-Store 的五個 projection 佔 1.987 GB、商用欄式產品佔 2.650 GB，而 row store 根本塞不進去，只好放寬到 4.480 GB；換言之 C-Store 只用了 row store 40% 的空間，而且還是三者中唯一儲存冗餘副本的。",
+      "在空間受限的情況下，七道查詢平均而言 C-Store 比商用 row store 快 164 倍、比商用欄式產品快 21 倍；差距最大的是 Q4（lineitem 與 orders 的 join 加上 MAX 聚合），C-Store 2.09 秒，row store 722.90 秒，欄式產品 22.23 秒。",
+      "當兩套商用系統也拿到對應 C-Store projection 的物化視圖後，時間確實變好，但空間隨之暴增：row store 膨脹到 11.900 GB，平均仍慢 6.4 倍；欄式產品膨脹到 4.090 GB，平均仍慢 16.5 倍。",
+      "單純聚合最能凸顯壓縮的效果：Q1 依 l_shipdate 分組計數，C-Store 只花 0.03 秒，row store 6.80 秒、欄式產品 2.24 秒；Q5 則是 0.31 秒對上 row store 的 116.56 秒。",
+      "論文把效能優勢拆成四個具名原因：欄式表示法、儲存重疊 projection 而非整張表、更好的壓縮，以及能在壓縮表示法上運算的運算子；並指出其中只有第一項是那套商用欄式產品也具備的。"
+    ],
+    "limits": [
+      "論文自承評測並不完整：當時只有 RS 的儲存引擎與執行器可運行，WS 與 tuple mover 尚未整合、也還跑不出實驗，RS 更未支援 segment 與多節點；因此所有數字都是單機、唯讀，更新帶來的負擔完全沒有量測。",
+      "論文自承 join index 在有更新的情況下儲存與維護都極為昂貴，因為對 projection 的每一次修改，都得同步更新所有指進或指出它的 join index；而它自己提出的緩解手段——把每個欄位放進多個 projection——等於是用更多空間換更少索引。",
+      "論文自承 Type 4 欄位（foreign order、相異值多）根本沒有編碼，該情境的壓縮技術仍在研究中；同時吃 Type 2 資料的運算子，每個可能值都需要一頁記憶體緩衝，這也限制了最佳化器可選的計畫空間。",
+      "論文自承這裡的 snapshot isolation 並非一般化的 time travel：唯讀查詢只能落在 LWM 與 HWM 之間，epoch 編號必須像 TCP 序號那樣回繞才不會無限成長；而若 WS 復原時找不到 tlastmove 夠早的遠端 cover，tuple mover 就必須額外為每一筆搬移的 tuple 記錄 storage key 的對應關係。",
+      "後續發展則暴露了 join index 在實務上的脆弱：商用後繼者 Vertica 放棄了 join index，改為要求每張表都必須有一個包含全部欄位的 super projection；而論文承諾的自動實體設計工具，本身也證明是個相當大的研究課題。"
+    ],
+    "legacy": "C-Store 幾乎立刻被商品化為 Vertica，而 2012 年那篇 VLDB 論文讀來就像一份「哪些 C-Store 構想撐過了真實客戶考驗」的報告：帶明確排序的 projection、以不同排序冗餘副本達成的 K-safety，以及「寫入最佳化儲存加讀取最佳化儲存再配 tuple mover」的拆分，全都成功出貨；join index 則被捨棄，改用涵蓋整張表所有欄位的 super projection。壓縮這條線發展成 Abadi 一系列關於壓縮感知執行與 late materialization 的論文，以及 2008 年那份證明「在 row store 內模擬欄式儲存只能取回一小部分好處」的比較研究。「運算子應該直接吃壓縮、以區塊為單位的欄資料」這個想法，與 MonetDB/X100 及 VectorWise 匯流成今日 DuckDB、ClickHouse、Redshift 與 Snowflake 所採用的向量化執行模型。Hadoop 與 lakehouse 時代的欄式檔案格式——Parquet、ORC、Arrow、Snowflake 的 micro-partition、BigQuery 的 Capacitor——都承襲了 run-length、字典與差值編碼，以及 C-Store 的 RS 所定義的不可變、densepack 區塊配置。RS/WS 這個模式則在任何必須吸收寫入的分析型儲存中重現：Vertica 的 ROS 與 WOS、Druid 的 real-time 與 historical segment，以及 Hudi 與 Iceberg 的 merge-on-read 表。最後，以 epoch 時間戳建立快照的機制，也預示了 Snowflake、Delta Lake 與 Iceberg 今日直接開放給使用者的 snapshot 與 time travel 語意。",
+    "terms": [
+      {
+        "t": "Projection",
+        "d": "以某張邏輯表為 anchor、以欄為單位儲存且已排序的物化結果，內含該表的部分欄位，外加任何可經由一連串 n:1 外鍵關係取得的欄位。C-Store 只儲存 projection，從不儲存推導它的 base table。"
+      },
+      {
+        "t": "Sort key",
+        "d": "projection 所依據的排序欄位，由左至右套用，並寫在垂直線之後。它決定 segment 的分割方式、決定該 projection 中各欄位可用哪種編碼，也決定這個 projection 適合服務哪些查詢。"
+      },
+      {
+        "t": "Segment",
+        "d": "projection 的水平分割單位，帶有大於零的 Sid，涵蓋 sort key 的一段 key range，而所有 range 恰好切分整個鍵空間。segment 是配置到叢集節點的單位，也是 tuple mover 處理的單位。"
+      },
+      {
+        "t": "Storage key（SK）",
+        "d": "把同一 segment 中不同欄位的值繫結成同一邏輯列的識別子。在 RS 中它就是記錄的序號，按需計算而非儲存；在 WS 中則明確存為整數，且大於任何 RS 的 storage key。"
+      },
+      {
+        "t": "Join index",
+        "d": "以 segment 為單位的 (Sid, storage key) 表格，把某個 projection 的每個 tuple，映射到 anchor 在同一張表的另一個 projection 中的同一邏輯列，永遠是一對一映射。串起一條 join index 路徑，C-Store 就能在某個共同排序上重組出完整資料表。"
+      },
+      {
+        "t": "RS 與 WS",
+        "d": "Read-optimized Store 存放絕大部分資料，經過壓縮，且只接受 tuple mover 的批次插入；Writeable Store 則是體積小、未壓縮、以 B-tree 為底的欄式儲存，邏輯設計與 RS 完全相同，負責吸收所有插入與刪除。"
+      },
+      {
+        "t": "Merge-out process（MOP）",
+        "d": "tuple mover 對一組 (RS, WS) segment 執行的 LSM 風格作業：取出插入時間在 LWM 之前（含）的 WS 記錄，丟掉已刪除者，其餘與舊 RS 區塊合併成新的 segment RS'，維護受影響的 join index 與 DRV，最後才切換。"
+      },
+      {
+        "t": "K-safety",
+        "d": "可設定的性質：任意 K 個節點失效後，仍存在一組 covering 的 projection 與 join index，能在共同排序上重建每一張表。故障發生後 C-Store 只是先以 K-1 safety 繼續運作，直到節點修復並跟上進度。"
+      },
+      {
+        "t": "Epoch、high water mark、low water mark",
+        "d": "時間戳是由指定的 timestamp authority 發放的粗粒度 epoch 編號。HWM 是所有節點都已完成的最近一個 epoch，唯讀查詢落在其上或之前就只會看到已提交資料；LWM 則是查詢可使用的最早 epoch，同時界定了可回溯的歷史範圍與 WS 的體積。"
+      }
+    ],
+    "quotes": [
+      {
+        "q": "CPUs are getting faster at a much greater rate than disk bandwidth is increasing. Hence, it makes sense to trade CPU cycles, which are abundant, for disk bandwidth, which is not.",
+        "cite": "§1"
+      },
+      {
+        "q": "As will be shown in Section 9, the ability to process compressed data is the key to the performance benefits of C-Store.",
+        "cite": "§8.2"
+      },
+      {
+        "q": "In summary, for this seven query benchmark, C-Store is on average 164 times faster than the commercial row-store and 21 times faster than the commercial column-store in the space-constrained case.",
+        "cite": "§9"
+      }
+    ]
+  }
+}

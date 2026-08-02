@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="description" content="A plain-English derivation of Paxos, showing fault-tolerant consensus follows almost unavoidably from wanting a majority of acceptors to agree." />
+<meta property="og:title" content="Paxos Made Simple — Papers Distilled" />
+<meta property="og:description" content="A plain-English derivation of Paxos, showing fault-tolerant consensus follows almost unavoidably from wanting a majority of acceptors to agree." />
+<meta property="og:type" content="article" />
+<meta property="og:url" content="https://datasystem.school/data-system-papers-distilled/papers/paxos-simple.html" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Paxos Made Simple — Papers Distilled" />
+<meta name="twitter:description" content="A plain-English derivation of Paxos, showing fault-tolerant consensus follows almost unavoidably from wanting a majority of acceptors to agree." />
+<link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;700&display=swap" />
+<link rel="stylesheet" href="../styles.css" />
+<title>Paxos Made Simple — Papers Distilled</title>
+<link rel="canonical" href="https://datasystem.school/data-system-papers-distilled/papers/paxos-simple.html" />
+<link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/paxos-simple.html" />
+<link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/paxos-simple.html" />
+<link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/paxos-simple.html" />
+</head>
+<body>
+<a href="#main" class="skip-nav">Skip to content</a>
+<div class="wrapper">
+    <nav class="crumbs" aria-label="breadcrumb">
+        <a href="../index.html">Papers Distilled</a>
+        <span class="sep">/</span>
+        <a href="../index.html#era-1">1980s–1990s</a>
+        <span class="sep">/</span>
+        <span>Paxos consensus algorithm</span>
+    </nav>
+</div>
+
+<header class="paper-hero">
+    <div class="wrapper">
+        <span class="kicker">Paper distilled · Distributed systems</span>
+        <h1>Paxos Made Simple</h1>
+        <p class="one-liner">A plain-English derivation of Paxos, showing fault-tolerant consensus follows almost unavoidably from wanting a majority of acceptors to agree.</p>
+        <div class="paper-facts">
+            <span class="fact"><b>Authors</b><span>Leslie Lamport (Microsoft Research)</span></span>
+            <span class="fact"><b>Venue</b><span>ACM SIGACT News 32(4), December 2001; manuscript dated 1 Nov 2001</span></span>
+            <span class="fact"><b>Year</b><span>1989–2001</span></span>
+        </div>
+        <div class="paper-facts" style="margin-top:12px">
+            <a class="btn btn-primary" href="https://lamport.azurewebsites.net/pubs/paxos-simple.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="btn" href="../index.html">All papers</a>
+            <div class="lang-switch">
+                <span class="globe" aria-hidden="true">🌐</span>
+                <select id="langSelect" class="select lang-select" aria-label="Language / 語言"
+                        data-en="https://datasystem.school/data-system-papers-distilled/papers/paxos-simple.html" data-zh="https://datasystem.school/data-system-papers-distilled/zh/papers/paxos-simple.html">
+                    <option value="en" selected>English</option>
+                    <option value="zh">繁體中文</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main id="main" class="wrapper">
+<div class="paper-layout">
+<div class="paper-body">
+<section class="sec" id="tldr">
+    <h2>In one breath <em>— the whole paper, compressed</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Paxos Made Simple restates the consensus algorithm of The Part-Time Parliament without the Greek allegory, deriving it step by step from the safety properties it must satisfy. A set of acceptors accepts numbered proposals, and a value is chosen once a majority of acceptors have accepted a single proposal carrying that value. All of safety reduces to one invariant, P2c: before issuing proposal number n, a proposer must have heard from a majority of acceptors and must reuse the value of the highest-numbered proposal any of them already accepted. That invariant is enforced by a two-phase protocol — a prepare round in which acceptors promise to ignore lower-numbered proposals and report what they have accepted, and an accept round that commits the value phase 1 constrained. Safety holds unconditionally under crash failures and a lossy asynchronous network; liveness requires electing a single distinguished proposer, which by the FLP impossibility result needs randomness or real time.</p></div>
+</section>
+
+<section class="sec" id="context">
+    <h2>Before this paper <em>— the world it landed in</em></h2>
+    <div class="panel panel-tint-neutral"><p>By 2001 Paxos was over a decade old, but its canonical presentation, The Part-Time Parliament, dressed the algorithm as an archaeological account of a Greek island parliament and was, in Lamport&#x27;s own words, Greek to many readers. Practitioners who needed fault-tolerant replication were building around a single central server, which takes the whole service down when it fails, or around two-phase commit, which blocks when the coordinator dies. The state machine approach from Time, Clocks, and the Ordering of Events in a Distributed System was already the most cited idea in distributed systems theory, but it presupposed a way to agree on the command sequence that nobody could explain simply. Fischer, Lynch, and Paterson had proved in 1985 that no deterministic asynchronous algorithm guarantees consensus with even one faulty process, so any usable answer had to cleanly separate what is always safe from what merely usually terminates. This note exists to make that answer readable in ordinary prose.</p></div>
+</section>
+
+<section class="sec" id="problem">
+    <h2>The problem <em>— what was actually breaking</em></h2>
+    <div class="panel panel-tint-red">
+        <ul class="tick t-red">
+            <li><span>The easiest way to choose a value is a single acceptor that takes the first proposal it receives, but the failure of that one acceptor makes any further progress impossible.</span></li>
+            <li><span>Requiring an acceptor to accept the first proposal it receives (P1) is needed so a lone proposal can be chosen, yet concurrent proposals can then leave every acceptor holding some value while no value has a majority, and the loss of one acceptor can make the outcome unknowable.</span></li>
+            <li><span>Because P1 forces acceptors to accept more than one proposal over time, the algorithm must separately guarantee that all chosen proposals carry the same value, which is condition P2.</span></li>
+            <li><span>P2a, the natural weakening of P2 onto acceptors, conflicts with P1: an acceptor that never received the winning proposal would still be obliged to accept a later, different value, so the constraint must be pushed back onto proposers as P2b.</span></li>
+            <li><span>To satisfy P2b a proposer must know the highest-numbered proposal that has been or will be accepted by each acceptor in some majority, and while past acceptances are easy to ask about, future acceptances cannot be predicted.</span></li>
+            <li><span>Two proposers can lock each other out indefinitely, each completing phase 1 with a number that invalidates the other&#x27;s phase 2 accept requests, so the safety argument on its own yields no guarantee that any value is ever chosen.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="ideas">
+    <h2>Core ideas <em>— the contributions, and why they work</em></h2>
+    <div class="blocks">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Majorities as intersecting quorums</h3><p>A value is chosen when a majority of acceptors have accepted a single proposal with that value. This works because any two majorities of a fixed acceptor set share at least one member, so no later majority can be assembled without touching an acceptor that already knows about the earlier decision. That one overlapping acceptor is the entire mechanical basis of the safety argument, and it is why an acceptor may accept at most one value per proposal number. Lamport notes the obvious generalization to quorum systems beyond simple majorities, tracing it to his 1978 paper on reliable distributed multiprocess systems.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Deriving the protocol from P2</h3><p>Instead of presenting a protocol and then proving it correct, the paper starts from the property it wants — P2, that if a proposal with value v is chosen then every higher-numbered chosen proposal has value v — and strengthens it in three forced steps. P2a moves the obligation from chosen proposals to accepted ones, P2b moves it further back to issued ones, and P2c turns it into a local, checkable condition on the act of issuing a proposal. Each step is compelled by a concrete counterexample rather than chosen for convenience. The payoff is that the two-phase protocol reads as the only thing one could have written, which is exactly Lamport&#x27;s claim that consensus follows almost unavoidably from its requirements.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>The P2c invariant</h3><p>P2c says that when a proposal with number n and value v is issued, there must be a majority S of acceptors such that either no acceptor in S has accepted anything numbered below n, or v is the value of the highest-numbered sub-n proposal accepted by any acceptor in S. This is precisely what makes induction on proposal numbers work: any majority S intersects the majority C that chose the earlier proposal m, so the highest-numbered value visible within S must already be the chosen value. Maintaining P2c is the only safety obligation in the whole algorithm. Everything else in Paxos is machinery for making P2c hold in an asynchronous, crash-prone system.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Extracting a promise instead of predicting the future</h3><p>P2c requires a proposer to reason about acceptances that have not happened yet, which is impossible. Paxos sidesteps this by having the proposer control the future rather than predict it: the prepare request asks each acceptor for a promise never again to accept a proposal numbered below n. Once a majority has promised, the set of sub-n proposals that majority can ever accept is frozen, so the proposer&#x27;s snapshot of the highest-numbered one stays accurate forever. This single move converts an unbounded question about the future into a bounded question about the past, and it is the conceptual heart of the algorithm.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Two phases with the value bound late</h3><p>Phase 1 sends a numbered prepare request and gathers promises together with any previously accepted proposals; phase 2 sends an accept request carrying either the value those responses force on the proposer or, if no acceptor reported anything, any value the proposer likes. The structurally crucial fact is that phase 1 mentions no value at all — the proposer commits to a value only in phase 2. That is what lets a leader run phase 1 once and then reuse it for many subsequent decisions, and it is explicitly named as the key to the efficiency of the state machine implementation.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>Safety and liveness split apart</h3><p>Every rule in the algorithm is one-sided: an acceptor can ignore any request without compromising safety, so the specification only ever says when an agent is allowed to respond. As a result safety survives lost and duplicated messages, arbitrary delays, crashes and restarts, abandoned proposals, and even several servers simultaneously believing they are the leader. Liveness is handled entirely separately, by electing a single distinguished proposer, and the paper is explicit that FLP forces such an election to use randomness or real time such as timeouts. Splitting the two lets the safety argument be unconditional while the liveness argument is allowed to be best effort.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Consensus instances as a replicated log</h3><p>The complete Paxos algorithm is consensus applied to the state machine approach: run a separate instance of the consensus algorithm for each slot in the command sequence, with the value chosen by instance i being the ith command executed by a deterministic state machine. Because the state machine is deterministic, every server that applies the same command sequence produces the same states and outputs, so a client can use the output produced by any server. Each server plays proposer, acceptor, and learner in every instance, and the consensus algorithm guarantees at most one command can ever be chosen as the 135th. This is the replicated-log shape that essentially every later consensus system inherited.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="mechanics">
+    <h2>How it works <em>— the mechanism, concretely</em></h2>
+    <div class="blocks blocks-mech">
+        <article class="block">
+            <span class="n" aria-hidden="true">01</span>
+            <div><h3>Phase 1: prepare and promise</h3><p>A proposer selects a proposal number n from its own disjoint number space and sends a prepare request with number n to a majority of acceptors. An acceptor responds only if n is greater than any prepare number it has already responded to, and its response is a promise never again to accept a proposal numbered less than n, together with the highest-numbered proposal it has already accepted, if any. As an optimization the acceptor simply ignores a prepare request numbered below a promise it has already given, since it could never accept the resulting proposal anyway. Ignoring a request is always safe, which is why the acceptor rules are stated purely as permissions rather than obligations.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">02</span>
+            <div><h3>Phase 2: accept</h3><p>If responses arrive from a majority of acceptors, the proposer issues an accept request for proposal number n whose value v is the value of the highest-numbered proposal among those responses; if no responder reported an accepted proposal, the proposer is free to pick any value, such as a fresh client command. The accept request need not go to the same set of acceptors that answered phase 1. An acceptor accepts the proposal unless it has already responded to a prepare request with a number greater than n — condition P1a, which subsumes P1. The value is chosen the instant a majority has accepted that numbered proposal, even though no participant necessarily observes that instant.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">03</span>
+            <div><h3>Acceptor state and stable storage</h3><p>With the ignore optimization in place an acceptor needs to remember exactly two things: the highest-numbered proposal it has ever accepted, and the number of the highest-numbered prepare request to which it has responded. Because P2c must remain invariant regardless of failures, both must survive a crash and restart, so they live in stable storage and an acceptor records its intended response in stable storage before actually sending it. Proposers need far less durable state: a proposer may abandon a proposal at any point and forget it entirely, provided it never issues another proposal with the same number. Uniqueness of numbers is guaranteed by giving each proposer a disjoint set of numbers and having it remember, also in stable storage, the highest number it has tried to issue.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">04</span>
+            <div><h3>Learning a chosen value</h3><p>A learner must discover that some proposal was accepted by a majority of acceptors. The direct scheme has each acceptor send every acceptance to every learner, which learns the fastest but costs a message count equal to the product of the number of acceptors and the number of learners. The alternative routes acceptances to a distinguished learner — in the real implementation, the elected leader — which then informs the rest, costing only the sum of the two counts at the price of an extra round and a single point of failure; a larger set of distinguished learners buys reliability with communication. Because messages can be lost, a value can be chosen with no learner ever finding out, and a failed acceptor can make it impossible to tell whether a majority accepted, so a learner that needs a definite answer must have a proposer run the algorithm again.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">05</span>
+            <div><h3>Progress and the distinguished proposer</h3><p>Dueling proposers give a concrete livelock: p completes phase 1 for n1, q completes phase 1 for n2 greater than n1 so p&#x27;s accept requests are ignored, p then completes phase 1 for n3 greater than n2 so q&#x27;s accept requests are ignored, and so on forever. The remedy is to elect a distinguished proposer as the only agent that tries to issue proposals; if it can communicate with a majority of acceptors and uses a number higher than any already used, its proposal will be accepted. To reach such a number it abandons and retries whenever it learns of a higher-numbered request, which is why an acceptor that ignores a request should tell the proposer — a performance optimization that does not affect correctness. FLP means the election needs randomness or real time, but a failed election only stalls the system and never breaks it.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">06</span>
+            <div><h3>A new leader taking over the log</h3><p>A newly elected leader, being a learner in every instance, already knows most chosen commands — say 1 through 134 plus 138 and 139. It executes phase 1 for instances 135 through 137 and for all instances above 139, using the same proposal number for all of them so that one reasonably short message suffices, and an acceptor replies with more than a simple OK only for those instances where it has already received a phase 2 message. Where phase 1 determines a value the leader runs phase 2 to close that instance; where a gap has no pending command it proposes a special no-op command that leaves the state unchanged, because commands after a hole cannot be executed until the hole is filled. Once 136 and 137 are no-ops, commands 138 through 140 become executable and the leader assigns 141, 142, and onward to incoming client commands.</p></div>
+        </article>
+        <article class="block">
+            <span class="n" aria-hidden="true">07</span>
+            <div><h3>Pipelining, cost, and reconfiguration</h3><p>A leader may run up to alpha commands ahead, proposing i+1 through i+alpha before 1 through i are known to be chosen; if it fails mid-flight a gap of up to alpha minus 1 commands can appear, which the next leader repairs with no-ops. Since leader failure and election should be rare, the effective cost of a command in steady state is only phase 2, and the paper cites Keidar and Rajsbaum for the result that phase 2 has the minimum possible cost of any fault-tolerant agreement algorithm, making Paxos essentially optimal. Membership change is folded into the state machine itself: the current set of servers is part of the replicated state and is changed by ordinary commands, with the servers that execute instance i+alpha specified by the state after command i. That single rule allows an arbitrarily sophisticated reconfiguration algorithm to be expressed as ordinary application logic.</p></div>
+        </article>
+    </div>
+</section>
+
+<section class="sec" id="evidence">
+    <h2>What the paper showed <em>— measurements and proofs</em></h2>
+    <div class="panel panel-tint-green">
+        <ul class="tick t-green">
+            <li><span>The result is a proof, not a measurement: P2c implies P2b, which implies P2a, which implies P2, and because proposal numbers are totally ordered P2 gives the crucial safety property that only a single value is ever chosen.</span></li>
+            <li><span>The induction turns on exactly one quorum fact — that any majority S contains at least one member of the majority C whose acceptors accepted the chosen proposal numbered m — together with unique proposal numbers and an asynchronous, non-Byzantine, crash-restart model whose messages may be delayed, duplicated, or lost but never corrupted.</span></li>
+            <li><span>Condition P1a, that an acceptor can accept a proposal numbered n if and only if it has not responded to a prepare request having a number greater than n, is shown to subsume P1, so the two-phase protocol needs no separate rule to keep a lone proposal choosable.</span></li>
+            <li><span>A newly chosen leader can execute phase 1 for infinitely many consensus instances by sending a single reasonably short message, because an acceptor answers with more than a simple OK only for those instances in which it has already received a phase 2 message.</span></li>
+            <li><span>In steady state a command costs only phase 2, and citing Keidar and Rajsbaum (MIT-LCS-TR-821, 2001) the paper states that phase 2 of Paxos has the minimum possible cost of any algorithm for reaching agreement in the presence of faults, hence Paxos is essentially optimal.</span></li>
+            <li><span>Safety is proved independent of leader election: even when several servers each believe themselves leader and propose in the same instance, two different servers never disagree on the value chosen as the ith state machine command; only progress is lost.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="limits">
+    <h2>Limits and trade-offs <em>— conceded and discovered</em></h2>
+    <div class="panel panel-tint-yellow">
+        <ul class="tick t-yellow">
+            <li><span>The paper itself declines to specify precise liveness requirements, stating only the goal that some proposed value is eventually chosen, and it openly exhibits the dueling-proposer scenario in which no value is ever chosen.</span></li>
+            <li><span>The paper concedes that progress requires a single distinguished proposer and that, by the Fischer-Lynch-Paterson impossibility result, reliably electing one requires randomness or real time such as timeouts, so Paxos is not a purely asynchronous solution to consensus.</span></li>
+            <li><span>The paper concedes that message loss can let a value be chosen with no learner ever finding out, and that a failed acceptor can make it impossible to determine whether a majority accepted a proposal, in which case learners discover the value only when a later proposal is chosen.</span></li>
+            <li><span>The model assumes non-Byzantine failures and uncorrupted messages, stated as an assumption rather than defended; tolerating malicious or corrupting participants requires entirely different protocols, as later Byzantine agreement work such as PBFT supplied.</span></li>
+            <li><span>Later work exposed how much this eleven-page note leaves to the implementer: the Chubby team&#x27;s Paxos Made Live (PODC 2007) reported that building a production system from this description required substantial unspecified engineering for disk corruption, master leases, snapshots, and group membership, and Ongaro and Ousterhout designed Raft (USENIX ATC 2014) on the premise that Paxos, and especially the multi-instance version sketched in section 3, remains hard to understand and to implement correctly.</span></li>
+        </ul>
+    </div>
+</section>
+
+<section class="sec" id="legacy">
+    <h2>What it became <em>— the systems that inherited it</em></h2>
+    <div class="panel panel-tint-blue"><p class="lead">Paxos Made Simple is the version of Paxos that industry actually read, and its state machine section is the blueprint for essentially every modern replicated log. Google&#x27;s Chubby lock service (Burrows, OSDI 2006) implemented exactly this multi-instance design and became the coordination and metadata layer beneath GFS and Bigtable, while its follow-up, Paxos Made Live, catalogued everything the note had left to the implementer. Spanner runs a Paxos state machine over the replicas of each tablet and Megastore ran one per entity group, both using the leader-as-distinguished-proposer, one-instance-per-log-slot structure described here. ZooKeeper&#x27;s Zab protocol adopted the same leader-plus-ordered-log shape for coordination, and Raft was written explicitly as an easier-to-understand alternative to this algorithm while keeping its majority quorums, monotonically increasing terms in place of proposal numbers, and its log-gap discipline; etcd, CockroachDB, TiDB, Consul, and Kafka&#x27;s KRaft are all Raft descendants and therefore Paxos descendants at one remove. Cassandra&#x27;s lightweight transactions run a Paxos round per compare-and-set operation, keeping the prepare and accept phases visible to application developers. The vocabulary this note fixed — proposers, acceptors, learners, prepare and accept phases, quorums, instances, and no-op fill — is now the default vocabulary for discussing consensus at all.</p></div>
+</section>
+
+<section class="sec" id="quotes">
+    <h2>In the paper’s words <em>— verbatim</em></h2>
+    <blockquote class="quote">
+        <p>“The Paxos algorithm, when presented in plain English, is very simple.”</p>
+        <footer>Abstract</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“Instead of trying to predict the future, the proposer controls it by extracting a promise that there won&#x27;t be any such acceptances.”</p>
+        <footer>§2.2</footer>
+    </blockquote>
+    <blockquote class="quote">
+        <p>“Election of a single leader is needed only to ensure progress.”</p>
+        <footer>§3</footer>
+    </blockquote>
+</section>
+
+<section class="sec" id="terms">
+    <h2>Vocabulary <em>— as this paper uses it</em></h2>
+    <dl class="terms">
+        <div class="term"><dt>Acceptor</dt><dd>One of the agents that may accept numbered proposals and whose durable state carries the algorithm&#x27;s memory. A value counts as chosen only when a majority of acceptors have accepted the same numbered proposal.</dd></div>
+        <div class="term"><dt>Learner</dt><dd>An agent whose only job is to find out which value was chosen; learners never affect safety. In the implementation the elected leader also serves as the distinguished learner that informs the others.</dd></div>
+        <div class="term"><dt>Proposal</dt><dd>A pair consisting of a unique natural proposal number and a value. Numbers are totally ordered and drawn from per-proposer disjoint sets so that two proposers never issue proposals sharing a number.</dd></div>
+        <div class="term"><dt>Chosen</dt><dd>A proposal, and hence its value, is chosen when a single proposal with that value has been accepted by a majority of acceptors. Several proposals may be chosen over time, but P2 forces them all to carry the same value.</dd></div>
+        <div class="term"><dt>Prepare request</dt><dd>The phase 1 message carrying a number n. It asks each acceptor for a promise never again to accept a proposal numbered less than n, plus the highest-numbered proposal that acceptor has already accepted.</dd></div>
+        <div class="term"><dt>Accept request</dt><dd>The phase 2 message asking acceptors to accept proposal number n with value v. The value is either forced by the phase 1 responses or freely chosen when no responder reported any accepted proposal.</dd></div>
+        <div class="term"><dt>P2c</dt><dd>The invariant a proposer must maintain when issuing proposal number n with value v: some majority S of acceptors has accepted nothing numbered below n, or v is the value of the highest-numbered sub-n proposal accepted within S. Maintaining P2c is the algorithm&#x27;s sole safety obligation.</dd></div>
+        <div class="term"><dt>Distinguished proposer</dt><dd>The single proposer elected to be the only one that tries to issue proposals, called the leader in the implementation. It exists purely to ensure progress, and its absence or duplication costs liveness but never safety.</dd></div>
+        <div class="term"><dt>Instance</dt><dd>One complete run of the consensus algorithm. The state machine implementation runs a sequence of instances, with the value chosen by instance i becoming the ith command, and gaps in the sequence filled by no-op commands.</dd></div>
+    </dl>
+</section>
+
+<section class="sec" id="timeline">
+    <h2>On the timeline <em>— where this sits in the story</em></h2>
+    <div class="panel">
+        <div class="tl-link">
+            <div class="tl-row"><b>Year</b><span>1989–2001</span></div>
+            <div class="tl-row"><b>Milestone</b><span>Paxos consensus algorithm</span></div>
+            <div class="tl-row"><b>Problem solved</b><span>Replicated distributed systems needed machines to agree on state despite failures and message delays.</span></div>
+            <div class="tl-row"><b>How it solved it</b><span>Paxos formalized fault-tolerant distributed consensus for replicated logs and state machines.</span></div>
+            <div class="tl-row"><b>Why it mattered</b><span>Became a foundation for metadata services, distributed databases, and coordination systems.</span></div>
+            <div class="tl-row"><b>DDIA</b><span><span class="badge badge-quiet">Ch. 10: Consistency &amp; Consensus</span></span></div>
+        </div>
+        <p style="margin-top:16px"><a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">View on the timeline</a></p>
+    </div>
+</section>
+
+<nav class="pager" aria-label="Previous paper / Next paper">
+    <a class="prev" href="paxos-parliament.html"><b>← Previous paper</b><span>The Part-Time Parliament</span></a>
+    <a class="next" href="cap.html"><b>Next paper →</b><span>Perspectives on the CAP Theorem</span></a>
+</nav>
+</div>
+
+<aside class="paper-aside">
+    <div class="side-panel">
+        <h2>On this page</h2>
+        <ul class="toc">
+            <li><a href="#tldr">In one breath</a></li>
+            <li><a href="#context">Before this paper</a></li>
+            <li><a href="#problem">The problem</a></li>
+            <li><a href="#ideas">Core ideas</a></li>
+            <li><a href="#mechanics">How it works</a></li>
+            <li><a href="#evidence">What the paper showed</a></li>
+            <li><a href="#limits">Limits and trade-offs</a></li>
+            <li><a href="#legacy">What it became</a></li>
+            <li><a href="#quotes">In the paper’s words</a></li>
+            <li><a href="#terms">Vocabulary</a></li>
+            <li><a href="#timeline">On the timeline</a></li>
+        </ul>
+    </div>
+    <div class="side-panel">
+        <h2>Elsewhere</h2>
+        <div class="side-links">
+            <a class="ext" href="https://lamport.azurewebsites.net/pubs/paxos-simple.pdf" target="_blank" rel="noopener noreferrer">Read the original PDF</a>
+            <a class="ext" href="https://datasystem.school/data-system-timeline" target="_blank" rel="noopener noreferrer">Timeline</a>
+            <a class="ext" href="https://datasystem.school/" target="_blank" rel="noopener noreferrer">Data System School</a>
+        </div>
+    </div>
+</aside>
+</div>
+</main>
+
+<footer class="footer">
+    <div class="wrapper">
+        <p>Distilled from the original papers for <strong>Data System School</strong>. Every page was written after reading the source PDF end to end; the linked PDF is always the authority. Companion to the <a href="https://datasystem.school/data-system-timeline">Data Systems Development Timeline</a>.</p>
+        <p>MIT licensed. Paper text and figures remain the copyright of their original authors and publishers.</p>
+    </div>
+</footer>
+<script>
+// The URL decides the language — nothing redirects on load, so a shared link
+// always opens in the language it points at. Switching also records the choice
+// under 'dss_lang', the key the Data System School landing page reads.
+(function () {
+    var sel = document.getElementById('langSelect');
+    if (!sel) return;
+    var isZh = document.documentElement.lang.indexOf('zh') === 0;
+    sel.addEventListener('change', function () {
+        var wantsZh = sel.value === 'zh';
+        try { localStorage.setItem('dss_lang', wantsZh ? 'zh-TW' : 'en'); } catch (err) {}
+        if (wantsZh !== isZh) {
+            location.href = sel.dataset[wantsZh ? 'zh' : 'en'] + location.search + location.hash;
+        }
+    });
+})();
+
+// Scrollspy: highlight the section currently in view in the sidebar TOC.
+(function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    var seen = new Set();
+    var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+            if (en.isIntersecting) seen.add(en.target.id); else seen.delete(en.target.id);
+        });
+        var first = links.find(function (a) { return seen.has(a.getAttribute('href').slice(1)); });
+        links.forEach(function (a) { a.classList.toggle('active', a === first); });
+    }, { rootMargin: '-10% 0px -70% 0px' });
+    Object.keys(byId).forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) io.observe(el);
+    });
+})();
+</script>
+</body>
+</html>
