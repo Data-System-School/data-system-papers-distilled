@@ -41,13 +41,36 @@ mechanism the timeline uses — a grid whose single row animates between `0fr` a
   it stays reachable while the filters are shut. Above 980px the toggle is hidden,
   the rows are always open, and the switch moves back onto the chips row. A deep
   link (`?q=…&era=…&cat=…`) opens the panel on load, so a filtered list never
-  looks unexplained.
+  looks unexplained — instantly, not animated, so the sticky bar is at its real
+  height before the browser works out where an `#era-N` anchor lands.
 - **Paper pages, ≤1080px.** The sidebar is lifted above the prose with `order: -1`
   — the TOC is what you want at the top of a long paper, and it trails the body in
   source order only so the desktop grid can put it in the right-hand column. It
-  collapses behind an `On this page` / `本頁目錄` toggle, so eleven section links
-  don't sit between the hero and the first paragraph, and tapping a link closes
-  the panel as it jumps.
+  collapses behind an `On this page` / `本頁目錄` toggle, which is pinned to the
+  top of the screen so it stays in reach at any scroll depth; the panel hangs off
+  it absolutely and floats over the prose rather than displacing it. Tapping a
+  link, tapping outside, or pressing Escape closes it.
+
+  The single column is flex rather than a one-column grid, because a grid item's
+  sticky travel is capped at its own grid area — a row exactly as tall as the
+  item, so it would never move — and `align-self` goes back to `stretch`, since
+  the desktop rule pins it to `start` to let the sticky column hug its content.
+  Keeping the panel out of flow is also what makes the links land: while it sat
+  in flow, closing it on tap pulled ~480px out from above the target mid-scroll,
+  and every jump overshot by about a screen and a half.
+
+## Getting back to the catalogue
+
+A paper's breadcrumb reads `Papers Distilled / 2000s / <title>`, and the era in
+the middle is a real parent: it links to `?era=2000s#era-2`, which lands on the
+index with the era filter already applied and scrolled to that band, so you get
+the era's papers and nothing else. The index reserves the sticky bar's height as
+`scroll-padding-top` — measured from the bar, not assumed — so the band clears it
+instead of tucking in underneath.
+
+The filter's `history.replaceState` has to carry `location.hash` through. It runs
+on load, so writing a bare `?…` there stripped the fragment before the browser
+ever scrolled to it, and every era crumb quietly landed at the top of the index.
 
 ## Page anatomy
 

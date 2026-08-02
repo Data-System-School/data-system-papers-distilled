@@ -98,7 +98,7 @@
     </div>
 </div>
 
-<main id="main" class="wrapper">
+<main id="main" class="wrapper index-main">
 <section class="era-section" data-era-section="1960s–1970s" id="era-0">
     <div class="era-heading">
         <span>1960s–1970s · 奠基年代</span>
@@ -729,12 +729,16 @@
         toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
 
-    // A deep link like ?q=aries lands with filters already applied. Leaving the
-    // panel shut would hide why the list looks short, so open it.
+    // A deep link like ?q=aries, or a paper crumb like ?era=2000s#era-2, lands
+    // with filters already applied. Leaving the panel shut would hide why the
+    // list looks short, so open it — instantly, so the sticky bar is already at
+    // its real height when the browser decides where the anchor lands.
     if (location.search && new URLSearchParams(location.search).toString()) {
-        body.classList.add('open');
+        body.classList.add('no-anim', 'open');
         toggle.classList.add('open');
         toggle.setAttribute('aria-expanded', 'true');
+        void body.offsetHeight;
+        body.classList.remove('no-anim');
     }
 
     var langSwitch = document.querySelector('.lang-switch');
@@ -748,6 +752,21 @@
     }
     placeLangSwitch();
     compact.addEventListener('change', placeLangSwitch);
+})();
+
+// The controls bar is sticky, so a jump to #era-N would tuck the heading in
+// behind it. Reserving the bar's height as scroll padding keeps the anchor in
+// view, and watching the bar keeps that honest as it folds, unfolds and reflows.
+(function () {
+    var wrap = document.querySelector('.controls-wrap');
+    if (!wrap) return;
+    function sync() {
+        document.documentElement.style.scrollPaddingTop =
+            Math.ceil(wrap.getBoundingClientRect().height) + 12 + 'px';
+    }
+    sync();
+    if ('ResizeObserver' in window) new ResizeObserver(sync).observe(wrap);
+    else window.addEventListener('resize', sync);
 })();
 
 // The URL decides the language — nothing redirects on load, so a shared link
@@ -797,7 +816,10 @@
         if (era !== 'all') p.set('era', era);
         if (cat !== 'all') p.set('cat', cat);
         var s = p.toString();
-        history.replaceState(null, '', s ? '?' + s : location.pathname);
+        // Keep the fragment: a paper crumb arrives as ?era=…#era-2, and this runs
+        // on load, so dropping it here would strip the anchor before the browser
+        // ever scrolls to it — which left every crumb landing at the top.
+        history.replaceState(null, '', (s ? '?' + s : location.pathname) + location.hash);
     }
 
     // Deep links: ?q=…&era=…&cat=… restores a filtered view.
