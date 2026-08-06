@@ -21,6 +21,66 @@
 <link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/mapreduce.html" />
 <link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/mapreduce.html" />
 <link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/mapreduce.html" />
+<!-- seo-enrich:start -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "@id": "https://datasystem.school/data-system-papers-distilled/zh/papers/mapreduce.html#article",
+      "headline": "MapReduce: Simplified Data Processing on Large Clusters",
+      "description": "一個把平行化、容錯、資料局部性與負載平衡全部藏進函式庫的模型，使用者只需寫 map 與 reduce 兩個函式。",
+      "url": "https://datasystem.school/data-system-papers-distilled/zh/papers/mapreduce.html",
+      "inLanguage": "zh-Hant",
+      "about": {
+        "@type": "Thing",
+        "name": "Big data processing"
+      },
+      "isBasedOn": {
+        "@type": "ScholarlyArticle",
+        "name": "MapReduce: Simplified Data Processing on Large Clusters",
+        "url": "https://research.google.com/archive/mapreduce-osdi04.pdf",
+        "author": "Jeffrey Dean、Sanjay Ghemawat，Google, Inc."
+      },
+      "isPartOf": {
+        "@type": "CollectionPage",
+        "@id": "https://datasystem.school/data-system-papers-distilled/zh/index.html",
+        "name": "資料系統經典論文精煉"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "Data System School",
+        "url": "https://datasystem.school/"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://datasystem.school/data-system-papers-distilled/zh/papers/mapreduce.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "論文精煉",
+          "item": "https://datasystem.school/data-system-papers-distilled/zh/index.html"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "2000s",
+          "item": "https://datasystem.school/data-system-papers-distilled/zh/index.html?era=2000s#era-2"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "MapReduce: Simplified Data Processing on Large Clusters"
+        }
+      ]
+    }
+  ]
+}
+</script>
+<!-- seo-enrich:end -->
 </head>
 <body>
 <a href="#main" class="skip-nav">跳至主要內容</a>
@@ -228,6 +288,18 @@
     </div>
 </section>
 
+<!-- seo-enrich:start -->
+<section class="sec" id="related">
+    <h2>相關論文 <em>— 同一片領域的不同切面</em></h2>
+    <div class="related-grid">
+        <a href="hive.html"><b>Big data processing</b><span>Hive - A Warehousing Solution Over a Map-Reduce Framework（Hive：建構於 Map-Reduce 框架之上的資料倉儲方案）</span></a>
+        <a href="spark.html"><b>Big data processing</b><span>Spark: Cluster Computing with Working Sets</span></a>
+        <a href="presto.html"><b>Query processing</b><span>Presto: SQL on Everything</span></a>
+        <a href="duckdb.html"><b>Query processing</b><span>DuckDB: an Embeddable Analytical Database（DuckDB：可嵌入的分析型資料庫）</span></a>
+    </div>
+</section>
+<!-- seo-enrich:end -->
+
 <nav class="pager" aria-label="上一篇 / 下一篇">
     <a class="prev" href="gfs.html"><b>← 上一篇</b><span>The Google File System</span></a>
     <a class="next" href="cstore.html"><b>下一篇 →</b><span>C-Store: A Column-oriented DBMS</span></a>
@@ -255,6 +327,7 @@
                     <li><a href="#quotes">論文原文</a></li>
                     <li><a href="#terms">術語</a></li>
                     <li><a href="#timeline">在時間軸上的位置</a></li>
+                    <!-- seo-enrich:toc --><li><a href="#related">相關論文</a></li><!-- /seo-enrich:toc -->
                 </ul>
             </div>
             <div class="side-panel">

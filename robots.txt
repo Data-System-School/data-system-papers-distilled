@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://datasystem.school/data-system-papers-distilled/sitemap.xml

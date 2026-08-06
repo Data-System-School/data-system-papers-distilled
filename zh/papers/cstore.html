@@ -21,6 +21,66 @@
 <link rel="alternate" hreflang="en" href="https://datasystem.school/data-system-papers-distilled/papers/cstore.html" />
 <link rel="alternate" hreflang="zh-Hant" href="https://datasystem.school/data-system-papers-distilled/zh/papers/cstore.html" />
 <link rel="alternate" hreflang="x-default" href="https://datasystem.school/data-system-papers-distilled/papers/cstore.html" />
+<!-- seo-enrich:start -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "@id": "https://datasystem.school/data-system-papers-distilled/zh/papers/cstore.html#article",
+      "headline": "C-Store: A Column-oriented DBMS",
+      "description": "以重疊的排序投影、壓縮欄位與可更新寫入儲存打造的讀取最佳化欄式資料庫，並以 snapshot isolation 取代查詢鎖定。",
+      "url": "https://datasystem.school/data-system-papers-distilled/zh/papers/cstore.html",
+      "inLanguage": "zh-Hant",
+      "about": {
+        "@type": "Thing",
+        "name": "Data warehouse / OLAP"
+      },
+      "isBasedOn": {
+        "@type": "ScholarlyArticle",
+        "name": "C-Store: A Column-oriented DBMS",
+        "url": "https://db.csail.mit.edu/projects/cstore/vldb.pdf",
+        "author": "Mike Stonebraker、Daniel J. Abadi、Adam Batkin、Xuedong Chen 等（MIT CSAIL、Brandeis University、UMass Boston、Brown University）"
+      },
+      "isPartOf": {
+        "@type": "CollectionPage",
+        "@id": "https://datasystem.school/data-system-papers-distilled/zh/index.html",
+        "name": "資料系統經典論文精煉"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "Data System School",
+        "url": "https://datasystem.school/"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://datasystem.school/data-system-papers-distilled/zh/papers/cstore.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "論文精煉",
+          "item": "https://datasystem.school/data-system-papers-distilled/zh/index.html"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "2000s",
+          "item": "https://datasystem.school/data-system-papers-distilled/zh/index.html?era=2000s#era-2"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "C-Store: A Column-oriented DBMS"
+        }
+      ]
+    }
+  ]
+}
+</script>
+<!-- seo-enrich:end -->
 </head>
 <body>
 <a href="#main" class="skip-nav">跳至主要內容</a>
@@ -228,6 +288,18 @@
     </div>
 </section>
 
+<!-- seo-enrich:start -->
+<section class="sec" id="related">
+    <h2>相關論文 <em>— 同一片領域的不同切面</em></h2>
+    <div class="related-grid">
+        <a href="data-cube.html"><b>Data warehouse / OLAP</b><span>Data Cube：一個一般化 Group-By、Cross-Tab 與小計的關聯式聚合運算子</span></a>
+        <a href="btree.html"><b>Storage engine</b><span>Organization and Maintenance of Large Ordered Indices（大型有序索引的組織與維護）</span></a>
+        <a href="postgres.html"><b>Extensible DBMS</b><span>Looking Back at Postgres（回顧 Postgres）</span></a>
+        <a href="lsm-tree.html"><b>Storage engine</b><span>The Log-Structured Merge-Tree (LSM-Tree)</span></a>
+    </div>
+</section>
+<!-- seo-enrich:end -->
+
 <nav class="pager" aria-label="上一篇 / 下一篇">
     <a class="prev" href="mapreduce.html"><b>← 上一篇</b><span>MapReduce: Simplified Data Processing on Large Clusters</span></a>
     <a class="next" href="vertica.html"><b>下一篇 →</b><span>The Vertica Analytic Database: C-Store 7 Years Later</span></a>
@@ -255,6 +327,7 @@
                     <li><a href="#quotes">論文原文</a></li>
                     <li><a href="#terms">術語</a></li>
                     <li><a href="#timeline">在時間軸上的位置</a></li>
+                    <!-- seo-enrich:toc --><li><a href="#related">相關論文</a></li><!-- /seo-enrich:toc -->
                 </ul>
             </div>
             <div class="side-panel">
