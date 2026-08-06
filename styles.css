@@ -492,3 +492,22 @@ mark { background: var(--yellow); color: var(--ink); padding: 0 .12em; }
     .paper-layout { display: block; }
     .panel, .block, .stat, .era-heading, .paper-card { box-shadow: none; }
 }
+
+/* seo-enrich:start */
+/* "Related papers" cards. Deliberately share the .pager look — they are the same
+   kind of affordance (leave this page for a neighbouring one), just chosen by
+   subject rather than by date. */
+.related-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.related-grid a {
+    background: var(--paper); border: 2px solid var(--line); box-shadow: 3px 3px 0 var(--shadow);
+    padding: 14px 16px; color: inherit; text-decoration: none;
+    transition: transform .08s ease, box-shadow .08s ease;
+}
+.related-grid a:hover { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--shadow); text-decoration: none; }
+.related-grid b {
+    display: block; font-family: var(--mono); font-size: 10px; font-weight: 700;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--muted2); margin-bottom: 5px;
+}
+.related-grid span { display: block; font-size: .98rem; font-weight: 700; line-height: 1.25; }
+@media (max-width: 720px) { .related-grid { grid-template-columns: 1fr; } }
+/* seo-enrich:end */
