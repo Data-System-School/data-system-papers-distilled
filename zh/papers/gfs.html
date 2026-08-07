@@ -221,7 +221,7 @@
             <li><span>在一個由 1 台 master、2 台 master 複本、16 台 chunkserver 與 16 個用戶端組成的測試叢集上（雙 1.4 GHz PIII、2 GB 記憶體、100 Mbps 網卡、兩台交換器間 1 Gbps 連線），16 個用戶端從 320 GB 檔案集隨機讀取 4 MB 區段時，整體讀取速率達 94 MB/s，約為 125 MB/s 網路上限的 75%；單一用戶端則為 10 MB/s，是其 12.5 MB/s 單機上限的 80%。</span></li>
             <li><span>16 個用戶端各以 1 MB 為單位寫入 1 GB 到各自的新檔案時，整體寫入速率達 35 MB/s，約為理論上限 67 MB/s 的一半；該上限來自每個位元組都必須寫到 16 台 chunkserver 中的 3 台。單一用戶端只有 6.3 MB/s，作者歸因於自家網路堆疊與複本推送管線配合不佳。</span></li>
             <li><span>對單一共享檔案做 record append，一個用戶端時為 6.0 MB/s，到 16 個用戶端時也只降到 4.8 MB/s，因為吞吐量受限於存放檔案最後一個 chunk 的那些 chunkserver 的網路頻寬，而非追加者的數量。</span></li>
-            <li><span>兩個生產叢集分別有 342 與 227 台 chunkserver，已用 55 TB 與 155 TB 磁碟（以三份複本計，約相當於 18 TB 與 52 TB 的實際檔案資料），共 992k 與 1550k 個 chunk；但 master 的 metadata 只有 48 MB 與 60 MB，平均每個檔案約 100 bytes，印證了 master 記憶體在實務上不會限制系統容量。</span></li>
+            <li><span>兩個生產叢集分別有 342 與 227 台 chunkserver，已用 55 TB 與 155 TB 磁碟（以三份複本計，約相當於 18 TB 與 52 TB 的實際檔案資料），共 992k 與 1550k 個 chunk；但 master 的 metadata 只有 48 MB 與 60 MB。論文據此指出，每個 64 MB chunk 所需的 metadata 少於 64 bytes，印證了 master 記憶體在實務上不會限制系統容量。</span></li>
             <li><span>這兩個叢集的 master 負載為每秒 200 到 500 個操作，並未成為瓶頸，其中 FindLocation 佔 master 請求的 64.3% 與 65.8%；叢集 A 在前一週持續維持 580 MB/s 的讀取速率，而其網路配置可支撐 750 MB/s。</span></li>
             <li><span>在叢集 B 上殺掉一台持有 15,000 個 chunk、600 GB 資料的 chunkserver，在預設限制（最多 91 個同時複製、每個複製最多 6.25 MB/s）下，23.2 分鐘內全部恢復到目標複本數，等效複寫速率 440 MB/s；另一次同時殺掉兩台各約 16,000 個 chunk、660 GB 的 chunkserver，使 266 個 chunk 只剩單一複本，這些 chunk 以較高優先序在 2 分鐘內全部恢復到至少兩份複本。</span></li>
         </ul>
