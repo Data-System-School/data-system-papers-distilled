@@ -493,6 +493,37 @@ mark { background: var(--yellow); color: var(--ink); padding: 0 .12em; }
     .panel, .block, .stat, .era-heading, .paper-card { box-shadow: none; }
 }
 
+/* star-cta:start */
+/* GitHub star ask. Borrows the .btn press so it feels like the rest of the
+   chrome, tinted yellow so it still reads as a request rather than a filter. */
+.star-cta {
+    display: inline-flex; align-items: center; gap: 10px;
+    border: 2px solid var(--line); background: var(--tint-yellow); color: var(--ink);
+    padding: 11px 16px; text-decoration: none;
+    font-family: var(--mono); font-size: 12px; font-weight: 700;
+    letter-spacing: .04em; text-transform: uppercase;
+    box-shadow: 4px 4px 0 var(--shadow);
+    transition: transform .08s ease, box-shadow .08s ease;
+}
+.star-cta:hover { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--shadow); text-decoration: none; }
+.star-cta:active { transform: translate(4px, 4px); box-shadow: 0 0 0 var(--shadow); }
+.star-cta:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+.star-cta .star { color: var(--red); font-size: 15px; line-height: 1; }
+.hero .star-cta, .paper-hero .star-cta { margin-top: 22px; }
+.star-block {
+    margin: 26px 0 0; padding: 20px 22px;
+    border: 2px solid var(--line); background: var(--paper);
+    box-shadow: 4px 4px 0 var(--shadow);
+}
+.star-block h2 {
+    margin: 0 0 9px; font-family: var(--mono); font-size: 11px; font-weight: 700;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--muted2);
+}
+.star-block p { margin: 0 0 16px; max-width: 640px; }
+/* zh-Hant runs long in the button; let it wrap instead of overflowing narrow screens. */
+@media (max-width: 560px) { .star-cta { white-space: normal; } }
+/* star-cta:end */
+
 /* seo-enrich:start */
 /* "Related papers" cards. Deliberately share the .pager look — they are the same
    kind of affordance (leave this page for a neighbouring one), just chosen by
